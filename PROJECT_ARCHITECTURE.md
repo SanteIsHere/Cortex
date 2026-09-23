@@ -8,6 +8,7 @@ This document outlines the project structure, node package dependencies, and env
 
 The repository is organized into two distinct application directories:
 
+```text
 VideoGameRecApp-CSC400/
 ├── frontend/
 │   ├── assets/               # Splash screens, icons, and static branding assets
@@ -35,7 +36,7 @@ VideoGameRecApp-CSC400/
     ├── package.json          # Backend packages and dev scripts
     ├── tsconfig.json         # TypeScript compiler configuration for Node.js
     └── .env.example          # Backend credentials template (Database, API keys, secrets)
-
+```
 ---
 
 ## 2. Dependencies & Package Installation
