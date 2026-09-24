@@ -92,26 +92,31 @@ npm install @tanstack/react-query firebase
 
 ## 3. Environment Variable Blueprints
 
-### backend/.env.example
+### `backend/.env.example`
+Environment variables to set for the **backend**.
+```
 PORT=5000
 NODE_ENV=development
 
-# MySQL Database Configuration
+\# MySQL Database Configuration
 DATABASE_HOST="127.0.0.1"
 DATABASE_USER="root"
 DATABASE_PASSWORD=""
 DATABASE_NAME="videogame_rec_db"
 DATABASE_PORT=3306
 
-# Google Gemini API
+\# Google Gemini API
 GEMINI_API_KEY="your-gemini-api-key-here"
 
-# Firebase Admin SDK Credentials
+\# Firebase Admin SDK Credentials
 FIREBASE_PROJECT_ID=""
 FIREBASE_CLIENT_EMAIL=""
 FIREBASE_PRIVATE_KEY=""
+```
 
-### frontend/.env.example
+### `frontend/.env.example`
+Environment variables to set for the **frontend**.
+```
 # Backend REST Endpoint
 EXPO_PUBLIC_API_URL="http://localhost:5000/api"
 
@@ -122,3 +127,5 @@ EXPO_PUBLIC_FIREBASE_PROJECT_ID=""
 EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=""
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=""
 EXPO_PUBLIC_FIREBASE_APP_ID=""
+```
+
