@@ -71,7 +71,15 @@ npm install -D typescript tsx @types/node @types/express @types/cors
 ### Frontend Packages (`frontend/`)
 Run the following installation commands inside `VideoGameRecApp-CSC400/frontend`:
 
+
 #### Core Expo & Web Runtime
+First make sure to install Expo:
+```bash
+npm install expo
+```
+
+
+Then install the dependencies for Expo.
 ```bash
 npx expo install react-dom react-native-web @expo/metro-runtime expo-asset
 ```
