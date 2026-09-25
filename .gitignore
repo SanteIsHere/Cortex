@@ -1,8 +1,22 @@
+# Dependencies
 node_modules/
+package-lock.json
+
+# Environment files
 .env
 .env.local
-*.log
+*.env
+.env.*
+
+# Expo & Build Artifacts
 .expo/
 dist/
 build/
+web-build/
+*.tsbuildinfo
+
+# OS & Logs
 .DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
