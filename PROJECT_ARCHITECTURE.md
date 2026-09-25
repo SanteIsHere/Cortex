@@ -1,12 +1,12 @@
 # System Architecture & Technical Specifications
 
-This document outlines the project directory structure, node package dependencies, environment configurations, and setup gotchas for both the **Frontend** and **Backend** tiers as specified in Section 5 of the SRS document[cite: 1].
+This document outlines the project directory structure, node package dependencies, environment configurations, and setup gotchas for both the **Frontend** and **Backend** tiers as specified in Section 5 of the SRS document.
 
 ---
 
 ## 1. Directory Structure Blueprint
 
-The repository is organized into two distinct application directories[cite: 1]:
+The repository is organized into two distinct application directories:
 
 ```text
 VideoGameRecApp-CSC400/
@@ -44,55 +44,55 @@ VideoGameRecApp-CSC400/
 ## 2. Dependencies & Package Installation
 
 ### Backend Packages (`backend/`)
-Run the following installation commands inside `VideoGameRecApp-CSC400/backend`[cite: 1, 6]:
+Run the following installation commands inside `VideoGameRecApp-CSC400/backend`:
 
 #### Production Dependencies
 ```bash
 npm install express cors dotenv zod mysql2 firebase-admin @google/genai@latest
 ```
-* **express** (^4.19.2): Minimalist web framework for routing REST API requests[cite: 1].
-* **cors** (^2.8.5): Express middleware to enable Cross-Origin Resource Sharing with the Expo client[cite: 1].
-* **dotenv** (^16.4.5): Module that loads environment variables from `.env`[cite: 1].
-* **zod** (^3.23.8): TypeScript-first schema declaration and runtime validation library for HTTP request bodies[cite: 1].
-* **mysql2** (^3.9.8): High-performance MySQL client supporting prepared statements and connection pooling[cite: 1].
-* **firebase-admin** (^12.1.0): Server-side SDK to verify client-issued JWT tokens and manage user permissions[cite: 1].
-* **@google/genai** (`latest`): Official Google Gen AI SDK used to orchestrate prompts and communicate with the Gemini API[cite: 1].
+* **express** (^4.19.2): Minimalist web framework for routing REST API requests.
+* **cors** (^2.8.5): Express middleware to enable Cross-Origin Resource Sharing with the Expo client.
+* **dotenv** (^16.4.5): Module that loads environment variables from `.env`.
+* **zod** (^3.23.8): TypeScript-first schema declaration and runtime validation library for HTTP request bodies.
+* **mysql2** (^3.9.8): High-performance MySQL client supporting prepared statements and connection pooling.
+* **firebase-admin** (^12.1.0): Server-side SDK to verify client-issued JWT tokens and manage user permissions.
+* **@google/genai** (`latest`): Official Google Gen AI SDK used to orchestrate prompts and communicate with the Gemini API.
 
 #### Development Dependencies
 ```bash
 npm install -D typescript tsx @types/node @types/express @types/cors
 ```
-* **typescript** (^5.4.5): TypeScript language compiler and type checker[cite: 1].
-* **tsx** (^4.19.0): TypeScript execution daemon for watching and re-running files on change without a build step (`tsx watch src/server.ts`)[cite: 1].
-* **@types/node, @types/express, @types/cors**: Static type definitions providing autocomplete and compile-time validation[cite: 1].
+* **typescript** (^5.4.5): TypeScript language compiler and type checker.
+* **tsx** (^4.19.0): TypeScript execution daemon for watching and re-running files on change without a build step (`tsx watch src/server.ts`).
+* **@types/node, @types/express, @types/cors**: Static type definitions providing autocomplete and compile-time validation.
 
 ---
 
 ### Frontend Packages (`frontend/`)
-Run the following installation commands inside `VideoGameRecApp-CSC400/frontend`[cite: 1, 6]:
+Run the following installation commands inside `VideoGameRecApp-CSC400/frontend`:
 
 #### Core Expo & Web Runtime
 ```bash
 npx expo install react-dom react-native-web @expo/metro-runtime expo-asset
 ```
-* **react-dom & react-native-web**: Renders React Native primitives inside desktop browser environments[cite: 1].
-* **@expo/metro-runtime**: Fast refresh and bundling runtime for Expo web development[cite: 1].
+* **react-dom & react-native-web**: Renders React Native primitives inside desktop browser environments.
+* **@expo/metro-runtime**: Fast refresh and bundling runtime for Expo web development.
 * **expo-asset**: Asset loading and resolution plugin required by Metro bundler during web builds.
 
 #### State Management & Client Services
 ```bash
 npm install @tanstack/react-query firebase
 ```
-* **@tanstack/react-query**: Asynchronous data-fetching, caching, and server-state synchronization[cite: 1].
-* **firebase**: Client authentication SDK for Google OAuth 2.0 and login session persistence[cite: 1].
+* **@tanstack/react-query**: Asynchronous data-fetching, caching, and server-state synchronization.
+* **firebase**: Client authentication SDK for Google OAuth 2.0 and login session persistence.
 
 #### UI Styling Layer (NativeWind & Tailwind)
 ```bash
 npm install nativewind
 npm install -D tailwindcss@^3.3.2
 ```
-* **nativewind**: Compiles Tailwind CSS utility classes into universal React Native styling objects[cite: 1].
-* **tailwindcss**: Utility-first CSS engine (pinned to v3 for NativeWind compatibility)[cite: 1].
+* **nativewind**: Compiles Tailwind CSS utility classes into universal React Native styling objects.
+* **tailwindcss**: Utility-first CSS engine (pinned to v3 for NativeWind compatibility).
 
 ---
 
@@ -138,7 +138,7 @@ EXPO_PUBLIC_FIREBASE_APP_ID=""
 ## 4. Known Setup Gotchas & Troubleshooting Guide
 
 ### 1. `@google/genai` Package Resolution (`ETARGET` Error)
-* **Symptom:** `npm error code ETARGET: No matching version found for @google/genai@^0.1.1` when installing backend packages[cite: 3].
+* **Symptom:** `npm error code ETARGET: No matching version found for @google/genai@^0.1.1` when installing backend packages.
 * **Fix:** Do not hardcode early pre-release semver tags. Always specify `npm install @google/genai@latest` in `backend/package.json`.
 
 ### 2. Missing Expo Entry Point (`index.ts`)
@@ -152,15 +152,15 @@ EXPO_PUBLIC_FIREBASE_APP_ID=""
   ```
 
 ### 3. Missing `expo-asset` Dependency
-* **Symptom:** `Error: The required package 'expo-asset' cannot be found` during `npx expo start`[cite: 4].
+* **Symptom:** `Error: The required package 'expo-asset' cannot be found` during `npx expo start`.
 * **Fix:** Run `npx expo install expo-asset` inside `frontend/`. Using `npx expo install` guarantees package alignment with the installed Expo SDK.
 
 ### 4. React Native Version Alignment Warnings
-* **Symptom:** Terminal warnings noting version mismatches (e.g., `react-native@0.76.6 - expected version: 0.76.9`)[cite: 5].
+* **Symptom:** Terminal warnings noting version mismatches (e.g., `react-native@0.76.6 - expected version: 0.76.9`).
 * **Fix:** Run `npx expo install --fix` inside `frontend/` to automatically update packages to versions tested and locked by Expo.
 
 ### 5. NativeWind PostCSS / Metro Bundler Crash (`Use process(css).then(cb)`)
-* **Symptom:** Metro throws `Web Bundling failed: Use process(css).then(cb) to work with async plugins` when opening web (`w`)[cite: 5].
+* **Symptom:** Metro throws `Web Bundling failed: Use process(css).then(cb) to work with async plugins` when opening web (`w`).
 * **Cause:** NativeWind v2 and Tailwind v3.3 run asynchronous PostCSS transformations that collide with Metro's synchronous web CSS pipeline if unconfigured.
 * **Fix:** If not currently using Tailwind utility classes in your views, keep `frontend/babel.config.js` minimalist:
   ```javascript
