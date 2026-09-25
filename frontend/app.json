@@ -8,6 +8,9 @@
     "newArchEnabled": true,
     "web": {
       "bundler": "metro"
-    }
+    },
+    "plugins": [
+      "expo-asset"
+    ]
   }
 }
