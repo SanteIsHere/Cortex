@@ -1,6 +1,6 @@
+import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 

@@ -1,3 +1,6 @@
+import dotenv from 'dotenv';
+dotenv.config(); // <-- Load variables before reading process.env
+
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -10,13 +13,13 @@ if (!projectId || !clientEmail || !privateKey) {
 }
 
 const firebaseApp = getApps().length === 0
-  ? initializeApp({
+    ? initializeApp({
         credential: cert({
-                  projectId,
-                        clientEmail,
-                              privateKey,
-                                  }),
-                                })
-: getApps()[0];
+            projectId,
+            clientEmail,
+            privateKey,
+        }),
+    })
+    : getApps()[0];
 
 export const auth = getAuth(firebaseApp);
