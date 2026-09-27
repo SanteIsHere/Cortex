@@ -1,8 +1,10 @@
+import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
+import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 
+// Fetch environment variables
 dotenv.config();
 
 const app = express();
@@ -13,34 +15,43 @@ app.use(express.json());
 
 // 1. Health check verification endpoint
 app.get('/api/health', (_req: Request, res: Response<HealthCheckResponse>) => {
-  res.json({
-    status: 'ok',
-    message: 'Backend server is running and reachable'
-  });
+    res.json({
+        status: 'ok',
+        message: 'Backend server is running and reachable'
+    });
 });
 
 // 2. Test game mock endpoint matching the 4-table GameCatalog schema
 app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
-  res.json({
-    game_id: 1,
-    external_api_id: 'rawg-3498',
-    api_source: 'rawg',
-    title: 'Grand Theft Auto V',
-    description: 'An open world action-adventure game.',
-    genre: 'Action,Open World',
-    platforms: 'PC,PlayStation 5,Xbox Series X',
-    difficulty: 'Medium',
-    avg_session_minutes: 60,
-    avg_completion_hours: 32,
-    cover_image_url: 'https://media.rawg.io/media/games/456/456dea5e1c7e3cd070250266b82a6918.jpg',
-    age_rating: 'ESRB: M',
-    developer: 'Rockstar North',
-    publisher: 'Rockstar Games',
-    release_date: '2013-09-17',
-    created_at: new Date().toISOString()
-  });
+    res.json({
+        game_id: 1,
+        external_api_id: 'rawg-3498',
+        api_source: 'rawg',
+        title: 'Grand Theft Auto V',
+        description: 'An open world action-adventure game.',
+        genre: 'Action,Open World',
+        platforms: 'PC,PlayStation 5,Xbox Series X',
+        difficulty: 'Medium',
+        avg_session_minutes: 60,
+        avg_completion_hours: 32,
+        cover_image_url: 'https://media.rawg.io/media/games/456/456dea5e1c7e3cd070250266b82a6918.jpg',
+        age_rating: 'ESRB: M',
+        developer: 'Rockstar North',
+        publisher: 'Rockstar Games',
+        release_date: '2013-09-17',
+        created_at: new Date().toISOString()
+    });
+});
+
+// Temporary endpoint to test the auth middleware
+app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Response) => {
+    res.json({
+        status: 'success',
+        message: 'Firebase token verified successfully!',
+        user: req.user,
+    });
 });
 
 app.listen(PORT, () => {
-  console.log(`Backend server running on http://localhost:${PORT}`);
+    console.log(`Backend server running on http://localhost:${PORT}`);
 });
