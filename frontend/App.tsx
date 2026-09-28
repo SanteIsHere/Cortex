@@ -1,12 +1,28 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { HealthCheckResponse, GameCatalog } from './src/types/schema';
+import LoginScreen from './src/screens/LoginScreen';
 
 export default function App() {
+  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity'>('login');
+  const [authToken, setAuthToken] = useState<string | null>(null);
+
+  // Connectivity test states
   const [health, setHealth] = useState<HealthCheckResponse | null>(null);
   const [game, setGame] = useState<GameCatalog | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleLoginSuccess = (token: string) => {
+    console.log('Login successful! Token:', token);
+    setAuthToken(token);
+    setCurrentScreen('connectivity');
+  };
+
+  const handleGuestBypass = () => {
+    setAuthToken(null);
+    setCurrentScreen('connectivity');
+  };
 
   const testBackendConnection = async () => {
     setLoading(true);
@@ -32,17 +48,50 @@ export default function App() {
     }
   };
 
+  // 1. Render Login Screen
+  if (currentScreen === 'login') {
+    return (
+      <LoginScreen
+        onLoginSuccess={handleLoginSuccess}
+        onNavigateToRegister={() => alert('Navigate to Register')}
+        onBypassToGuest={handleGuestBypass}
+      />
+    );
+  }
+
+  // 2. Render Connectivity Test Dashboard (Post-Login View)
   return (
     <View style={styles.container}>
       <Text style={styles.headerTitle}>Video Game Recommender</Text>
       <Text style={styles.subtitle}>Phase 1 Full-Stack Connectivity Test</Text>
 
-      <TouchableOpacity 
-        style={styles.button} 
-        onPress={testBackendConnection} 
+      {authToken ? (
+        <View style={styles.tokenCard}>
+          <Text style={styles.tokenLabel}>AUTHENTICATED TOKEN ACTIVE</Text>
+          <Text style={styles.tokenValue} numberOfLines={1}>{authToken}</Text>
+        </View>
+      ) : (
+        <View style={[styles.tokenCard, styles.guestBadge]}>
+          <Text style={[styles.tokenLabel, styles.guestLabel]}>GUEST BROWSING MODE ACTIVE</Text>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={styles.button}
+        onPress={testBackendConnection}
         disabled={loading}
       >
         <Text style={styles.buttonText}>Ping Backend Server</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.button, styles.switchScreenButton]}
+        onPress={() => {
+          setAuthToken(null);
+          setCurrentScreen('login');
+        }}
+      >
+        <Text style={styles.buttonText}>Back to Login</Text>
       </TouchableOpacity>
 
       {loading && <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 20 }} />}
@@ -94,6 +143,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 28,
     borderRadius: 8,
+    marginTop: 10,
+  },
+  switchScreenButton: {
+    backgroundColor: '#334155',
   },
   buttonText: {
     color: '#FFFFFF',
@@ -104,6 +157,34 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     marginTop: 18,
     fontSize: 14,
+  },
+  tokenCard: {
+    backgroundColor: '#1E293B',
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#10B981',
+    marginBottom: 16,
+    width: '100%',
+    maxWidth: 340,
+  },
+  guestBadge: {
+    borderColor: '#64748B',
+  },
+  tokenLabel: {
+    color: '#10B981',
+    fontSize: 11,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  guestLabel: {
+    color: '#94A3B8',
+    marginBottom: 0,
+    textAlign: 'center',
+  },
+  tokenValue: {
+    color: '#CBD5E1',
+    fontSize: 12,
   },
   card: {
     marginTop: 18,
@@ -130,7 +211,6 @@ const styles = StyleSheet.create({
   healthMessage: {
     fontSize: 13,
     color: '#CBD5E1',
-    marginTop: 2,
   },
   gameTitle: {
     fontSize: 18,
