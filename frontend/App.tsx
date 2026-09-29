@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { HealthCheckResponse, GameCatalog } from './src/types/schema';
 import LoginScreen from './src/screens/LoginScreen';
+import CatalogScreen from './src/screens/CatalogScreen';
 
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity'>('login');
+  // 1. Add 'catalog' to the screen union. Set as initial to test immediately.
+  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity' | 'catalog'>('catalog');
   const [authToken, setAuthToken] = useState<string | null>(null);
 
   // Connectivity test states
@@ -16,12 +18,12 @@ export default function App() {
   const handleLoginSuccess = (token: string) => {
     console.log('Login successful! Token:', token);
     setAuthToken(token);
-    setCurrentScreen('connectivity');
+    setCurrentScreen('catalog');
   };
 
   const handleGuestBypass = () => {
     setAuthToken(null);
-    setCurrentScreen('connectivity');
+    setCurrentScreen('catalog');
   };
 
   const testBackendConnection = async () => {
@@ -30,13 +32,11 @@ export default function App() {
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-      // 1. Health check verification
       const healthRes = await fetch(`${baseUrl}/health`);
       if (!healthRes.ok) throw new Error('Failed to reach Express health endpoint');
       const healthJson: HealthCheckResponse = await healthRes.json();
       setHealth(healthJson);
 
-      // 2. Mock game payload fetch matching GameCatalog schema
       const gameRes = await fetch(`${baseUrl}/test-game`);
       if (!gameRes.ok) throw new Error('Failed to fetch test game payload');
       const gameJson: GameCatalog = await gameRes.json();
@@ -48,7 +48,19 @@ export default function App() {
     }
   };
 
-  // 1. Render Login Screen
+  // 1. Render Catalog Screen
+  if (currentScreen === 'catalog') {
+    return (
+      <CatalogScreen
+        onNavigateBack={() => setCurrentScreen('login')}
+        onSelectGame={(selectedGame) => {
+          alert(`Game Selected: ${selectedGame.title}\nSession: ${selectedGame.avg_session_minutes}m`);
+        }}
+      />
+    );
+  }
+
+  // 2. Render Login Screen
   if (currentScreen === 'login') {
     return (
       <LoginScreen
@@ -59,7 +71,7 @@ export default function App() {
     );
   }
 
-  // 2. Render Connectivity Test Dashboard (Post-Login View)
+  // 3. Render Connectivity Test Dashboard
   return (
     <View style={styles.container}>
       <Text style={styles.headerTitle}>Video Game Recommender</Text>
@@ -82,6 +94,13 @@ export default function App() {
         disabled={loading}
       >
         <Text style={styles.buttonText}>Ping Backend Server</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.button, styles.catalogNavButton]}
+        onPress={() => setCurrentScreen('catalog')}
+      >
+        <Text style={styles.buttonText}>View Game Catalog ➔</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -144,6 +163,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     borderRadius: 8,
     marginTop: 10,
+    width: '100%',
+    maxWidth: 340,
+    alignItems: 'center',
+  },
+  catalogNavButton: {
+    backgroundColor: '#059669',
   },
   switchScreenButton: {
     backgroundColor: '#334155',

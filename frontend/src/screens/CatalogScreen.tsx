@@ -26,7 +26,7 @@ interface CatalogScreenProps {
 }
 
 /** Component state and rendering logic */
-export default CatalogScreen({ onSelectGame, onNavigateBack }: CatalogScreenProps) {
+export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogScreenProps) {
   /* State variables and mutators for search query and session time filter */
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sessionFilter, setSessionFilter] = useState<number | null>(null);
