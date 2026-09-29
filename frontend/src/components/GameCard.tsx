@@ -10,3 +10,14 @@ import {
   TouchableOpacity
 } from 'react-native';
 import { CatalogDisplayGame } from '../mocks/mockGames'; // Interface for game catalog entries
+
+/**
+ * Interface to define expected Game card properties
+ * and the signature for actions
+ */
+interface GameCardProps {
+  /** The game to display */
+  game: CatalogDisplayGame;
+  /** Function to determine what action to take on button press */
+  onPressDetails?: (game: CatalogDisplayGame) => void;
+}
