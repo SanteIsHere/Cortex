@@ -24,3 +24,29 @@ interface CatalogScreenProps {
   /** Function handler for returning to previous screen or page */
   onNavigateBack?: () => void;
 }
+
+/** Component state and rendering logic */
+export default CatalogScreen({ onSelectGame, onNavigateBack }: ScreenCatalogProps) {
+  /* State variables and mutators for search query and session time filter */
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sessionFilter, setSessionFilter] = useState<number | null>(null);
+
+
+  /** Handler for filtered game searching */
+  const filteredGames = useMemo(() => {
+      return MOCK_GAMES.filter((game) => {
+        const matchesSearch =
+          game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          game.genre.toLowerCase().includes(searchQuery.toLowerCase());
+
+        const matchesSession =
+          sessionFilter === null ||
+          (game.avg_session_minutes && game.avg_session_minutes <= sessionFilter);
+
+        return matchesSearch && matchesSession;
+      });
+    }, [searchQuery, sessionFilter]);
+
+  /* =========== Component UI Logic ============== */
+
+}
