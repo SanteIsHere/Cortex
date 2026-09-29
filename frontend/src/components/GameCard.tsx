@@ -18,6 +18,8 @@ import { CatalogDisplayGame } from '../mocks/mockGames'; // Interface for game c
 interface GameCardProps {
   /** The game to display */
   game: CatalogDisplayGame;
-  /** Function to determine what action to take on button press */
+  /** Function (signature only) to determine what action to take on interaction with game card*/
   onPressDetails?: (game: CatalogDisplayGame) => void;
+  /** Function (signature only) to determine what action to take on bookmarking game */
+  onToggleBookmark?: (gameId: number) => void;
 }
