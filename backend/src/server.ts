@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
+import { searchGames } from './services/rawgService';
 
 // Fetch environment variables
 dotenv.config();
@@ -41,6 +42,21 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         release_date: '2013-09-17',
         created_at: new Date().toISOString()
     });
+});
+
+app.get('/api/games/search', async (req: Request, res: Response) => {
+        const query = req.query.query;
+            if (typeof query !== 'string' || !query.trim()) {
+            res.status(400).json({ error: 'A search query is required.' });
+            return;
+                }
+                try {
+                            const data = await searchGames(query);
+                            res.json(data);
+                                } catch (error) {
+                                            console.error('RAWG search failed:', error);
+                                            res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+                                                }
 });
 
 // Temporary endpoint to test the auth middleware
