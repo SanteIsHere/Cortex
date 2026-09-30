@@ -53,8 +53,9 @@ export default function App() {
     return (
       <CatalogScreen
         onNavigateBack={() => setCurrentScreen('login')}
+        // Option A: Just log to console instead of popping a window alert
         onSelectGame={(selectedGame) => {
-          alert(`Game Selected: ${selectedGame.title}\nSession: ${selectedGame.avg_session_minutes}m`);
+          console.log('Selected game in App:', selectedGame.title);
         }}
       />
     );

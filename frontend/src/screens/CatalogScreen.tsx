@@ -118,11 +118,8 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
             <GameCard
               game={item}
               onPressDetails={(game) => {
-                if (onSelectGame) {
-                  onSelectGame(game);
-                } else {
-                  setSelectedGame(game);
-                }
+                setSelectedGame(game);
+                if (onSelectGame) onSelectGame(game);
               }}
               onToggleBookmark={(id, saved) => {
                 console.log(`Game ${id} bookmark status:`, saved);
