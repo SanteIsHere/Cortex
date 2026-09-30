@@ -13,7 +13,10 @@ import {
   FlatList,
   TouchableOpacity,
   SafeAreaView,
-  StatusBar
+  StatusBar,
+  Modal,
+  Image,
+  ScrollView
 } from 'react-native';
 import GameCard from '../components/GameCard'; // Import the custom GameCard component for game entry rendering
 import { MOCK_GAMES, CatalogDisplayGame } from '../mocks/mockGames'; // Array of template games and interface
@@ -31,107 +34,193 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sessionFilter, setSessionFilter] = useState<number | null>(null);
 
+  // State to track the currently selected game for the details card modal
+  const [selectedGame, setSelectedGame] = useState<CatalogDisplayGame | null>(null);
 
   /** Handler for filtered game searching */
   const filteredGames = useMemo(() => {
-      return MOCK_GAMES.filter((game) => {
-        const matchesSearch =
-          game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          game.genre.toLowerCase().includes(searchQuery.toLowerCase());
+    return MOCK_GAMES.filter((game) => {
+      const matchesSearch =
+        game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        game.genre.toLowerCase().includes(searchQuery.toLowerCase());
 
-        const matchesSession =
-          sessionFilter === null ||
-          (game.avg_session_minutes && game.avg_session_minutes <= sessionFilter);
+      const matchesSession =
+        sessionFilter === null ||
+        (game.avg_session_minutes && game.avg_session_minutes <= sessionFilter);
 
-        return matchesSearch && matchesSession;
-      });
-    }, [searchQuery, sessionFilter]);
+      return matchesSearch && matchesSession;
+    });
+  }, [searchQuery, sessionFilter]);
 
   /* =========== Component UI Logic ============== */
   return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="light-content" backgroundColor="#090D16" />
-        <View style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="light-content" backgroundColor="#090D16" />
+      <View style={styles.container}>
 
-          {/* Header Bar */}
-          <View style={styles.header}>
-            {onNavigateBack && (
-              <TouchableOpacity onPress={onNavigateBack} style={styles.backButton}>
-                <Text style={styles.backButtonText}>←</Text>
-              </TouchableOpacity>
-            )}
-            <Text style={styles.headerTitle}>Game Catalog</Text>
-          </View>
-
-          {/* Search Input */}
-          <View style={styles.searchWrapper}>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search titles, genres, or keywords..."
-              placeholderTextColor="#64748B"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              clearButtonMode="while-editing"
-            />
-          </View>
-
-          {/* Time Budget Quick Filters */}
-          <View style={styles.filterRow}>
-            <TouchableOpacity
-              style={[styles.filterChip, sessionFilter === null && styles.activeFilterChip]}
-              onPress={() => setSessionFilter(null)}
-            >
-              <Text style={[styles.filterChipText, sessionFilter === null && styles.activeFilterChipText]}>
-                All Times
-              </Text>
+        {/* Header Bar */}
+        <View style={styles.header}>
+          {onNavigateBack && (
+            <TouchableOpacity onPress={onNavigateBack} style={styles.backButton}>
+              <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
+          )}
+          <Text style={styles.headerTitle}>Game Catalog</Text>
+        </View>
 
-            <TouchableOpacity
-              style={[styles.filterChip, sessionFilter === 30 && styles.activeFilterChip]}
-              onPress={() => setSessionFilter(30)}
-            >
-              <Text style={[styles.filterChipText, sessionFilter === 30 && styles.activeFilterChipText]}>
-                ⏱ &lt; 30m
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.filterChip, sessionFilter === 45 && styles.activeFilterChip]}
-              onPress={() => setSessionFilter(45)}
-            >
-              <Text style={[styles.filterChipText, sessionFilter === 45 && styles.activeFilterChipText]}>
-                ⏱ &lt; 45m
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Game Cards List */}
-          <FlatList
-            data={filteredGames}
-            keyExtractor={(item) => item.game_id.toString()}
-            renderItem={({ item }) => (
-              <GameCard
-                game={item}
-                onPressDetails={(game) => {
-                  if (onSelectGame) onSelectGame(game);
-                  else alert(`Selected: ${game.title}`);
-                }}
-                onToggleBookmark={(id, saved) => {
-                  console.log(`Game ${id} bookmark status:`, saved);
-                }}
-              />
-            )}
-            ListEmptyComponent={
-              <View style={styles.emptyState}>
-                <Text style={styles.emptyText}>No games match your current filter.</Text>
-              </View>
-            }
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
+        {/* Search Input */}
+        <View style={styles.searchWrapper}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search titles, genres, or keywords..."
+            placeholderTextColor="#64748B"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            clearButtonMode="while-editing"
           />
         </View>
-      </SafeAreaView>
-    );
+
+        {/* Time Budget Quick Filters */}
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            style={[styles.filterChip, sessionFilter === null && styles.activeFilterChip]}
+            onPress={() => setSessionFilter(null)}
+          >
+            <Text style={[styles.filterChipText, sessionFilter === null && styles.activeFilterChipText]}>
+              All Times
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterChip, sessionFilter === 30 && styles.activeFilterChip]}
+            onPress={() => setSessionFilter(30)}
+          >
+            <Text style={[styles.filterChipText, sessionFilter === 30 && styles.activeFilterChipText]}>
+              ⏱ &lt; 30m
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterChip, sessionFilter === 45 && styles.activeFilterChip]}
+            onPress={() => setSessionFilter(45)}
+          >
+            <Text style={[styles.filterChipText, sessionFilter === 45 && styles.activeFilterChipText]}>
+              ⏱ &lt; 45m
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Game Cards List */}
+        <FlatList
+          data={filteredGames}
+          keyExtractor={(item) => item.game_id.toString()}
+          renderItem={({ item }) => (
+            <GameCard
+              game={item}
+              onPressDetails={(game) => {
+                if (onSelectGame) {
+                  onSelectGame(game);
+                } else {
+                  setSelectedGame(game);
+                }
+              }}
+              onToggleBookmark={(id, saved) => {
+                console.log(`Game ${id} bookmark status:`, saved);
+              }}
+            />
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyText}>No games match your current filter.</Text>
+            </View>
+          }
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+        />
+
+        {/* Polished Game Details Card Modal */}
+        <Modal
+          visible={selectedGame !== null}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setSelectedGame(null)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              {selectedGame && (
+                <>
+                  {/* Modal Header & Cover */}
+                  {selectedGame.cover_image_url ? (
+                    <Image
+                      source={{ uri: selectedGame.cover_image_url }}
+                      style={styles.modalImage}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View style={[styles.modalImage, styles.modalImagePlaceholder]}>
+                      <Text style={{ color: '#64748B', fontSize: 24 }}>🎮</Text>
+                    </View>
+                  )}
+
+                  <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+                    <View style={styles.modalHeaderRow}>
+                      <Text style={styles.modalTitle}>{selectedGame.title}</Text>
+                      {selectedGame.rating && (
+                        <Text style={styles.modalRating}>★ {selectedGame.rating.toFixed(1)}</Text>
+                      )}
+                    </View>
+
+                    <Text style={styles.modalGenre}>{selectedGame.genre}</Text>
+
+                    {/* Quick Stats Grid */}
+                    <View style={styles.statsContainer}>
+                      <View style={styles.statBox}>
+                        <Text style={styles.statLabel}>Avg Session</Text>
+                        <Text style={styles.statValue}>{selectedGame.avg_session_minutes ?? 'N/A'}m</Text>
+                      </View>
+                      <View style={styles.statBox}>
+                        <Text style={styles.statLabel}>Main Story</Text>
+                        <Text style={styles.statValue}>{selectedGame.avg_completion_hours ?? 'N/A'}h</Text>
+                      </View>
+                      <View style={styles.statBox}>
+                        <Text style={styles.statLabel}>Difficulty</Text>
+                        <Text style={styles.statValue}>{selectedGame.difficulty}</Text>
+                      </View>
+                    </View>
+
+                    {/* Platforms */}
+                    <Text style={styles.sectionHeader}>Supported Platforms</Text>
+                    <Text style={styles.metadataText}>{selectedGame.platforms}</Text>
+
+                    {/* Description */}
+                    <Text style={styles.sectionHeader}>Overview</Text>
+                    <Text style={styles.descriptionText}>
+                      {selectedGame.description || 'No description provided.'}
+                    </Text>
+
+                    {/* Release & Dev Metadata */}
+                    <View style={styles.metaRow}>
+                      <Text style={styles.metaSubtext}>Developer: {selectedGame.developer || 'N/A'}</Text>
+                      <Text style={styles.metaSubtext}>Rating: {selectedGame.age_rating || 'N/A'}</Text>
+                    </View>
+                  </ScrollView>
+
+                  {/* Close Action Button */}
+                  <TouchableOpacity
+                    style={styles.closeButton}
+                    onPress={() => setSelectedGame(null)}
+                  >
+                    <Text style={styles.closeButtonText}>Close</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </View>
+        </Modal>
+
+      </View>
+    </SafeAreaView>
+  );
 }
 
 /** Stylesheet for the Game Catalog screen */
@@ -210,6 +299,130 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     color: '#64748B',
+    fontSize: 14,
+  },
+
+  /* Modal Specific Styles */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 393,
+    maxHeight: '80%',
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+    overflow: 'hidden',
+  },
+  modalImage: {
+    width: '100%',
+    height: 160,
+    backgroundColor: '#0F172A',
+  },
+  modalImagePlaceholder: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalBody: {
+    padding: 18,
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#F8FAFC',
+    flex: 1,
+    marginRight: 8,
+  },
+  modalRating: {
+    color: '#FBBF24',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  modalGenre: {
+    fontSize: 13,
+    color: '#94A3B8',
+    marginBottom: 14,
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  statBox: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 8,
+    alignItems: 'center',
+  },
+  statLabel: {
+    fontSize: 10,
+    color: '#64748B',
+    textTransform: 'uppercase',
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  statValue: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#38BDF8',
+  },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#818CF8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  metadataText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  descriptionText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+    marginBottom: 16,
+  },
+  metaSubtext: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  closeButton: {
+    backgroundColor: '#334155',
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#475569',
+  },
+  closeButtonText: {
+    color: '#F8FAFC',
+    fontWeight: 'bold',
     fontSize: 14,
   },
 });
