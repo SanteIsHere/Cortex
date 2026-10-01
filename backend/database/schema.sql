@@ -1,10 +1,7 @@
 -- ==========================================
 -- 1. Users
--- Stores account and profile information for each user.
--- Supports all user stories that require an authenticated user account.
--- Separates account data from changing gaming preferences, which are
--- stored in user_preferences. For the Mary persona, this represents
--- her account identity rather than her gaming situation or preferences.
+-- Stores account and profile information.
+-- Gaming preferences are stored separately because they can change.
 -- ==========================================
 
 CREATE TABLE users (
@@ -22,36 +19,54 @@ CREATE TABLE users (
 
 -- ==========================================
 -- 2. User Preferences
--- Stores the user's current gaming preferences used by the AI
--- to generate personalized recommendations.
--- Supports US001 and US007-US011: preferred genres, platforms,
--- difficulty, available gaming time, and changing preferences.
--- For the Mary persona, this captures her preferred games and
--- limited available gaming time without mixing them with account data.
+-- Stores the user's current preferences used for recommendations.
+-- Genre and platform preferences are stored in separate junction tables.
 -- ==========================================
 
 CREATE TABLE user_preferences (
     preference_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL UNIQUE,
-    preferred_genres VARCHAR(255) NULL,
-    preferred_platforms VARCHAR(255) NULL,
-    preferred_difficulty ENUM('Easy', 'Normal', 'Hard', 'Any') DEFAULT 'Any',
+    preferred_difficulty ENUM('Easy', 'Normal', 'Hard', 'Any')
+        NOT NULL DEFAULT 'Any',
     available_time_minutes INT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
 
-    FOREIGN KEY (user_id) REFERENCES users(user_id)
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE
 );
 
 
 -- ==========================================
--- 3. Games
--- Stores game information used for recommendations, game details,
--- and side-by-side comparisons.
--- Supports US003, US005-US010 by providing game attributes such as
--- genres, platforms, difficulty, playtime, and completion time.
--- For the Mary persona, this provides the information needed to judge
--- whether a game fits her interests and limited gaming time.
+-- 3. Genres
+-- Stores the available game genres.
+-- Used by both games and user genre preferences.
+-- ==========================================
+
+CREATE TABLE genres (
+    genre_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE
+);
+
+
+-- ==========================================
+-- 4. Platforms
+-- Stores the available gaming platforms.
+-- Used by both games and user platform preferences.
+-- ==========================================
+
+CREATE TABLE platforms (
+    platform_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE
+);
+
+
+-- ==========================================
+-- 5. Games
+-- Stores game information from RAWG, IGDB, or custom sources.
+-- Genres and platforms are connected through separate junction tables.
 -- ==========================================
 
 CREATE TABLE games (
@@ -60,8 +75,6 @@ CREATE TABLE games (
     api_source ENUM('rawg', 'igdb', 'custom') NOT NULL,
     title VARCHAR(255) NOT NULL,
     description TEXT NULL,
-    genres VARCHAR(255) NULL,
-    platforms VARCHAR(255) NULL,
     cover_image_url VARCHAR(500) NULL,
     difficulty ENUM('Easy', 'Medium', 'Hard', 'Variable') NULL,
     average_playtime_hours INT NULL,
@@ -71,19 +84,103 @@ CREATE TABLE games (
     publisher VARCHAR(150) NULL,
     release_date DATE NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     UNIQUE (api_source, external_api_id)
-    -- Prevents duplicate game IDs from the same API source while allowing
-    -- RAWG and IGDB to use the same ID for different games.
 );
 
 
 -- ==========================================
--- 4. Recommendations
--- Stores the ranked games recommended to each user and the AI-generated
--- reason explaining why each game matches the user's preferences.
--- Supports US003 and US004: ranked recommendations and recommendation
--- explanations. For the Mary persona, this helps her quickly identify
--- a small set of strong matches and understand why each game fits her.
+-- 6. Game Genres
+-- Connects games with their genres.
+-- Allows each game to have multiple genres.
+-- ==========================================
+
+CREATE TABLE game_genres (
+    game_id INT NOT NULL,
+    genre_id INT NOT NULL,
+
+    PRIMARY KEY (game_id, genre_id),
+
+    FOREIGN KEY (game_id)
+        REFERENCES games(game_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (genre_id)
+        REFERENCES genres(genre_id)
+        ON DELETE CASCADE
+);
+
+
+-- ==========================================
+-- 7. Game Platforms
+-- Connects games with the platforms they support.
+-- Allows each game to be available on multiple platforms.
+-- ==========================================
+
+CREATE TABLE game_platforms (
+    game_id INT NOT NULL,
+    platform_id INT NOT NULL,
+
+    PRIMARY KEY (game_id, platform_id),
+
+    FOREIGN KEY (game_id)
+        REFERENCES games(game_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (platform_id)
+        REFERENCES platforms(platform_id)
+        ON DELETE CASCADE
+);
+
+
+-- ==========================================
+-- 8. User Preferred Genres
+-- Connects users with their preferred genres.
+-- Allows each user to select multiple genre preferences.
+-- ==========================================
+
+CREATE TABLE user_preferred_genres (
+    user_id INT NOT NULL,
+    genre_id INT NOT NULL,
+
+    PRIMARY KEY (user_id, genre_id),
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (genre_id)
+        REFERENCES genres(genre_id)
+        ON DELETE CASCADE
+);
+
+
+-- ==========================================
+-- 9. User Platforms
+-- Connects users with their preferred gaming platforms.
+-- Allows each user to select multiple platforms.
+-- ==========================================
+
+CREATE TABLE user_platforms (
+    user_id INT NOT NULL,
+    platform_id INT NOT NULL,
+
+    PRIMARY KEY (user_id, platform_id),
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (platform_id)
+        REFERENCES platforms(platform_id)
+        ON DELETE CASCADE
+);
+
+
+-- ==========================================
+-- 10. Recommendations
+-- Stores ranked game recommendations for each user.
+-- Includes the reason why each game was recommended.
 -- ==========================================
 
 CREATE TABLE recommendations (
@@ -94,19 +191,20 @@ CREATE TABLE recommendations (
     recommendation_reason TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    FOREIGN KEY (user_id) REFERENCES users(user_id),
-    FOREIGN KEY (game_id) REFERENCES games(game_id)
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (game_id)
+        REFERENCES games(game_id)
+        ON DELETE CASCADE
 );
 
 
 -- ==========================================
--- 5. User Game Library
--- Stores each user's relationship with a game, including saved-list
--- status, likes/dislikes, ratings, and reviews.
--- Supports US002 and US012-US014: previous gaming experience, personal
--- game lists, 1-5 star ratings, and public/private reviews.
--- For the Mary persona, this keeps track of games she has played, saved,
--- liked, disliked, or wants to return to and helps improve future recommendations.
+-- 11. User Game Library
+-- Stores a user's saved and played games, ratings, and reviews.
+-- Also helps track previous gaming experience for recommendations.
 -- ==========================================
 
 CREATE TABLE user_game_library (
@@ -125,16 +223,18 @@ CREATE TABLE user_game_library (
     review_text TEXT NULL,
     is_review_public BOOLEAN NOT NULL DEFAULT TRUE,
     added_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
 
-    -- Ensures star ratings stay within the 1-5 range required by US013.
-    CONSTRAINT chk_library_rating
-        CHECK (rating BETWEEN 1 AND 5),
+    CHECK (rating BETWEEN 1 AND 5),
 
-    -- A user should have only one library entry for the same game.
-    CONSTRAINT uq_user_game
-        UNIQUE (user_id, game_id),
+    UNIQUE (user_id, game_id),
 
-    FOREIGN KEY (user_id) REFERENCES users(user_id),
-    FOREIGN KEY (game_id) REFERENCES games(game_id)
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (game_id)
+        REFERENCES games(game_id)
+        ON DELETE CASCADE
 );
