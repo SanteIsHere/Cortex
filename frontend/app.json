@@ -1,13 +1,14 @@
 {
   "expo": {
-    "name": "frontend",
+    "name": "Video Game Recommender",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "name": "Video Game Recommender"
     },
     "plugins": [
       "expo-asset"
