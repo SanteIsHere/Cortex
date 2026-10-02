@@ -16,6 +16,7 @@ The platform implements a Decoupled Client-Server (REST API) architecture:
 
 ## 2. Directory Structure Blueprint
 
+```text
 VideoGameRecApp-CSC400/
 ├── frontend/
 │   ├── assets/               # Splash screens, icons, and static image assets
@@ -44,6 +45,7 @@ VideoGameRecApp-CSC400/
     ├── package.json          # Backend packages and dev scripts
     ├── tsconfig.json         # TypeScript compiler configuration for Node.js
     └── .env.example          # Backend credentials template (Database, API keys, secrets)
+```
 
 > Note on Environment Files: Actual .env files contain local secrets and are strictly ignored by version control (.gitignore). Developers must instantiate their local environment configurations from the provided .env.example templates.
 
@@ -74,6 +76,8 @@ Exact dependency manifests and version locks are managed directly in backend/pac
 ## 4. Environment Blueprints
 
 ### backend/.env.example
+
+```
 PORT=5000
 NODE_ENV=development
 
@@ -91,8 +95,10 @@ GEMINI_API_KEY=""
 FIREBASE_PROJECT_ID=""
 FIREBASE_CLIENT_EMAIL=""
 FIREBASE_PRIVATE_KEY=""
+```
 
 ### frontend/.env.example
+```
 # Backend REST Endpoint
 EXPO_PUBLIC_API_URL="http://localhost:5000/api"
 
@@ -103,7 +109,7 @@ EXPO_PUBLIC_FIREBASE_PROJECT_ID=""
 EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=""
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=""
 EXPO_PUBLIC_FIREBASE_APP_ID=""
-
+```
 ---
 
 ## 5. Architectural Gotchas & Troubleshooting
