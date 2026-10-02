@@ -16,26 +16,51 @@ import {
   StatusBar,
   Modal,
   Image,
-  ScrollView
+  ScrollView,
 } from 'react-native';
 import GameCard from '../components/GameCard'; // Import the custom GameCard component for game entry rendering
 import { MOCK_GAMES, CatalogDisplayGame } from '../mocks/mockGames'; // Array of template games and interface
 
+export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
+
 interface CatalogScreenProps {
+  /** Optional auth token for backend library synchronization */
+  authToken?: string | null;
   /** Function Handler for game selection */
   onSelectGame?: (game: CatalogDisplayGame) => void;
   /** Function handler for returning to previous screen or page */
   onNavigateBack?: () => void;
+  /** Custom handler for adding/removing games from the user's library */
+  onToggleLibrary?: (
+    gameId: number,
+    isSaved: boolean,
+    status: LibraryStatus
+  ) => Promise<void> | void;
 }
 
+const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
+  { label: 'Backlog', value: 'backlog' },
+  { label: 'Playing', value: 'playing' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Dropped', value: 'dropped' },
+];
+
 /** Component state and rendering logic */
-export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogScreenProps) {
+export default function CatalogScreen({
+  authToken,
+  onSelectGame,
+  onNavigateBack,
+  onToggleLibrary,
+}: CatalogScreenProps) {
   /* State variables and mutators for search query and session time filter */
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sessionFilter, setSessionFilter] = useState<number | null>(null);
 
   // State to track the currently selected game for the details card modal
   const [selectedGame, setSelectedGame] = useState<CatalogDisplayGame | null>(null);
+
+  // Map tracking games saved to library and their current status: { [gameId]: 'backlog' | 'playing' | ... }
+  const [savedGamesMap, setSavedGamesMap] = useState<Map<number, LibraryStatus>>(new Map());
 
   /** Handler for filtered game searching */
   const filteredGames = useMemo(() => {
@@ -52,12 +77,82 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
     });
   }, [searchQuery, sessionFilter]);
 
+  /** Action: Add to or remove from Library */
+  const handleToggleLibrary = async (gameId: number) => {
+    const isCurrentlySaved = savedGamesMap.has(gameId);
+    const nextSavedState = !isCurrentlySaved;
+
+    // Optimistic state update
+    setSavedGamesMap((prev) => {
+      const updated = new Map(prev);
+      if (nextSavedState) {
+        updated.set(gameId, 'backlog');
+      } else {
+        updated.delete(gameId);
+      }
+      return updated;
+    });
+
+    try {
+      if (onToggleLibrary) {
+        await onToggleLibrary(gameId, nextSavedState, 'backlog');
+      } else {
+        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const endpoint = `${baseUrl}/library${nextSavedState ? '' : `/${gameId}`}`;
+        const res = await fetch(endpoint, {
+          method: nextSavedState ? 'POST' : 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: authToken ? `Bearer ${authToken}` : '',
+          },
+          body: nextSavedState
+            ? JSON.stringify({ game_id: gameId, status: 'backlog' })
+            : undefined,
+        });
+
+        if (!res.ok) {
+          console.warn(`[Mock Mode] Endpoint ${endpoint} returned status ${res.status}. Retaining local state.`);
+        }
+      }
+    } catch (err) {
+      console.warn('[Mock Mode] Backend unreachable. Keeping game state locally in session:', err);
+      // Retain optimistic state during development
+    }
+  };
+
+  /** Action: Change status tag for a saved title */
+  const handleChangeStatus = async (gameId: number, newStatus: LibraryStatus) => {
+    setSavedGamesMap((prev) => {
+      const updated = new Map(prev);
+      updated.set(gameId, newStatus);
+      return updated;
+    });
+
+    try {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      await fetch(`${baseUrl}/library/${gameId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authToken ? `Bearer ${authToken}` : '',
+        },
+        body: JSON.stringify({ status: newStatus }),
+      });
+    } catch (err) {
+      console.warn('[Mock Mode] Failed to patch status on server. Retaining in local state:', err);
+    }
+  };
+
+  const isModalGameSaved = selectedGame ? savedGamesMap.has(selectedGame.game_id) : false;
+  const modalGameStatus = selectedGame
+    ? savedGamesMap.get(selectedGame.game_id) || 'backlog'
+    : 'backlog';
+
   /* =========== Component UI Logic ============== */
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#090D16" />
       <View style={styles.container}>
-
         {/* Header Bar */}
         <View style={styles.header}>
           {onNavigateBack && (
@@ -86,7 +181,12 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
             style={[styles.filterChip, sessionFilter === null && styles.activeFilterChip]}
             onPress={() => setSessionFilter(null)}
           >
-            <Text style={[styles.filterChipText, sessionFilter === null && styles.activeFilterChipText]}>
+            <Text
+              style={[
+                styles.filterChipText,
+                sessionFilter === null && styles.activeFilterChipText,
+              ]}
+            >
               All Times
             </Text>
           </TouchableOpacity>
@@ -95,7 +195,12 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
             style={[styles.filterChip, sessionFilter === 30 && styles.activeFilterChip]}
             onPress={() => setSessionFilter(30)}
           >
-            <Text style={[styles.filterChipText, sessionFilter === 30 && styles.activeFilterChipText]}>
+            <Text
+              style={[
+                styles.filterChipText,
+                sessionFilter === 30 && styles.activeFilterChipText,
+              ]}
+            >
               ⏱ &lt; 30m
             </Text>
           </TouchableOpacity>
@@ -104,7 +209,12 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
             style={[styles.filterChip, sessionFilter === 45 && styles.activeFilterChip]}
             onPress={() => setSessionFilter(45)}
           >
-            <Text style={[styles.filterChipText, sessionFilter === 45 && styles.activeFilterChipText]}>
+            <Text
+              style={[
+                styles.filterChipText,
+                sessionFilter === 45 && styles.activeFilterChipText,
+              ]}
+            >
               ⏱ &lt; 45m
             </Text>
           </TouchableOpacity>
@@ -117,13 +227,12 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
           renderItem={({ item }) => (
             <GameCard
               game={item}
+              initialIsSaved={savedGamesMap.has(item.game_id)}
               onPressDetails={(game) => {
                 setSelectedGame(game);
                 if (onSelectGame) onSelectGame(game);
               }}
-              onToggleBookmark={(id, saved) => {
-                console.log(`Game ${id} bookmark status:`, saved);
-              }}
+              onToggleLibrary={(gameId) => handleToggleLibrary(gameId)}
             />
           )}
           ListEmptyComponent={
@@ -161,7 +270,9 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
 
                   <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
                     <View style={styles.modalHeaderRow}>
-                      <Text style={styles.modalTitle}>{selectedGame.title}</Text>
+                      <Text style={styles.modalTitle} numberOfLines={1}>
+                        {selectedGame.title}
+                      </Text>
                       {selectedGame.rating && (
                         <Text style={styles.modalRating}>★ {selectedGame.rating.toFixed(1)}</Text>
                       )}
@@ -169,15 +280,51 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
 
                     <Text style={styles.modalGenre}>{selectedGame.genre}</Text>
 
+                    {/* Status Tag Selector */}
+                    <Text style={styles.sectionHeader}>Library Status</Text>
+                    <View style={styles.statusPillsRow}>
+                      {STATUS_OPTIONS.map((opt) => {
+                        const isSelected = isModalGameSaved && modalGameStatus === opt.value;
+                        return (
+                          <TouchableOpacity
+                            key={opt.value}
+                            style={[
+                              styles.statusPill,
+                              isSelected && styles.statusPillSelected,
+                            ]}
+                            onPress={() => {
+                              if (!isModalGameSaved) {
+                                handleToggleLibrary(selectedGame.game_id);
+                              }
+                              handleChangeStatus(selectedGame.game_id, opt.value);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.statusPillText,
+                                isSelected && styles.statusPillTextSelected,
+                              ]}
+                            >
+                              {opt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
                     {/* Quick Stats Grid */}
                     <View style={styles.statsContainer}>
                       <View style={styles.statBox}>
                         <Text style={styles.statLabel}>Avg Session</Text>
-                        <Text style={styles.statValue}>{selectedGame.avg_session_minutes ?? 'N/A'}m</Text>
+                        <Text style={styles.statValue}>
+                          {selectedGame.avg_session_minutes ?? 'N/A'}m
+                        </Text>
                       </View>
                       <View style={styles.statBox}>
                         <Text style={styles.statLabel}>Main Story</Text>
-                        <Text style={styles.statValue}>{selectedGame.avg_completion_hours ?? 'N/A'}h</Text>
+                        <Text style={styles.statValue}>
+                          {selectedGame.avg_completion_hours ?? 'N/A'}h
+                        </Text>
                       </View>
                       <View style={styles.statBox}>
                         <Text style={styles.statLabel}>Difficulty</Text>
@@ -197,30 +344,46 @@ export default function CatalogScreen({ onSelectGame, onNavigateBack }: CatalogS
 
                     {/* Release & Dev Metadata */}
                     <View style={styles.metaRow}>
-                      <Text style={styles.metaSubtext}>Developer: {selectedGame.developer || 'N/A'}</Text>
-                      <Text style={styles.metaSubtext}>Rating: {selectedGame.age_rating || 'N/A'}</Text>
+                      <Text style={styles.metaSubtext}>
+                        Developer: {selectedGame.developer || 'N/A'}
+                      </Text>
+                      <Text style={styles.metaSubtext}>
+                        Rating: {selectedGame.age_rating || 'N/A'}
+                      </Text>
                     </View>
                   </ScrollView>
 
-                  {/* Close Action Button */}
-                  <TouchableOpacity
-                    style={styles.closeButton}
-                    onPress={() => setSelectedGame(null)}
-                  >
-                    <Text style={styles.closeButtonText}>Close</Text>
-                  </TouchableOpacity>
+                  {/* Modal Footer Actions */}
+                  <View style={styles.modalFooter}>
+                    <TouchableOpacity
+                      style={[
+                        styles.modalLibraryButton,
+                        isModalGameSaved ? styles.modalRemoveBtn : styles.modalAddBtn,
+                      ]}
+                      onPress={() => handleToggleLibrary(selectedGame.game_id)}
+                    >
+                      <Text style={styles.modalLibraryButtonText}>
+                        {isModalGameSaved ? 'Remove from Library' : '+ Add to Library'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.closeButton}
+                      onPress={() => setSelectedGame(null)}
+                    >
+                      <Text style={styles.closeButtonText}>Close</Text>
+                    </TouchableOpacity>
+                  </View>
                 </>
               )}
             </View>
           </View>
         </Modal>
-
       </View>
     </SafeAreaView>
   );
 }
 
-/** Stylesheet for the Game Catalog screen */
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -298,8 +461,6 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 14,
   },
-
-  /* Modal Specific Styles */
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
@@ -310,7 +471,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 393,
-    maxHeight: '80%',
+    maxHeight: '82%',
     backgroundColor: '#1E293B',
     borderRadius: 16,
     borderWidth: 1,
@@ -319,7 +480,7 @@ const styles = StyleSheet.create({
   },
   modalImage: {
     width: '100%',
-    height: 160,
+    height: 150,
     backgroundColor: '#0F172A',
   },
   modalImagePlaceholder: {
@@ -350,7 +511,35 @@ const styles = StyleSheet.create({
   modalGenre: {
     fontSize: 13,
     color: '#94A3B8',
+    marginBottom: 12,
+  },
+  statusPillsRow: {
+    flexDirection: 'row',
+    gap: 6,
     marginBottom: 14,
+  },
+  statusPill: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+  },
+  statusPillSelected: {
+    backgroundColor: '#4F46E5',
+    borderColor: '#6366F1',
+  },
+  statusPillText: {
+    fontSize: 11,
+    color: '#94A3B8',
+    fontWeight: '600',
+  },
+  statusPillTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   statsContainer: {
     flexDirection: 'row',
@@ -379,13 +568,13 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
   },
   sectionHeader: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     color: '#818CF8',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 6,
+    marginBottom: 6,
   },
   metadataText: {
     color: '#CBD5E1',
@@ -404,22 +593,39 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: '#334155',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   metaSubtext: {
     fontSize: 11,
     color: '#64748B',
   },
+  modalFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  modalLibraryButton: {
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  modalAddBtn: {
+    backgroundColor: '#4F46E5',
+  },
+  modalRemoveBtn: {
+    backgroundColor: '#7F1D1D',
+  },
+  modalLibraryButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
   closeButton: {
     backgroundColor: '#334155',
-    paddingVertical: 12,
+    paddingVertical: 10,
     alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#475569',
   },
   closeButtonText: {
-    color: '#F8FAFC',
-    fontWeight: 'bold',
-    fontSize: 14,
+    color: '#CBD5E1',
+    fontWeight: '600',
+    fontSize: 13,
   },
 });
