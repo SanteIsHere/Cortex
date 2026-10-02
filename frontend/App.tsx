@@ -3,10 +3,11 @@ import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator } from 'rea
 import { HealthCheckResponse, GameCatalog } from './src/types/schema';
 import LoginScreen from './src/screens/LoginScreen';
 import CatalogScreen from './src/screens/CatalogScreen';
+import ChatScreen, { GameRecommendation } from './src/screens/ChatScreen';
 
 export default function App() {
-  // 1. Add 'catalog' to the screen union. Set as initial to test immediately.
-  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity' | 'catalog'>('catalog');
+  // Defaults to 'chat' for immediate testing
+  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity' | 'catalog' | 'chat'>('chat');
   const [authToken, setAuthToken] = useState<string | null>(null);
 
   // Connectivity test states
@@ -18,12 +19,12 @@ export default function App() {
   const handleLoginSuccess = (token: string) => {
     console.log('Login successful! Token:', token);
     setAuthToken(token);
-    setCurrentScreen('catalog');
+    setCurrentScreen('chat');
   };
 
   const handleGuestBypass = () => {
     setAuthToken(null);
-    setCurrentScreen('catalog');
+    setCurrentScreen('chat');
   };
 
   const testBackendConnection = async () => {
@@ -48,12 +49,27 @@ export default function App() {
     }
   };
 
-  // 1. Render Catalog Screen
+  // 1. Render AI Chat Screen (New Deliverable)
+if (currentScreen === 'chat') {
+  return (
+    <ChatScreen
+      authToken={authToken}
+      onNavigateBack={() => setCurrentScreen('connectivity')}
+      onViewGameDetails={(recommendedGame: GameRecommendation) => {
+        // Replaced window alert with a console log so the modal can render cleanly
+        console.log('Viewing details for:', recommendedGame.title);
+      }}
+      onSaveToBacklog={(gameId: number) => {
+        console.log(`Saved game ${gameId} to backlog`);
+      }}
+    />
+  );
+}
+  // 2. Render Catalog Screen
   if (currentScreen === 'catalog') {
     return (
       <CatalogScreen
-        onNavigateBack={() => setCurrentScreen('login')}
-        // Option A: Just log to console instead of popping a window alert
+        onNavigateBack={() => setCurrentScreen('connectivity')}
         onSelectGame={(selectedGame) => {
           console.log('Selected game in App:', selectedGame.title);
         }}
@@ -61,7 +77,7 @@ export default function App() {
     );
   }
 
-  // 2. Render Login Screen
+  // 3. Render Login Screen
   if (currentScreen === 'login') {
     return (
       <LoginScreen
@@ -72,7 +88,7 @@ export default function App() {
     );
   }
 
-  // 3. Render Connectivity Test Dashboard
+  // 4. Render Connectivity Test Dashboard
   return (
     <View style={styles.container}>
       <Text style={styles.headerTitle}>Video Game Recommender</Text>
@@ -89,12 +105,12 @@ export default function App() {
         </View>
       )}
 
+      {/* Navigation Buttons */}
       <TouchableOpacity
-        style={styles.button}
-        onPress={testBackendConnection}
-        disabled={loading}
+        style={[styles.button, styles.chatNavButton]}
+        onPress={() => setCurrentScreen('chat')}
       >
-        <Text style={styles.buttonText}>Ping Backend Server</Text>
+        <Text style={styles.buttonText}>Open AI Chat Screen 🤖</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -102,6 +118,14 @@ export default function App() {
         onPress={() => setCurrentScreen('catalog')}
       >
         <Text style={styles.buttonText}>View Game Catalog ➔</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.button}
+        onPress={testBackendConnection}
+        disabled={loading}
+      >
+        <Text style={styles.buttonText}>Ping Backend Server</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -167,6 +191,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
     alignItems: 'center',
+  },
+  chatNavButton: {
+    backgroundColor: '#6366F1',
   },
   catalogNavButton: {
     backgroundColor: '#059669',
