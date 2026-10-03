@@ -1,12 +1,10 @@
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
-import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
+import { authenticateUser, AuthenticatedRequest } from './middleware/auth';
 import { searchGames } from './services/rawgService';
-
-// Fetch environment variables
-dotenv.config();
+import { recommendationsRouter } from './routes/recommendations';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,11 +12,28 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
+// Root index endpoint
+app.get('/', (_req: Request, res: Response) => {
+    res.json({
+        name: 'Video Game Recommendation API',
+        status: 'online',
+        version: '1.0.0',
+        endpoints: {
+            root: 'GET /',
+            health: 'GET /api/health',
+            testGame: 'GET /api/test-game',
+            searchGames: 'GET /api/games/search?query=',
+            recommendations: 'POST /api/recommendations/chat',
+            testAuth: 'GET /api/test-auth (Protected)',
+        },
+    });
+});
+
 // 1. Health check verification endpoint
 app.get('/api/health', (_req: Request, res: Response<HealthCheckResponse>) => {
     res.json({
         status: 'ok',
-        message: 'Backend server is running and reachable'
+        message: 'Backend server is running and reachable',
     });
 });
 
@@ -40,24 +55,28 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         developer: 'Rockstar North',
         publisher: 'Rockstar Games',
         release_date: '2013-09-17',
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
     });
 });
 
+// RAWG game search endpoint
 app.get('/api/games/search', async (req: Request, res: Response) => {
-        const query = req.query.query;
-            if (typeof query !== 'string' || !query.trim()) {
-            res.status(400).json({ error: 'A search query is required.' });
-            return;
-                }
-                try {
-                            const data = await searchGames(query);
-                            res.json(data);
-                                } catch (error) {
-                                            console.error('RAWG search failed:', error);
-                                            res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
-                                                }
+    const query = req.query.query;
+    if (typeof query !== 'string' || !query.trim()) {
+        res.status(400).json({ error: 'A search query is required.' });
+        return;
+    }
+    try {
+        const data = await searchGames(query);
+        res.json(data);
+    } catch (error) {
+        console.error('RAWG search failed:', error);
+        res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    }
 });
+
+// Gemini AI recommendations endpoint
+app.use('/api/recommendations', recommendationsRouter);
 
 // Temporary endpoint to test the auth middleware
 app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Response) => {

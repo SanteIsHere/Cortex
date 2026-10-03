@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 // import the Google generative AI node package
 import { GoogleGenAI } from "@google/genai";
 
@@ -69,8 +71,8 @@ Do not wrap your response in markdown code blocks like \`\`\`json. Output raw JS
     .join('\n');
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const response = await agent.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
       contents: userContext,
       config: {
         systemInstruction,
