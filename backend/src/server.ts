@@ -3,8 +3,7 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
-import { searchGames } from './services/rawgService';
-
+import { searchGames, getGameDetails } from './services/rawgService';
 // Fetch environment variables
 dotenv.config();
 
@@ -30,11 +29,11 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         api_source: 'rawg',
         title: 'Grand Theft Auto V',
         description: 'An open world action-adventure game.',
-        genre: 'Action,Open World',
+        genres: 'Action,Open World',
         platforms: 'PC,PlayStation 5,Xbox Series X',
         difficulty: 'Medium',
-        avg_session_minutes: 60,
-        avg_completion_hours: 32,
+        average_playtime_hours: 1,
+        completion_time_hours: 32,
         cover_image_url: 'https://media.rawg.io/media/games/456/456dea5e1c7e3cd070250266b82a6918.jpg',
         age_rating: 'ESRB: M',
         developer: 'Rockstar North',
@@ -57,6 +56,18 @@ app.get('/api/games/search', async (req: Request, res: Response) => {
                                             console.error('RAWG search failed:', error);
                                             res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
                                                 }
+});
+
+app.get('/api/games/:id', async (req: Request, res: Response) => {
+    const gameId = req.params.id;
+
+    try {
+        const game = await getGameDetails(gameId);
+        res.json(game);
+    } catch (error) {
+        console.error('RAWG game details failed:', error);
+        res.status(500).json({ error: 'Failed to retrieve game details from RAWG.' });
+    }
 });
 
 // Temporary endpoint to test the auth middleware
