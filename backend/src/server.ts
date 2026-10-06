@@ -1,10 +1,12 @@
-import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
-import { authenticateUser, AuthenticatedRequest } from './middleware/auth';
-import { searchGames } from './services/rawgService';
 import { recommendationsRouter } from './routes/recommendations';
+import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
+import { searchGames, getGameDetails } from './services/rawgService';
+
+// // Fetch environment variables
+// dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -48,8 +50,8 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         genres: 'Action,Open World',
         platforms: 'PC,PlayStation 5,Xbox Series X',
         difficulty: 'Medium',
-        avg_session_minutes: 60,
-        avg_completion_hours: 32,
+        average_playtime_hours: 1,
+        completion_time_hours: 32,
         cover_image_url: 'https://media.rawg.io/media/games/456/456dea5e1c7e3cd070250266b82a6918.jpg',
         age_rating: 'ESRB: M',
         developer: 'Rockstar North',
@@ -77,6 +79,21 @@ app.get('/api/games/search', async (req: Request, res: Response) => {
 
 // Gemini AI recommendations endpoint
 app.use('/api/recommendations', recommendationsRouter);
+
+/**
+ * Endpoint that returns more granular detail from a game in RAWG database
+ */
+app.get('/api/games/:id', async (req: Request, res: Response) => {
+    const gameId = req.params.id;
+
+    try {
+        const game = await getGameDetails(gameId);
+        res.json(game);
+    } catch (error) {
+        console.error('RAWG game details failed:', error);
+        res.status(500).json({ error: 'Failed to retrieve game details from RAWG.' });
+    }
+});
 
 // Temporary endpoint to test the auth middleware
 app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Response) => {
