@@ -1,4 +1,12 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+// System fonts only. Android's bundled serif is the fallback when Times is absent.
+const catalogFontFamily = Platform.select({
+    web: '"Times New Roman", Times, serif',
+    ios: 'Times New Roman',
+    android: 'serif',
+    default: 'Times New Roman',
+});
 
 export const styles = StyleSheet.create({
     safeArea: {
@@ -28,6 +36,7 @@ export const styles = StyleSheet.create({
 
     brand: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 24,
         fontWeight: '800',
         marginBottom: 34,
@@ -39,6 +48,7 @@ export const styles = StyleSheet.create({
 
     sidebarSectionTitle: {
         color: '#71717A',
+        fontFamily: catalogFontFamily,
         fontSize: 11,
         fontWeight: '700',
         letterSpacing: 1.2,
@@ -46,6 +56,8 @@ export const styles = StyleSheet.create({
     },
 
     sidebarItem: {
+        borderLeftWidth: 2,
+        borderLeftColor: 'transparent',
         paddingVertical: 10,
         paddingHorizontal: 12,
         borderRadius: 8,
@@ -54,11 +66,14 @@ export const styles = StyleSheet.create({
 
     sidebarItemText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         fontWeight: '500',
     },
 
     sidebarActiveItem: {
+        borderLeftWidth: 2,
+        borderLeftColor: '#22C55E',
         paddingVertical: 10,
         paddingHorizontal: 12,
         borderRadius: 8,
@@ -68,6 +83,7 @@ export const styles = StyleSheet.create({
 
     sidebarActiveText: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         fontWeight: '700',
     },
@@ -90,8 +106,59 @@ export const styles = StyleSheet.create({
 
     backButtonText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         fontWeight: '600',
+    },
+
+    sidebarGenres: {
+        flexShrink: 1,
+    },
+
+    genreToggleText: {
+        color: '#22C55E',
+        fontFamily: catalogFontFamily,
+        fontSize: 13,
+        fontWeight: '600',
+    },
+
+    mobileGenres: {
+        marginBottom: 20,
+        flexGrow: 0,
+    },
+
+    genreChip: {
+        paddingVertical: 9,
+        paddingHorizontal: 14,
+        marginRight: 8,
+        borderRadius: 8,
+        backgroundColor: '#17171A',
+        borderWidth: 1,
+        borderColor: '#29292E',
+    },
+
+    genreChipSelected: {
+        borderColor: '#22C55E',
+        backgroundColor: '#202024',
+    },
+
+    loadMoreContainer: {
+        alignItems: 'center',
+        paddingVertical: 20,
+    },
+
+    loadMoreButton: {
+        backgroundColor: '#22C55E',
+        borderRadius: 9,
+        paddingVertical: 13,
+        paddingHorizontal: 28,
+        marginTop: 12,
+        minWidth: 150,
+        alignItems: 'center',
+    },
+
+    loadMoreDisabled: {
+        opacity: 0.65,
     },
 
     // -------------------------
@@ -115,6 +182,7 @@ export const styles = StyleSheet.create({
 
     pageTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 42,
         lineHeight: 48,
         fontWeight: '900',
@@ -123,6 +191,7 @@ export const styles = StyleSheet.create({
 
     pageSubtitle: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 15,
         marginTop: 6,
         lineHeight: 22,
@@ -147,6 +216,7 @@ export const styles = StyleSheet.create({
         borderRadius: 10,
         paddingHorizontal: 16,
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 15,
         outlineStyle: 'none',
     } as any,
@@ -164,6 +234,7 @@ export const styles = StyleSheet.create({
 
     searchButtonText: {
         color: '#07110A',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         fontWeight: '800',
     },
@@ -181,12 +252,14 @@ export const styles = StyleSheet.create({
 
     resultsTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 22,
         fontWeight: '800',
     },
 
     resultsCount: {
         color: '#71717A',
+        fontFamily: catalogFontFamily,
         fontSize: 13,
         marginTop: 4,
     },
@@ -218,6 +291,32 @@ export const styles = StyleSheet.create({
         borderColor: '#242428',
     },
 
+    cardInteraction: {
+        flex: 1,
+    },
+
+    gameCardHovered: {
+        borderColor: '#45454D',
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.35,
+        shadowRadius: 14,
+        elevation: 6,
+    },
+
+    controlHovered: {
+        shadowColor: '#22C55E',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.18,
+        shadowRadius: 6,
+    },
+
+    gameImageFrame: {
+        height: 185,
+        overflow: 'hidden',
+        backgroundColor: '#202024',
+    },
+
     gameImage: {
         width: '100%',
         height: 185,
@@ -231,12 +330,14 @@ export const styles = StyleSheet.create({
     },
 
     placeholderIcon: {
+        fontFamily: catalogFontFamily,
         fontSize: 30,
         marginBottom: 8,
     },
 
     placeholderText: {
         color: '#71717A',
+        fontFamily: catalogFontFamily,
         fontSize: 12,
     },
 
@@ -246,6 +347,7 @@ export const styles = StyleSheet.create({
 
     gameTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 18,
         lineHeight: 22,
         fontWeight: '800',
@@ -254,6 +356,7 @@ export const styles = StyleSheet.create({
 
     gameGenre: {
         color: '#22C55E',
+        fontFamily: catalogFontFamily,
         fontSize: 12,
         fontWeight: '700',
         marginBottom: 7,
@@ -261,6 +364,7 @@ export const styles = StyleSheet.create({
 
     platformText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 12,
         lineHeight: 17,
         minHeight: 34,
@@ -278,6 +382,7 @@ export const styles = StyleSheet.create({
 
     releaseDate: {
         color: '#71717A',
+        fontFamily: catalogFontFamily,
         fontSize: 11,
         flex: 1,
         marginRight: 8,
@@ -292,6 +397,7 @@ export const styles = StyleSheet.create({
 
     sourceBadgeText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 9,
         fontWeight: '800',
         letterSpacing: 0.5,
@@ -309,6 +415,7 @@ export const styles = StyleSheet.create({
 
     stateText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         marginTop: 14,
         textAlign: 'center',
@@ -316,6 +423,7 @@ export const styles = StyleSheet.create({
 
     emptyTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 20,
         fontWeight: '700',
     },
@@ -331,6 +439,7 @@ export const styles = StyleSheet.create({
 
     errorTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 16,
         fontWeight: '700',
         marginBottom: 6,
@@ -338,6 +447,7 @@ export const styles = StyleSheet.create({
 
     errorText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 13,
         lineHeight: 19,
     },
@@ -353,6 +463,7 @@ export const styles = StyleSheet.create({
 
     retryButtonText: {
         color: '#07110A',
+        fontFamily: catalogFontFamily,
         fontSize: 13,
         fontWeight: '800',
     },
@@ -371,7 +482,7 @@ export const styles = StyleSheet.create({
 
     modalCard: {
         width: '100%',
-        maxWidth: 520,
+        maxWidth: 640,
         maxHeight: '90%',
         backgroundColor: '#17171A',
         borderRadius: 16,
@@ -386,12 +497,88 @@ export const styles = StyleSheet.create({
         backgroundColor: '#202024',
     },
 
+    modalScroll: {
+        flexShrink: 1,
+    },
+
+    detailsLoading: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 20,
+    },
+
+    detailsLoadingText: {
+        color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
+        fontSize: 13,
+        marginLeft: 10,
+    },
+
+    detailsError: {
+        color: '#FCA5A5',
+        fontFamily: catalogFontFamily,
+        fontSize: 13,
+        lineHeight: 19,
+        marginTop: 16,
+    },
+
+    modalDescription: {
+        color: '#D4D4D8',
+        fontFamily: catalogFontFamily,
+        fontSize: 16,
+        lineHeight: 25,
+    },
+
+    descriptionContainer: {
+        position: 'relative',
+        overflow: 'hidden',
+    },
+
+    descriptionMeasurement: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        opacity: 0,
+        pointerEvents: 'none',
+    },
+
+    readMoreButton: {
+        alignSelf: 'flex-start',
+        paddingVertical: 10,
+        marginTop: 4,
+    },
+
+    readMoreText: {
+        fontFamily: catalogFontFamily,
+        color: '#4ADE80',
+        fontSize: 15,
+        fontWeight: '700',
+    },
+
+    websiteButton: {
+        borderWidth: 1,
+        borderColor: '#22C55E',
+        borderRadius: 9,
+        alignItems: 'center',
+        paddingVertical: 12,
+        marginTop: 20,
+    },
+
+    websiteButtonText: {
+        color: '#22C55E',
+        fontFamily: catalogFontFamily,
+        fontSize: 14,
+        fontWeight: '700',
+    },
+
     modalContent: {
         padding: 22,
     },
 
     modalTitle: {
         color: '#FFFFFF',
+        fontFamily: catalogFontFamily,
         fontSize: 25,
         lineHeight: 30,
         fontWeight: '900',
@@ -400,6 +587,7 @@ export const styles = StyleSheet.create({
 
     modalGenre: {
         color: '#22C55E',
+        fontFamily: catalogFontFamily,
         fontSize: 13,
         fontWeight: '700',
         marginBottom: 22,
@@ -407,6 +595,7 @@ export const styles = StyleSheet.create({
 
     modalLabel: {
         color: '#71717A',
+        fontFamily: catalogFontFamily,
         fontSize: 10,
         fontWeight: '800',
         letterSpacing: 1,
@@ -417,6 +606,7 @@ export const styles = StyleSheet.create({
 
     modalValue: {
         color: '#E4E4E7',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         lineHeight: 20,
     },
@@ -430,6 +620,7 @@ export const styles = StyleSheet.create({
 
     modalNoticeText: {
         color: '#A1A1AA',
+        fontFamily: catalogFontFamily,
         fontSize: 12,
         lineHeight: 18,
     },
@@ -444,6 +635,7 @@ export const styles = StyleSheet.create({
 
     closeButtonText: {
         color: '#07110A',
+        fontFamily: catalogFontFamily,
         fontSize: 14,
         fontWeight: '800',
     },
