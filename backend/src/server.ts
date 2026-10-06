@@ -85,11 +85,13 @@ app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Res
 
 
 // Endpoint to test SQL pool connection
-app.get('/api/db-test', (req: Request, res: Response) => {
-  // Try a test query
-  pool.query('SELECT 1')
-    .then(() => console.log('Connected to Cloud SQL MySQL database.'))
-    .catch((err) => console.error('Database connection failed:', err.message));
+app.get('/api/test-db', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT 1 + 1 AS solution'); // Use a simple query to verify the connection
+    res.json({ status: 'connected', result: rows }); // Return JSON response object indicating successful connection
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err.message }); // In case of error, indicate error status and message
+  }
 });
 
 
