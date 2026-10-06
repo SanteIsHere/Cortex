@@ -4,6 +4,8 @@ import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 import { searchGames, getGameDetails } from './services/rawgService';
+import pool from './config/db'; // SQL connection pool
+
 // Fetch environment variables
 dotenv.config();
 
@@ -43,6 +45,7 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
     });
 });
 
+// Game search endpoint - returns RAWG results for a (valid) search query
 app.get('/api/games/search', async (req: Request, res: Response) => {
         const query = req.query.query;
             if (typeof query !== 'string' || !query.trim()) {
@@ -58,6 +61,7 @@ app.get('/api/games/search', async (req: Request, res: Response) => {
                                                 }
 });
 
+// Endpoint to acquire more granular information for a RAWG game, provided a specific game ID
 app.get('/api/games/:id', async (req: Request, res: Response) => {
     const gameId = req.params.id;
 
@@ -78,6 +82,16 @@ app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Res
         user: req.user,
     });
 });
+
+
+// Endpoint to test SQL pool connection
+app.get('/api/db-test', (req: Request, res: Response) => {
+  // Try a test query
+  pool.query('SELECT 1')
+    .then(() => console.log('Connected to Cloud SQL MySQL database.'))
+    .catch((err) => console.error('Database connection failed:', err.message));
+});
+
 
 app.listen(PORT, () => {
     console.log(`Backend server running on http://localhost:${PORT}`);
