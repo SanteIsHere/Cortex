@@ -74,6 +74,7 @@ Exact dependency manifests and version locks are managed directly in backend/pac
 ---
 
 ## 4. Environment Blueprints
+Environment template files to store API keys and other secrets are stored at the root of /backend and /frontend.
 
 ### backend/.env.example
 
