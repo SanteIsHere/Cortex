@@ -45,7 +45,7 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         api_source: 'rawg',
         title: 'Grand Theft Auto V',
         description: 'An open world action-adventure game.',
-        genre: 'Action,Open World',
+        genres: 'Action,Open World',
         platforms: 'PC,PlayStation 5,Xbox Series X',
         difficulty: 'Medium',
         avg_session_minutes: 60,

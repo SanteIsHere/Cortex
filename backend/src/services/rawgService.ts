@@ -29,7 +29,7 @@ export const searchGames = async (query: string) => {
                         api_source: 'rawg',
               title: game.name,
                         rating: game.rating, // Get the games rating
-                        genre: game.genres.map((genre) => genre.name).join(','),
+                        genres: game.genres.map((genre) => genre.name).join(','),
                         platforms: game.platforms.map((item) => item.platform.name).join(','),
                         cover_image_url: game.background_image,
                         release_date: game.released,
