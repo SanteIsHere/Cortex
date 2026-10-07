@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
+import { recommendationsRouter } from './routes/recommendations';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 import { searchGames, getGameDetails } from './services/rawgService';
 import pool from './config/dbConn'; // SQL connection pool
@@ -82,18 +83,22 @@ app.get('/api/health', (_req: Request, res: Response<HealthCheckResponse>) => {
 
 // Game search endpoint - returns RAWG results for a (valid) search query
 app.get('/api/games/search', async (req: Request, res: Response) => {
-        const query = req.query.query;
-            if (typeof query !== 'string' || !query.trim()) {
-            res.status(400).json({ error: 'A search query is required.' });
-            return;
-                }
-                try {
-                            const data = await searchGames(query);
-                            res.json(data);
-                                } catch (error) {
-                                            console.error('RAWG search failed:', error);
-                                            res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
-                                                }
+    const query = req.query.query;
+    const pagination = parsePagination(req);
+    if (typeof query !== 'string' || !query.trim()) {
+        res.status(400).json({ error: 'A search query is required.' });
+        return;
+    }
+    if (!pagination) {
+        res.status(400).json({ error: 'Use a positive integer page and page_size between 1 and 40.' });
+        return;
+    }
+    try {
+        res.json(await searchGames(query.trim(), pagination.page, pagination.pageSize));
+    } catch (error) {
+        console.error('RAWG search failed:', error);
+        res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    }
 });
 
 // Endpoint to acquire more granular information for a RAWG game, provided a specific game ID

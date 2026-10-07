@@ -1,23 +1,33 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { HealthCheckResponse, GameCatalog } from './src/types/schema';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+
+import { HealthCheckResponse } from './src/types/schema';
 import LoginScreen from './src/screens/LoginScreen';
 import CatalogScreen from './src/screens/CatalogScreen';
 import ChatScreen, { GameRecommendation } from './src/screens/ChatScreen';
 
+type Screen = 'login' | 'connectivity' | 'catalog' | 'chat';
+
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+
 export default function App() {
-  // Defaults to 'chat' for immediate testing
-  const [currentScreen, setCurrentScreen] = useState<'login' | 'connectivity' | 'catalog' | 'chat'>('chat');
+  // Catalog is the temporary starting screen while we build the frontend.
+  const [currentScreen, setCurrentScreen] = useState<Screen>('catalog');
   const [authToken, setAuthToken] = useState<string | null>(null);
 
-  // Connectivity test states
   const [health, setHealth] = useState<HealthCheckResponse | null>(null);
-  const [game, setGame] = useState<GameCatalog | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleLoginSuccess = (token: string) => {
-    console.log('Login successful! Token:', token);
+    console.log('Login successful');
     setAuthToken(token);
     setCurrentScreen('chat');
   };
@@ -30,54 +40,54 @@ export default function App() {
   const testBackendConnection = async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const response = await fetch(`${API_BASE_URL}/health`);
 
-      const healthRes = await fetch(`${baseUrl}/health`);
-      if (!healthRes.ok) throw new Error('Failed to reach Express health endpoint');
-      const healthJson: HealthCheckResponse = await healthRes.json();
-      setHealth(healthJson);
+      if (!response.ok) {
+        throw new Error('Failed to reach Express health endpoint');
+      }
 
-      const gameRes = await fetch(`${baseUrl}/test-game`);
-      if (!gameRes.ok) throw new Error('Failed to fetch test game payload');
-      const gameJson: GameCatalog = await gameRes.json();
-      setGame(gameJson);
-    } catch (err: any) {
-      setError(err.message || 'Could not connect to Express server');
+      const data: HealthCheckResponse = await response.json();
+      setHealth(data);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not connect to Express server';
+
+      setError(message);
     } finally {
       setLoading(false);
     }
   };
 
-  // 1. Render AI Chat Screen (New Deliverable)
-if (currentScreen === 'chat') {
-  return (
-    <ChatScreen
-      authToken={authToken}
-      onNavigateBack={() => setCurrentScreen('connectivity')}
-      onViewGameDetails={(recommendedGame: GameRecommendation) => {
-        // Replaced window alert with a console log so the modal can render cleanly
-        console.log('Viewing details for:', recommendedGame.title);
-      }}
-      onSaveToBacklog={(gameId: number) => {
-        console.log(`Saved game ${gameId} to backlog`);
-      }}
-    />
-  );
-}
-  // 2. Render Catalog Screen
-  if (currentScreen === 'catalog') {
+  // AI Chat Screen
+  if (currentScreen === 'chat') {
     return (
-      <CatalogScreen
+      <ChatScreen
+        authToken={authToken}
         onNavigateBack={() => setCurrentScreen('connectivity')}
-        onSelectGame={(selectedGame) => {
-          console.log('Selected game in App:', selectedGame.title);
+        onViewGameDetails={(recommendedGame: GameRecommendation) => {
+          console.log('Viewing details for:', recommendedGame.title);
         }}
       />
     );
   }
 
-  // 3. Render Login Screen
+  // Game Catalog
+  if (currentScreen === 'catalog') {
+    return (
+      <CatalogScreen
+        onNavigateBack={() => setCurrentScreen('connectivity')}
+        onSelectGame={(selectedGame) => {
+          console.log('Selected game:', selectedGame.title);
+        }}
+      />
+    );
+  }
+
+  // Login Screen
   if (currentScreen === 'login') {
     return (
       <LoginScreen
@@ -88,36 +98,39 @@ if (currentScreen === 'chat') {
     );
   }
 
-  // 4. Render Connectivity Test Dashboard
+  // Development / Connectivity Dashboard
   return (
     <View style={styles.container}>
       <Text style={styles.headerTitle}>Video Game Recommender</Text>
-      <Text style={styles.subtitle}>Phase 1 Full-Stack Connectivity Test</Text>
+
+      <Text style={styles.subtitle}>
+        AI-assisted game discovery
+      </Text>
 
       {authToken ? (
         <View style={styles.tokenCard}>
-          <Text style={styles.tokenLabel}>AUTHENTICATED TOKEN ACTIVE</Text>
-          <Text style={styles.tokenValue} numberOfLines={1}>{authToken}</Text>
+          <Text style={styles.tokenLabel}>AUTHENTICATED</Text>
         </View>
       ) : (
         <View style={[styles.tokenCard, styles.guestBadge]}>
-          <Text style={[styles.tokenLabel, styles.guestLabel]}>GUEST BROWSING MODE ACTIVE</Text>
+          <Text style={[styles.tokenLabel, styles.guestLabel]}>
+            GUEST BROWSING MODE
+          </Text>
         </View>
       )}
 
-      {/* Navigation Buttons */}
       <TouchableOpacity
         style={[styles.button, styles.chatNavButton]}
         onPress={() => setCurrentScreen('chat')}
       >
-        <Text style={styles.buttonText}>Open AI Chat Screen 🤖</Text>
+        <Text style={styles.buttonText}>Open AI Chat 🤖</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
         style={[styles.button, styles.catalogNavButton]}
         onPress={() => setCurrentScreen('catalog')}
       >
-        <Text style={styles.buttonText}>View Game Catalog ➔</Text>
+        <Text style={styles.buttonText}>Browse Games</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -125,7 +138,7 @@ if (currentScreen === 'chat') {
         onPress={testBackendConnection}
         disabled={loading}
       >
-        <Text style={styles.buttonText}>Ping Backend Server</Text>
+        <Text style={styles.buttonText}>Check Backend</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -135,28 +148,34 @@ if (currentScreen === 'chat') {
           setCurrentScreen('login');
         }}
       >
-        <Text style={styles.buttonText}>Back to Login</Text>
+        <Text style={styles.buttonText}>Login</Text>
       </TouchableOpacity>
 
-      {loading && <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 20 }} />}
-      {error && <Text style={styles.errorText}>Error: {error}</Text>}
+      {loading && (
+        <ActivityIndicator
+          size="large"
+          color="#4F46E5"
+          style={styles.loader}
+        />
+      )}
+
+      {error && (
+        <Text style={styles.errorText}>
+          Error: {error}
+        </Text>
+      )}
 
       {health && (
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>SERVER STATUS</Text>
-          <Text style={styles.healthStatus}>Status: {health.status.toUpperCase()}</Text>
-          <Text style={styles.healthMessage}>{health.message}</Text>
-        </View>
-      )}
 
-      {game && (
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>SAMPLE CATALOG PAYLOAD</Text>
-          <Text style={styles.gameTitle}>{game.title}</Text>
-          <Text style={styles.gameInfo}>Genre: {game.genre}</Text>
-          <Text style={styles.gameInfo}>Platforms: {game.platforms}</Text>
-          <Text style={styles.gameInfo}>Avg Session: {game.avg_session_minutes ?? 'N/A'} mins</Text>
-          <Text style={styles.badge}>Difficulty: {game.difficulty}</Text>
+          <Text style={styles.healthStatus}>
+            Status: {health.status.toUpperCase()}
+          </Text>
+
+          <Text style={styles.healthMessage}>
+            {health.message}
+          </Text>
         </View>
       )}
     </View>
@@ -171,17 +190,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
+
   headerTitle: {
     fontSize: 26,
     fontWeight: 'bold',
     color: '#F8FAFC',
     marginBottom: 6,
   },
+
   subtitle: {
     fontSize: 14,
     color: '#94A3B8',
     marginBottom: 24,
   },
+
   button: {
     backgroundColor: '#4F46E5',
     paddingVertical: 14,
@@ -192,25 +214,31 @@ const styles = StyleSheet.create({
     maxWidth: 340,
     alignItems: 'center',
   },
+
   chatNavButton: {
     backgroundColor: '#6366F1',
   },
+
   catalogNavButton: {
     backgroundColor: '#059669',
   },
+
   switchScreenButton: {
     backgroundColor: '#334155',
   },
+
   buttonText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 16,
   },
+
   errorText: {
     color: '#EF4444',
     marginTop: 18,
     fontSize: 14,
   },
+
   tokenCard: {
     backgroundColor: '#1E293B',
     padding: 12,
@@ -221,24 +249,26 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
   },
+
   guestBadge: {
     borderColor: '#64748B',
   },
+
   tokenLabel: {
     color: '#10B981',
     fontSize: 11,
     fontWeight: '700',
-    marginBottom: 4,
-  },
-  guestLabel: {
-    color: '#94A3B8',
-    marginBottom: 0,
     textAlign: 'center',
   },
-  tokenValue: {
-    color: '#CBD5E1',
-    fontSize: 12,
+
+  guestLabel: {
+    color: '#94A3B8',
   },
+
+  loader: {
+    marginTop: 20,
+  },
+
   card: {
     marginTop: 18,
     backgroundColor: '#1E293B',
@@ -249,6 +279,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
   },
+
   sectionLabel: {
     fontSize: 10,
     fontWeight: '700',
@@ -256,30 +287,15 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     marginBottom: 6,
   },
+
   healthStatus: {
     fontSize: 16,
     fontWeight: 'bold',
     color: '#10B981',
   },
+
   healthMessage: {
     fontSize: 13,
     color: '#CBD5E1',
-  },
-  gameTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#F8FAFC',
-    marginBottom: 4,
-  },
-  gameInfo: {
-    fontSize: 14,
-    color: '#94A3B8',
-    marginBottom: 2,
-  },
-  badge: {
-    marginTop: 10,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#38BDF8',
   },
 });
