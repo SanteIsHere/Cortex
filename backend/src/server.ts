@@ -1,7 +1,7 @@
-import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
+import { recommendationsRouter } from './routes/recommendations';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 import { searchGames, browseGames, RAWG_GENRES, getGameDetails } from './services/rawgService';
 // Fetch environment variables
@@ -13,11 +13,28 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
+// Root index endpoint
+app.get('/', (_req: Request, res: Response) => {
+    res.json({
+        name: 'Video Game Recommendation API',
+        status: 'online',
+        version: '1.0.0',
+        endpoints: {
+            root: 'GET /',
+            health: 'GET /api/health',
+            testGame: 'GET /api/test-game',
+            searchGames: 'GET /api/games/search?query=',
+            recommendations: 'POST /api/recommendations/chat',
+            testAuth: 'GET /api/test-auth (Protected)',
+        },
+    });
+});
+
 // 1. Health check verification endpoint
 app.get('/api/health', (_req: Request, res: Response<HealthCheckResponse>) => {
     res.json({
         status: 'ok',
-        message: 'Backend server is running and reachable'
+        message: 'Backend server is running and reachable',
     });
 });
 
@@ -39,7 +56,7 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
         developer: 'Rockstar North',
         publisher: 'Rockstar Games',
         release_date: '2013-09-17',
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
     });
 });
 
@@ -98,6 +115,12 @@ app.get('/api/games', async (req: Request, res: Response) => {
     }
 });
 
+// Gemini AI recommendations endpoint
+app.use('/api/recommendations', recommendationsRouter);
+
+/**
+ * Endpoint that returns more granular detail from a game in RAWG database
+ */
 app.get('/api/games/:id', async (req: Request, res: Response) => {
     const gameId = req.params.id;
 

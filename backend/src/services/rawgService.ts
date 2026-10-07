@@ -47,6 +47,9 @@ export const RAWG_GENRES = [
     'indie', 'casual',
 ] as const;
 
+/**
+ * RAWG model that includes more detailed properties
+ */
 interface RawgGameDetails {
     id: number;
     name: string;
@@ -58,7 +61,8 @@ interface RawgGameDetails {
     developers?: (RawgNamedItem | null)[] | null;
     publishers?: (RawgNamedItem | null)[] | null;
     esrb_rating: { name: string } | null;
-    metacritic: number | null;
+  metacritic: number | null;
+  rating: string;
     website: string;
 }
 
