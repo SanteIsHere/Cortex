@@ -3,10 +3,9 @@ import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { recommendationsRouter } from './routes/recommendations';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
-import { searchGames, getGameDetails } from './services/rawgService';
-
-// // Fetch environment variables
-// dotenv.config();
+import { searchGames, browseGames, RAWG_GENRES, getGameDetails } from './services/rawgService';
+// Fetch environment variables
+dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -61,18 +60,57 @@ app.get('/api/test-game', (_req: Request, res: Response<GameCatalog>) => {
     });
 });
 
-// RAWG game search endpoint
+// Validate paging before making an external request. RAWG supports up to 40 per page.
+const parsePagination = (req: Request) => {
+    const parseInteger = (value: unknown, fallback: number): number => {
+        if (value === undefined) return fallback;
+        if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return NaN;
+        const number = Number(value);
+        return Number.isSafeInteger(number) ? number : NaN;
+    };
+    const page = parseInteger(req.query.page, 1);
+    const pageSize = parseInteger(req.query.page_size, 20);
+    return Number.isFinite(page) && Number.isFinite(pageSize) && pageSize <= 40
+        ? { page, pageSize }
+        : null;
+};
+
 app.get('/api/games/search', async (req: Request, res: Response) => {
     const query = req.query.query;
+    const pagination = parsePagination(req);
     if (typeof query !== 'string' || !query.trim()) {
         res.status(400).json({ error: 'A search query is required.' });
         return;
     }
+    if (!pagination) {
+        res.status(400).json({ error: 'Use a positive integer page and page_size between 1 and 40.' });
+        return;
+    }
     try {
-        const data = await searchGames(query);
-        res.json(data);
+        res.json(await searchGames(query.trim(), pagination.page, pagination.pageSize));
     } catch (error) {
         console.error('RAWG search failed:', error);
+        res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    }
+});
+
+app.get('/api/games', async (req: Request, res: Response) => {
+    // Do not retain genre pages across changes to ordering or today's date boundary.
+    res.set('Cache-Control', 'no-store');
+    const genre = req.query.genre;
+    const pagination = parsePagination(req);
+    if (typeof genre !== 'string' || !RAWG_GENRES.some((slug) => slug === genre)) {
+        res.status(400).json({ error: 'A supported RAWG genre slug is required.' });
+        return;
+    }
+    if (!pagination) {
+        res.status(400).json({ error: 'Use a positive integer page and page_size between 1 and 40.' });
+        return;
+    }
+    try {
+        res.json(await browseGames(genre, pagination.page, pagination.pageSize));
+    } catch (error) {
+        console.error('RAWG genre browsing failed:', error);
         res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
     }
 });
