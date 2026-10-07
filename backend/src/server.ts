@@ -1,50 +1,52 @@
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { HealthCheckResponse, GameCatalog } from './types/schema';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth'; // Import authentication logic
 import { searchGames, getGameDetails } from './services/rawgService';
-import pool from './config/db'; // SQL connection pool
-import { authRouter } from './routes/auth';
-
-// Fetch environment variables
-dotenv.config();
+import pool from './config/dbConn'; // SQL connection pool
+import { authRouter } from './routes/auth'; // Authentication routing
+import { libraryRouter } from './routes/library'; // Library routing
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json());
+app.use('/api/auth', authRouter); // Authentication route
+app.use('/api/library', libraryRouter); // Library route
 
 
 // Index endpoint - provides all valid endpoints for the API
 app.get('/', (_req: Request, res: Response) => {
-  res.status(200).json(
-    {
-      Endpoints: {
-        "Health Check": {
-          endpoint: "/api/health",
-          description: "Basic health check verifying API is operational"
-        },
-        "RAWG Search": {
-          endpoint: "/api/games/search",
-          description: "Return games from the RAWG database via search query - as JSON objects "
-        },
-        "RAWG Game Data": {
-          endpoint: "/api/games/:id",
-          description: "Returns a structured JSON response containing the properties of a RAWG game - specified by id"
-        },
-        "Authentication Test": {
-          endpoint: "/api/test-auth",
-          description: "Firebase authentication test"
-        },
-        "Database Test": {
-          endpoint: "/api/test-db",
-          description: "Test SQL pool connects to Cloud SQL instance"
-        }
-      }
-    }
-  );
+  res.status(200).json({
+    name: 'Video Game Recommendation API',
+    status: 'online',
+    version: '1.0.0',
+    endpoints: {
+      system: {
+        'Health Check': { method: 'GET', path: '/api/health', auth: false, description: 'Basic health check' },
+        'Database Test': { method: 'GET', path: '/api/test-db', auth: false, description: 'Verify Cloud SQL pool connectivity' },
+        'Auth Middleware Test': { method: 'GET', path: '/api/test-auth', auth: true, description: 'Validate Firebase JWT verification' },
+      },
+      auth: {
+        'User Sync': { method: 'POST', path: '/api/auth/sync', auth: true, description: 'Synchronize Firebase user account with MySQL' },
+        'Delete Account': { method: 'DELETE', path: '/api/auth/me', auth: true, description: 'Delete current user and associated data' },
+      },
+      games: {
+        'RAWG Search': { method: 'GET', path: '/api/games/search?query=', auth: false, description: 'Search RAWG game catalog' },
+        'RAWG Game Details': { method: 'GET', path: '/api/games/:id', auth: false, description: 'Fetch full game metadata by RAWG ID' },
+      },
+      library: {
+        'Get Library': { method: 'GET', path: '/api/library', auth: true, description: 'Fetch authenticated user library with genres and platforms' },
+        'Save/Update Game': { method: 'POST', path: '/api/library', auth: true, description: 'Cache-on-demand and save game to backlog/playing/completed' },
+        'Remove Game': { method: 'DELETE', path: '/api/library/:gameId', auth: true, description: 'Remove game from user library' },
+      },
+      recommendations: {
+        'Chat Recommendations': { method: 'POST', path: '/api/recommendations/chat', auth: false, description: 'Generate AI game suggestions via Gemini' },
+      },
+    },
+  });
 });
 
 // Health check verification endpoint
