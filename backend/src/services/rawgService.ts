@@ -1,9 +1,13 @@
+/**
+ * Simplified model for a RAWG object
+ */
 interface RawgGame {
         id: number;
         name: string;
         released: string | null;
         background_image: string | null;
-        genres: { name: string }[];
+  genres: { name: string }[];
+  rating: string;
         platforms: { platform: { name: string } }[];
         }
 
@@ -11,6 +15,9 @@ interface RawgSearchResponse {
         results: RawgGame[];
         }
 
+/**
+ * RAWG model that includes more detailed properties
+ */
 interface RawgGameDetails {
     id: number;
     name: string;
@@ -22,7 +29,8 @@ interface RawgGameDetails {
     developers: { name: string }[];
     publishers: { name: string }[];
     esrb_rating: { name: string } | null;
-    metacritic: number | null;
+  metacritic: number | null;
+  rating: string;
     website: string;
 }
 
@@ -43,8 +51,9 @@ export const searchGames = async (query: string) => {
             const games = data.results.map((game) => ({
                         external_api_id: game.id.toString(),
                         api_source: 'rawg',
-                        title: game.name,
-                        genre: game.genres.map((genre) => genre.name).join(','),
+              title: game.name,
+                        rating: game.rating, // Get the games rating
+                        genres: game.genres.map((genre) => genre.name).join(','),
                         platforms: game.platforms.map((item) => item.platform.name).join(','),
                         cover_image_url: game.background_image,
                         release_date: game.released,
