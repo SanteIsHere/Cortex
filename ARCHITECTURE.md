@@ -74,43 +74,8 @@ Exact dependency manifests and version locks are managed directly in backend/pac
 ---
 
 ## 4. Environment Blueprints
-Environment template files to store API keys and other secrets are stored at the root of /backend and /frontend.
+Environment template files to store API keys and other secrets are stored at the root of `/backend` and `/frontend`.
 
-### backend/.env.example
-
-```
-PORT=5000
-NODE_ENV=development
-
-# MySQL Database Configuration
-DATABASE_HOST="127.0.0.1"
-DATABASE_PORT=3306
-DATABASE_USER="root"
-DATABASE_PASSWORD=""
-DATABASE_NAME="videogame_rec_db"
-
-# Google Gemini API
-GEMINI_API_KEY=""
-
-# Firebase Admin SDK Credentials
-FIREBASE_PROJECT_ID=""
-FIREBASE_CLIENT_EMAIL=""
-FIREBASE_PRIVATE_KEY=""
-```
-
-### frontend/.env.example
-```
-# Backend REST Endpoint
-EXPO_PUBLIC_API_URL="http://localhost:5000/api"
-
-# Firebase Client Web Config
-EXPO_PUBLIC_FIREBASE_API_KEY=""
-EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=""
-EXPO_PUBLIC_FIREBASE_PROJECT_ID=""
-EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=""
-EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=""
-EXPO_PUBLIC_FIREBASE_APP_ID=""
-```
 ---
 
 ## 5. Architectural Gotchas & Troubleshooting
