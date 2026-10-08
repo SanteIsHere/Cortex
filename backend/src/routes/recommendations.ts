@@ -1,9 +1,27 @@
+// backend/src/routes/recommendations.ts
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
-import { searchGames } from '../services/rawgService';
+import { searchGames, getGameDetails } from '../services/rawgService';
+import pool from '../config/dbConn';
+import { cacheGameByDemand } from '../services/cacheService';
+import { auth } from '../config/firebase';
 
 export const recommendationsRouter = Router();
+
+async function getOptionalUserId(req: Request): Promise<number | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith('Bearer ')) return null;
+
+  const token = authHeader.split(' ')[1];
+  try {
+    const decodedToken = await auth.verifyIdToken(token);
+    const [rows]: any = await pool.query('SELECT user_id FROM users WHERE firebase_id = ?', [decodedToken.uid]);
+    return rows.length > 0 ? rows[0].user_id : null;
+  } catch {
+    return null;
+  }
+}
 
 const chatRequestSchema = z.object({
   message: z.string().optional(),
@@ -24,44 +42,98 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
   const filter = parseResult.data.filter || undefined;
 
   try {
-    // 1. Get recommendation title and match rationale from Gemini
     const geminiResult = await getGameRecommendation({ message: userQuery, filter });
-
     let gameData: any = null;
+    let internalGameId: number | null = null;
 
-    // 2. Fetch live metadata and ratings from RAWG if a title was suggested
     if (geminiResult.gameTitle) {
       try {
         const rawgResults = await searchGames(geminiResult.gameTitle);
-        if (rawgResults && rawgResults.length > 0) {
-          gameData = rawgResults[0]; // Best RAWG match
+        if (rawgResults.games && rawgResults.games.length > 0) {
+          const bestMatch = rawgResults.games[0];
+          gameData = await getGameDetails(bestMatch.external_api_id);
+
+          internalGameId = await cacheGameByDemand({
+            id: gameData.external_api_id,
+            name: gameData.title,
+            description_raw: gameData.description,
+            background_image: gameData.cover_image_url,
+            released: gameData.release_date,
+            genres: gameData.genre ? gameData.genre.split(', ').map((name: string) => ({ name })) : [],
+            platforms: gameData.platforms ? gameData.platforms.split(', ').map((name: string) => ({ platform: { name } })) : [],
+          });
         }
       } catch (rawgErr) {
-        console.warn('RAWG lookup failed; falling back to Gemini default metadata:', rawgErr);
+        console.warn('RAWG lookup/caching fallback:', rawgErr);
       }
     }
 
-    // 3. Assemble response using RAWG's actual rating and image when available
+    const userId = await getOptionalUserId(req);
+    let recommendationId: number | null = null;
+
+    if (userId && internalGameId) {
+      try {
+          const [insertResult]: any = await pool.query(
+            `INSERT INTO recommendations (user_id, game_id, rank_position, recommendation_reason)
+             VALUES (?, ?, 1, ?)`,
+            [userId, internalGameId, geminiResult.matchRationale || 'Recommended based on your preferences.']
+          );
+          recommendationId = insertResult.insertId;
+        } catch (dbErr) {
+          console.error('Failed to persist recommendation into MySQL:', dbErr);
+          // Do not throw; allow the response to still return to the user
+        }
+    }
+
     res.json({
       reply: geminiResult.reply,
       recommendation: geminiResult.gameTitle
         ? {
-            gameId: gameData?.external_api_id ? parseInt(gameData.external_api_id, 10) : Math.floor(Math.random() * 10000),
+            recommendationId,
+            gameId: internalGameId || 101,
             title: gameData?.title || geminiResult.gameTitle,
-            rating: gameData?.rating ?? 4.5, // Live RAWG rating out of 5
+            rating: gameData?.rating ?? 4.5,
             coverUrl: gameData?.cover_image_url || undefined,
             sessionLength: geminiResult.sessionLength || filter || '30 mins',
-            platforms: gameData?.platforms
-              ? gameData.platforms.split(', ')
-              : (geminiResult.platforms || ['PC', 'Console']),
+            platforms: gameData?.platforms ? gameData.platforms.split(', ') : (geminiResult.platforms || ['PC']),
             matchRationale: geminiResult.matchRationale || 'Recommended based on your preferences.',
           }
         : undefined,
     });
   } catch (error) {
     console.error('Recommendations route error:', error);
-    res.status(500).json({
-      reply: "I'm having trouble connecting to the recommendation service right now. Please try again shortly.",
-    });
+    res.status(500).json({ reply: "I'm having trouble retrieving recommendations right now." });
+  }
+});
+
+// GET /api/recommendations/recent
+recommendationsRouter.get('/recent', async (req: Request, res: Response) => {
+  const userId = await getOptionalUserId(req);
+  if (!userId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  try {
+    const [rows]: any = await pool.query(
+      `SELECT r.recommendation_id, r.recommendation_reason, r.created_at,
+              g.game_id, g.external_api_id, g.title, g.cover_image_url,
+              GROUP_CONCAT(DISTINCT gen.name SEPARATOR ', ') AS genres,
+              GROUP_CONCAT(DISTINCT p.name SEPARATOR ', ') AS platforms
+       FROM recommendations r
+       JOIN games g ON r.game_id = g.game_id
+       LEFT JOIN game_genres gg ON g.game_id = gg.game_id
+       LEFT JOIN genres gen ON gg.genre_id = gen.genre_id
+       LEFT JOIN game_platforms gp ON g.game_id = gp.game_id
+       LEFT JOIN platforms p ON gp.platform_id = p.platform_id
+       WHERE r.user_id = ?
+       GROUP BY r.recommendation_id
+       ORDER BY r.created_at DESC
+       LIMIT 10`,
+      [userId]
+    );
+    res.json({ recommendations: rows });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch recommendations' });
   }
 });

@@ -1,803 +1,545 @@
-/**
- * Game Catalog Screen
- *
- * Displays real game data retrieved from RAWG through
- * the application's Express backend.
- */
-
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+// frontend/src/screens/CatalogScreen.tsx
+import React, { useState, useEffect } from 'react';
 import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Animated,
-  FlatList,
-  Image,
-  Linking,
-  Modal,
-  Pressable,
-  PressableProps,
-  SafeAreaView,
-  ScrollView,
-  StatusBar,
+  View,
   Text,
   TextInput,
-  StyleProp,
-  ViewStyle,
-  useWindowDimensions,
-  View,
+  TouchableOpacity,
+  FlatList,
+  Image,
+  ActivityIndicator,
+  SafeAreaView,
+  StyleSheet,
+  ScrollView,
+  Platform,
+  Modal,
 } from 'react-native';
 
-import { RawgCatalogGame, RawgGameDetails, RawgCatalogResponse } from '../types/rawg';
-import { styles } from './CatalogScreen.styles';
+export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
+
+interface CatalogGame {
+  external_api_id: string;
+  title: string;
+  genre: string;
+  platforms: string;
+  cover_image_url: string | null;
+  release_date: string | null;
+  playtime?: number;
+  age_rating?: string | null;
+}
+
+interface DetailedGame extends CatalogGame {
+  description?: string;
+  developers?: string;
+}
 
 interface CatalogScreenProps {
-  authToken?: string | null;
-  onSelectGame?: (game: RawgCatalogGame) => void;
-  onNavigateBack?: () => void;
+  authToken: string | null;
+  onNavigateBack: () => void;
+  onNavigateToChat: () => void;
+  onNavigateToLibrary: () => void;
+  onRequireAuth: () => void;
 }
 
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+const GENRE_LIST = [
+  'Action',
+  'Adventure',
+  'RPG',
+  'Shooter',
+  'Strategy',
+  'Sports',
+  'Racing',
+  'Puzzle',
+  'Indie',
+];
 
-const GENRES = [
-  { label: 'Action', slug: 'action' },
-  { label: 'Adventure', slug: 'adventure' },
-  { label: 'RPG', slug: 'role-playing-games-rpg' },
-  { label: 'Shooter', slug: 'shooter' },
-  { label: 'Strategy', slug: 'strategy' },
-  { label: 'Sports', slug: 'sports' },
-  { label: 'Racing', slug: 'racing' },
-  { label: 'Simulation', slug: 'simulation' },
-  { label: 'Puzzle', slug: 'puzzle' },
-  { label: 'Platformer', slug: 'platformer' },
-  { label: 'Fighting', slug: 'fighting' },
-  { label: 'Indie', slug: 'indie' },
-  { label: 'Casual', slug: 'casual' },
-] as const;
+const PLAYTIME_FILTERS = [
+  { label: 'All Playtimes', value: '' },
+  { label: '⏱ Short (< 10h)', value: '1,10' },
+  { label: '⏱ Medium (10-30h)', value: '10,30' },
+  { label: '⏱ Long (30h+)', value: '30,100' },
+];
 
-type CatalogFilter =
-  | { kind: 'search'; query: string }
-  | { kind: 'genre'; slug: string; label: string };
-
-const INITIAL_FILTER: CatalogFilter = { kind: 'genre', ...GENRES[0] };
-
-const ReduceMotionContext = createContext(false);
-const DESCRIPTION_LINES = 6;
-const DESCRIPTION_LINE_HEIGHT = 25;
-
-interface CatalogButtonProps extends Omit<PressableProps, 'children' | 'style'> {
-  style?: StyleProp<ViewStyle>;
-  card?: boolean;
-  children: React.ReactNode | ((hover: Animated.Value) => React.ReactNode);
-}
-
-// One small built-in interaction for catalog controls; mobile uses press feedback.
-function CatalogButton({ style, card = false, children, disabled, ...props }: CatalogButtonProps) {
-  const reduceMotion = useContext(ReduceMotionContext);
-  const hover = useRef(new Animated.Value(0)).current;
-  const press = useRef(new Animated.Value(0)).current;
-  const [hovered, setHovered] = useState(false);
-  const animate = (value: Animated.Value, toValue: number) => {
-    Animated.timing(value, {
-      toValue, duration: reduceMotion ? 0 : 150, useNativeDriver: true,
-    }).start();
-  };
-
-  return (
-    <Pressable
-      {...props}
-      disabled={disabled}
-      accessibilityRole={props.accessibilityRole || 'button'}
-      style={card ? styles.cardInteraction : undefined}
-      onHoverIn={() => { setHovered(true); animate(hover, 1); }}
-      onHoverOut={() => { setHovered(false); animate(hover, 0); }}
-      onPressIn={() => animate(press, 1)}
-      onPressOut={() => animate(press, 0)}
-    >
-      <Animated.View style={[
-        style,
-        hovered && (card ? styles.gameCardHovered : styles.controlHovered),
-        {
-          opacity: Animated.multiply(
-            hover.interpolate({ inputRange: [0, 1], outputRange: [1, card ? 1 : 0.88] }),
-            press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.8] })
-          ),
-          transform: reduceMotion ? [] : [
-            { translateY: hover.interpolate({ inputRange: [0, 1], outputRange: [0, card ? -3 : 0] }) },
-            { scale: hover.interpolate({ inputRange: [0, 1], outputRange: [1, card ? 1.01 : 1] }) },
-          ],
-        },
-      ]}>
-        {typeof children === 'function' ? children(hover) : children}
-      </Animated.View>
-    </Pressable>
-  );
-}
-
-function GameDescription({ description }: { description: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const [isLong, setIsLong] = useState(false);
-  const text = description || 'Description unavailable';
-
-  return (
-    <View>
-      <View style={styles.descriptionContainer}>
-        {/* Measure full text at the same width/font on both native and web. */}
-        <Text
-          style={[styles.modalDescription, styles.descriptionMeasurement]}
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          aria-hidden
-          onLayout={(event) => setIsLong(
-            event.nativeEvent.layout.height > DESCRIPTION_LINES * DESCRIPTION_LINE_HEIGHT + 1
-          )}
-        >
-          {text}
-        </Text>
-        <Text
-          style={styles.modalDescription}
-          numberOfLines={expanded ? undefined : DESCRIPTION_LINES}
-        >
-          {text}
-        </Text>
-      </View>
-      {isLong && (
-        <CatalogButton
-          style={styles.readMoreButton}
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
-        >
-          <Text style={styles.readMoreText}>{expanded ? 'Show Less' : 'Read More'}</Text>
-        </CatalogButton>
-      )}
-    </View>
-  );
-}
+const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
+  { label: 'Backlog', value: 'backlog' },
+  { label: 'Playing', value: 'playing' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Dropped', value: 'dropped' },
+];
 
 export default function CatalogScreen({
-  onSelectGame,
+  authToken,
   onNavigateBack,
+  onNavigateToChat,
+  onNavigateToLibrary,
+  onRequireAuth,
 }: CatalogScreenProps) {
-  const { width, height } = useWindowDimensions();
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [games, setGames] = useState<CatalogGame[]>([]);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(['action']);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [playtimeFilter, setPlaytimeFilter] = useState<string>('');
+  const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
+  const [officialOnly, setOfficialOnly] = useState<boolean>(true);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [games, setGames] = useState<RawgCatalogGame[]>([]);
-  const [selectedGame, setSelectedGame] =
-    useState<RawgCatalogGame | null>(null);
-  const [gameDetails, setGameDetails] = useState<RawgGameDetails | null>(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-  const [detailsError, setDetailsError] = useState<string | null>(null);
-  const detailsRequestId = useRef(0);
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [hasPrev, setHasPrev] = useState<boolean>(false);
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [activeFilter, setActiveFilter] = useState<CatalogFilter | null>(INITIAL_FILTER);
-  const [pagination, setPagination] = useState<RawgCatalogResponse['pagination'] | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  const [showAllGenres, setShowAllGenres] = useState(false);
-  const catalogRequestId = useRef(0);
-  const catalogController = useRef<AbortController | null>(null);
-  const catalogBusy = useRef(false);
+  // Details Modal
+  const [selectedGame, setSelectedGame] = useState<DetailedGame | null>(null);
+  const [modalLoading, setModalLoading] = useState<boolean>(false);
+  const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (active) setReduceMotion(enabled);
-    }).catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => { active = false; subscription.remove(); };
-  }, []);
+  const toggleGenre = (genreName: string) => {
+    const slug = genreName.toLowerCase();
+    setSelectedGenres((prev) => {
+      if (prev.includes(slug)) {
+        if (prev.length === 1) return prev; // Keep at least one
+        return prev.filter((g) => g !== slug);
+      }
+      return [...prev, slug];
+    });
+    setCurrentPage(1);
+  };
 
-  // Responsive layout
-  const showSidebar = width >= 900;
+  const fetchCatalogGames = async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-  const numColumns =
-    width >= 1300 ? 4 :
-      width >= 950 ? 3 :
-        width >= 600 ? 2 :
-          1;
-
-  const loadCatalog = useCallback(async (filter: CatalogFilter, page = 1) => {
-    catalogController.current?.abort();
-    const controller = new AbortController();
-    catalogController.current = controller;
-    const requestId = ++catalogRequestId.current;
-    const isCurrent = () =>
-      !controller.signal.aborted && requestId === catalogRequestId.current;
-    catalogBusy.current = true;
-    setLoadMoreError(null);
-
-    if (page === 1) {
-      setActiveFilter(filter);
-      setPagination(null);
-      setGames([]);
-      setError(null);
-      setHasSearched(true);
-      setLoading(true);
-      setLoadingMore(false);
-    } else {
-      setLoadingMore(true);
-    }
-
-    const path = filter.kind === 'search'
-      ? `/games/search?query=${encodeURIComponent(filter.query)}`
-      : `/games?genre=${encodeURIComponent(filter.slug)}`;
     try {
-      const response = await fetch(`${API_BASE_URL}${path}&page=${page}&page_size=20`, {
-        signal: controller.signal,
-        // Genre ordering changed from popularity to release date at this same URL.
-        // Bypass cached genre pages while leaving text-search request behavior intact.
-        ...(filter.kind === 'genre' ? { cache: 'no-store' as const } : {}),
+      const genresParam = selectedGenres.join(',');
+      const params = new URLSearchParams({
+        page: String(currentPage),
+        page_size: '20',
+        exclude_adult: String(excludeAdult),
+        official_only: String(officialOnly),
       });
-      if (!response.ok) {
-        throw new Error(`Game catalog request failed with status ${response.status}`);
+
+      if (playtimeFilter) {
+        params.set('playtime', playtimeFilter);
       }
-      const data: RawgCatalogResponse = await response.json();
-      if (!Array.isArray(data.games) || !data.pagination ||
-          data.pagination.page !== page || typeof data.pagination.hasMore !== 'boolean') {
-        throw new Error('Unexpected response from game catalog');
+
+      let endpoint = '';
+      if (searchQuery.trim()) {
+        params.set('query', searchQuery.trim());
+        endpoint = `${baseUrl}/games/search?${params.toString()}`;
+      } else {
+        params.set('genres', genresParam);
+        endpoint = `${baseUrl}/games?${params.toString()}`;
       }
-      if (!isCurrent()) return;
-      setGames((previous) => {
-        const combined = page === 1 ? data.games : [...previous, ...data.games];
-        const seen = new Set<string>();
-        return combined.filter((game) => {
-          const key = `${game.api_source}-${game.external_api_id}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      });
-      setPagination(data.pagination);
-    } catch (err) {
-      if (!isCurrent()) return;
-      const message = err instanceof Error ? err.message : 'Unable to load games right now.';
-      if (page === 1) setError(message);
-      else setLoadMoreError(message);
+
+      const res = await fetch(endpoint);
+      if (!res.ok) {
+        throw new Error(`Game catalog request failed with status ${res.status}`);
+      }
+      const data = await res.json();
+      setGames(data.games || []);
+      setHasMore(data.pagination?.hasMore || false);
+      setHasPrev(data.pagination?.hasPrev || false);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load catalog games.');
     } finally {
-      if (isCurrent()) {
-        catalogBusy.current = false;
-        setLoading(false);
-        setLoadingMore(false);
-      }
+      setIsLoading(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    loadCatalog(INITIAL_FILTER);
-    return () => catalogController.current?.abort();
-  }, [loadCatalog]);
+    fetchCatalogGames();
+  }, [selectedGenres, excludeAdult, officialOnly, playtimeFilter, currentPage]);
 
-  const handleSearch = () => {
-    const query = searchQuery.trim();
-    if (query) {
-      loadCatalog({ kind: 'search', query });
+  const handleOpenDetails = async (gameSummary: CatalogGame) => {
+    setSelectedGame({
+      ...gameSummary,
+      description: 'Loading detailed game information...',
+    });
+    setSavedStatus(null);
+    setModalLoading(true);
+
+    try {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const res = await fetch(`${baseUrl}/games/${gameSummary.external_api_id}`);
+      if (res.ok) {
+        const fullDetails = await res.json();
+        setSelectedGame(fullDetails);
+      }
+    } catch {
+      // Retain summary if details fail
+    } finally {
+      setModalLoading(false);
+    }
+  };
+
+  const handleSaveToLibrary = async (status: LibraryStatus = 'backlog') => {
+    if (!authToken) {
+      setSelectedGame(null);
+      onRequireAuth();
       return;
     }
-    catalogController.current?.abort();
-    catalogRequestId.current += 1;
-    catalogBusy.current = false;
-    setActiveFilter(null);
-    setGames([]);
-    setPagination(null);
-    setError(null);
-    setLoadMoreError(null);
-    setLoading(false);
-    setLoadingMore(false);
-    setHasSearched(false);
-  };
 
-  const browseGenre = (genre: typeof GENRES[number]) => {
-    setSearchQuery('');
-    loadCatalog({ kind: 'genre', ...genre });
-  };
-
-  const loadMore = () => {
-    if (catalogBusy.current || !activeFilter || !pagination?.hasMore) return;
-    loadCatalog(activeFilter, pagination.page + 1);
-  };
-
-  const renderGenreButtons = (compact = false) =>
-    (compact || showAllGenres ? GENRES : GENRES.slice(0, 6)).map((genre) => {
-      const selected = activeFilter?.kind === 'genre' && activeFilter.slug === genre.slug;
-      return (
-        <CatalogButton
-          key={genre.slug}
-          style={compact ? [styles.genreChip, selected && styles.genreChipSelected]
-            : selected ? styles.sidebarActiveItem : styles.sidebarItem}
-          accessibilityRole="button"
-          accessibilityState={{ selected }}
-          onPress={() => browseGenre(genre)}
-        >
-          <Text style={selected ? styles.sidebarActiveText : styles.sidebarItemText}>
-            {genre.label}
-          </Text>
-        </CatalogButton>
-      );
-    });
-
-  const handleSelectGame = (game: RawgCatalogGame) => {
-    detailsRequestId.current += 1;
-    setGameDetails(null);
-    setDetailsError(null);
-    setDetailsLoading(true);
-    setSelectedGame(game);
-    onSelectGame?.(game);
-  };
-
-  const closeDetails = () => {
-    detailsRequestId.current += 1;
-    setSelectedGame(null);
-    setGameDetails(null);
-    setDetailsLoading(false);
-    setDetailsError(null);
-  };
-
-  useEffect(() => {
     if (!selectedGame) return;
+    setSavedStatus(status);
 
-    const controller = new AbortController();
-    const requestId = detailsRequestId.current;
-    const isCurrent = () =>
-      !controller.signal.aborted && requestId === detailsRequestId.current;
-
-    const loadDetails = async () => {
-      try {
-        const response = await fetch(
-          `${API_BASE_URL}/games/${encodeURIComponent(selectedGame.external_api_id)}`,
-          { signal: controller.signal }
-        );
-        if (!response.ok) {
-          throw new Error(`Game details failed with status ${response.status}`);
-        }
-        const data: RawgGameDetails = await response.json();
-        if (isCurrent()) setGameDetails(data);
-      } catch (err) {
-        if (isCurrent()) {
-          setDetailsError(
-            err instanceof Error ? err.message : 'Unable to load game details.'
-          );
-        }
-      } finally {
-        if (isCurrent()) setDetailsLoading(false);
-      }
-    };
-
-    loadDetails();
-    return () => controller.abort();
-  }, [selectedGame]);
-
-  const openWebsite = async (website: string) => {
-    const requestId = detailsRequestId.current;
     try {
-      await Linking.openURL(website);
-    } catch {
-      if (requestId === detailsRequestId.current) {
-        setDetailsError('Unable to open the official website.');
-      }
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      await fetch(`${baseUrl}/library`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          status,
+          game: {
+            id: selectedGame.external_api_id,
+            name: selectedGame.title,
+            description_raw: selectedGame.description,
+            background_image: selectedGame.cover_image_url,
+            released: selectedGame.release_date,
+            playtime: selectedGame.playtime,
+            genres: selectedGame.genre ? selectedGame.genre.split(', ').map((name) => ({ name })) : [],
+            platforms: selectedGame.platforms ? selectedGame.platforms.split(', ').map((name) => ({ platform: { name } })) : [],
+          },
+        }),
+      });
+    } catch (err) {
+      console.warn('Failed to save to library:', err);
     }
-  };
-
-  const formatReleaseDate = (date: string | null) => {
-    if (!date) {
-      return 'Release date unavailable';
-    }
-
-    const parsedDate = new Date(`${date}T00:00:00`);
-
-    if (Number.isNaN(parsedDate.getTime())) {
-      return date;
-    }
-
-    return parsedDate.toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-
-  const renderGameCard = ({ item }: { item: RawgCatalogGame }) => {
-    return (
-      <View
-        style={[
-          styles.cardColumn,
-          numColumns === 1 && styles.cardColumnSingle,
-        ]}
-      >
-        <CatalogButton
-          style={styles.gameCard}
-          card
-          onPress={() => handleSelectGame(item)}
-        >
-          {(hover) => (
-            <>
-              <View style={styles.gameImageFrame}>
-                {item.cover_image_url ? (
-                  <Animated.Image
-                    source={{ uri: item.cover_image_url }}
-                    style={[
-                      styles.gameImage,
-                      !reduceMotion && { transform: [{ scale: hover.interpolate({
-                        inputRange: [0, 1], outputRange: [1, 1.035],
-                      }) }] },
-                    ]}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <View style={[styles.gameImage, styles.imagePlaceholder]}>
-                    <Text style={styles.placeholderIcon}>🎮</Text>
-                    <Text style={styles.placeholderText}>No image available</Text>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.gameContent}>
-                <Text style={styles.gameTitle} numberOfLines={2}>
-                  {item.title}
-                </Text>
-
-                <Text style={styles.gameGenre} numberOfLines={1}>
-                  {item.genre || 'Genre unavailable'}
-                </Text>
-
-                <Text style={styles.platformText} numberOfLines={2}>
-                  {item.platforms || 'Platform information unavailable'}
-                </Text>
-
-                <View style={styles.cardFooter}>
-                  <Text style={styles.releaseDate} numberOfLines={1}>
-                    {formatReleaseDate(item.release_date)}
-                  </Text>
-
-                  <View style={styles.sourceBadge}>
-                    <Text style={styles.sourceBadgeText}>RAWG</Text>
-                  </View>
-                </View>
-              </View>
-            </>
-          )}
-        </CatalogButton>
-      </View>
-    );
   };
 
   return (
-    <ReduceMotionContext.Provider value={reduceMotion}>
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="light-content" backgroundColor="#0B0B0D" />
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.container}>
+        {/* Sidebar */}
+        <View style={styles.sidebar}>
+          <Text style={styles.brandTitle}>GameFinder</Text>
 
-        <View style={styles.page}>
-          {/* Desktop sidebar */}
-          {showSidebar && (
-            <View style={styles.sidebar}>
-              <Text style={styles.brand}>GameFinder</Text>
+          <Text style={styles.navHeading}>DISCOVER</Text>
+          <TouchableOpacity style={[styles.navItem, styles.navItemActive]}>
+            <Text style={[styles.navText, styles.navTextActive]}>Browse Games</Text>
+          </TouchableOpacity>
 
-              <View style={styles.sidebarSection}>
-                <Text style={styles.sidebarSectionTitle}>DISCOVER</Text>
+          <TouchableOpacity style={styles.navItem} onPress={onNavigateToChat}>
+            <Text style={styles.navText}>Recommendations</Text>
+          </TouchableOpacity>
 
-                <CatalogButton style={styles.sidebarActiveItem}>
-                  <Text style={styles.sidebarActiveText}>Browse Games</Text>
-                </CatalogButton>
+          <TouchableOpacity
+            style={styles.navItem}
+            onPress={() => (authToken ? onNavigateToLibrary() : onRequireAuth())}
+          >
+            <Text style={styles.navText}>{authToken ? 'My Library' : 'My Library 🔒'}</Text>
+          </TouchableOpacity>
 
-                <CatalogButton style={styles.sidebarItem}>
-                  <Text style={styles.sidebarItemText}>Recommendations</Text>
-                </CatalogButton>
-
-                <CatalogButton style={styles.sidebarItem}>
-                  <Text style={styles.sidebarItemText}>My Library</Text>
-                </CatalogButton>
-              </View>
-
-              <ScrollView style={styles.sidebarGenres}>
-                <View style={styles.sidebarSection}>
-                  <Text style={styles.sidebarSectionTitle}>GENRES</Text>
-                  {renderGenreButtons()}
-                  <CatalogButton
-                    style={styles.sidebarItem}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: showAllGenres }}
-                    onPress={() => setShowAllGenres((value) => !value)}
-                  >
-                    <Text style={styles.genreToggleText}>
-                      {showAllGenres ? 'Show Less' : 'Show More'}
-                    </Text>
-                  </CatalogButton>
-                </View>
-              </ScrollView>
-
-              {onNavigateBack && (
-                <CatalogButton
-                  style={styles.backButton}
-                  onPress={onNavigateBack}
+          <Text style={[styles.navHeading, { marginTop: 20 }]}>GENRES (MULTI-SELECT)</Text>
+          <ScrollView style={styles.genreScroll} showsVerticalScrollIndicator={false}>
+            {GENRE_LIST.map((genre) => {
+              const slug = genre.toLowerCase();
+              const isSelected = selectedGenres.includes(slug);
+              return (
+                <TouchableOpacity
+                  key={genre}
+                  style={[styles.genreItem, isSelected && styles.genreItemActive]}
+                  onPress={() => toggleGenre(genre)}
                 >
-                  <Text style={styles.backButtonText}>← Back</Text>
-                </CatalogButton>
-              )}
-            </View>
-          )}
+                  <Text style={[styles.genreText, isSelected && styles.genreTextActive]}>
+                    {isSelected ? `✓ ${genre}` : genre}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
 
-          {/* Main catalog */}
-          <View style={styles.mainContent}>
-            <FlatList
-              key={numColumns}
-              data={games}
-              numColumns={numColumns}
-              keyExtractor={(item) =>
-                `${item.api_source}-${item.external_api_id}`
-              }
-              renderItem={renderGameCard}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.catalogContent}
-              columnWrapperStyle={
-                numColumns > 1 ? styles.columnWrapper : undefined
-              }
-              ListHeaderComponent={
-                <View>
-                  {!showSidebar && onNavigateBack && (
-                    <CatalogButton
-                      style={styles.mobileBackButton}
-                      onPress={onNavigateBack}
-                    >
-                      <Text style={styles.backButtonText}>← Back</Text>
-                    </CatalogButton>
-                  )}
-
-                  <View style={styles.hero}>
-                    <Text style={styles.pageTitle}>Discover Games</Text>
-
-                    <Text style={styles.pageSubtitle}>
-                      Search and explore games from the RAWG catalog.
-                    </Text>
-                  </View>
-
-                  <View style={styles.searchRow}>
-                    <TextInput
-                      style={styles.searchInput}
-                      placeholder="Search games..."
-                      placeholderTextColor="#71717A"
-                      value={searchQuery}
-                      onChangeText={setSearchQuery}
-                      onSubmitEditing={handleSearch}
-                      returnKeyType="search"
-                      clearButtonMode="while-editing"
-                    />
-
-                    <CatalogButton
-                      style={styles.searchButton}
-                      onPress={handleSearch}
-                    >
-                      <Text style={styles.searchButtonText}>Search</Text>
-                    </CatalogButton>
-                  </View>
-
-                  {!showSidebar && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                      style={styles.mobileGenres}>
-                      {renderGenreButtons(true)}
-                    </ScrollView>
-                  )}
-
-                  <View style={styles.resultsHeader}>
-                    <View>
-                      <Text style={styles.resultsTitle}>
-                        {activeFilter?.kind === 'search'
-                          ? `Results for "${activeFilter.query}"`
-                          : activeFilter?.kind === 'genre'
-                            ? `${activeFilter.label} Games`
-                            : 'Explore Games'}
-                      </Text>
-
-                      {!loading && games.length > 0 && (
-                        <Text style={styles.resultsCount}>
-                          {games.length} games loaded{pagination ? ` of ${pagination.total.toLocaleString()} results` : ''}
-                        </Text>
-                      )}
-                    </View>
-                  </View>
-
-                  {loading && (
-                    <View style={styles.stateContainer}>
-                      <ActivityIndicator size="large" color="#22C55E" />
-                      <Text style={styles.stateText}>
-                        Searching for games...
-                      </Text>
-                    </View>
-                  )}
-
-                  {error && !loading && (
-                    <View style={styles.errorContainer}>
-                      <Text style={styles.errorTitle}>
-                        We couldn't load the games.
-                      </Text>
-
-                      <Text style={styles.errorText}>
-                        {error}
-                      </Text>
-
-                      <CatalogButton
-                        style={styles.retryButton}
-                        onPress={() =>
-                          activeFilter && loadCatalog(activeFilter)
-                        }
-                      >
-                        <Text style={styles.retryButtonText}>
-                          Try Again
-                        </Text>
-                      </CatalogButton>
-                    </View>
-                  )}
-                </View>
-              }
-              ListFooterComponent={
-                !loading && pagination?.hasMore ? (
-                  <View style={styles.loadMoreContainer}>
-                    {loadMoreError && (
-                      <Text style={styles.detailsError} accessibilityRole="alert">
-                        {loadMoreError}
-                      </Text>
-                    )}
-                    <CatalogButton
-                      style={[styles.loadMoreButton, loadingMore && styles.loadMoreDisabled]}
-                      onPress={loadMore}
-                      disabled={loadingMore}
-                      accessibilityRole="button"
-                    >
-                      {loadingMore ? <ActivityIndicator color="#07110A" /> : (
-                        <Text style={styles.searchButtonText}>
-                          {loadMoreError ? 'Retry Load More' : 'Load More'}
-                        </Text>
-                      )}
-                    </CatalogButton>
-                  </View>
-                ) : null
-              }
-              ListEmptyComponent={
-                !loading && !error && hasSearched ? (
-                  <View style={styles.stateContainer}>
-                    <Text style={styles.emptyTitle}>No games found</Text>
-
-                    <Text style={styles.stateText}>
-                      Try another title or keyword.
-                    </Text>
-                  </View>
-                ) : null
-              }
-            />
-          </View>
+          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+            <Text style={styles.backBtnText}>‹ Back</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Game details */}
-        <Modal
-          visible={selectedGame !== null}
-          transparent
-          animationType={reduceMotion ? 'none' : 'fade'}
-          onRequestClose={closeDetails}
-        >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              {selectedGame && (
-                <ScrollView style={styles.modalScroll}>
-                  {selectedGame.cover_image_url ? (
-                    <Image
-                      source={{ uri: selectedGame.cover_image_url }}
-                      style={[styles.modalImage, { height: Math.min(240, height * 0.25) }]}
-                      resizeMode="cover"
-                    />
+        {/* Main Content */}
+        <View style={styles.mainPane}>
+          <Text style={styles.mainHeading}>Discover Games</Text>
+          <Text style={styles.mainSub}>Search and explore games from the RAWG catalog.</Text>
+
+          {/* Search Row */}
+          <View style={styles.searchBarRow}>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search games..."
+              placeholderTextColor="#64748B"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              onSubmitEditing={() => {
+                setCurrentPage(1);
+                fetchCatalogGames();
+              }}
+              returnKeyType="search"
+            />
+            <TouchableOpacity
+              style={styles.searchBtn}
+              onPress={() => {
+                setCurrentPage(1);
+                fetchCatalogGames();
+              }}
+            >
+              <Text style={styles.searchBtnText}>Search</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Filters Row: NSFW, Official, and Playtime */}
+          <View style={styles.filterTogglesRow}>
+            <TouchableOpacity
+              style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+              onPress={() => {
+                setExcludeAdult(!excludeAdult);
+                setCurrentPage(1);
+              }}
+            >
+              <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
+                {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Included'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+              onPress={() => {
+                setOfficialOnly(!officialOnly);
+                setCurrentPage(1);
+              }}
+            >
+              <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
+                {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Playtime Dropdown/Pills */}
+            {PLAYTIME_FILTERS.map((pt) => {
+              const isSelected = playtimeFilter === pt.value;
+              return (
+                <TouchableOpacity
+                  key={pt.label}
+                  style={[styles.togglePill, isSelected && styles.togglePillActive]}
+                  onPress={() => {
+                    setPlaytimeFilter(pt.value);
+                    setCurrentPage(1);
+                  }}
+                >
+                  <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
+                    {pt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Results Grid */}
+          {isLoading ? (
+            <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 40 }} />
+          ) : errorMsg ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{errorMsg}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={fetchCatalogGames}>
+                <Text style={styles.retryText}>Try Again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <FlatList
+              data={games}
+              numColumns={Platform.OS === 'web' ? 4 : 2}
+              keyExtractor={(item) => item.external_api_id}
+              contentContainerStyle={styles.gridContent}
+              style={{ flex: 1 }}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.gameCard}
+                  activeOpacity={0.8}
+                  onPress={() => handleOpenDetails(item)}
+                >
+                  {item.cover_image_url ? (
+                    <Image source={{ uri: item.cover_image_url }} style={styles.cardCover} resizeMode="cover" />
                   ) : (
-                    <View
-                      style={[
-                        styles.modalImage,
-                        { height: Math.min(240, height * 0.25) },
-                        styles.imagePlaceholder,
-                      ]}
-                    >
-                      <Text style={styles.placeholderIcon}>🎮</Text>
+                    <View style={[styles.cardCover, styles.placeholderCover]}>
+                      <Text style={{ fontSize: 24 }}>🎮</Text>
                     </View>
                   )}
-
-                  <View style={styles.modalContent}>
-                    <Text style={styles.modalTitle}>
-                      {selectedGame.title}
-                    </Text>
-
-                    <Text style={styles.modalGenre}>
-                      {selectedGame.genre || 'Genre unavailable'}
-                    </Text>
-
-                    <Text style={styles.modalLabel}>Platforms</Text>
-
-                    <Text style={styles.modalValue}>
-                      {selectedGame.platforms ||
-                        'Platform information unavailable'}
-                    </Text>
-
-                    <Text style={styles.modalLabel}>Release Date</Text>
-
-                    <Text style={styles.modalValue}>
-                      {formatReleaseDate(selectedGame.release_date)}
-                    </Text>
-
-                    <Text style={styles.modalLabel}>Catalog Source</Text>
-
-                    <Text style={styles.modalValue}>RAWG</Text>
-
-                    {detailsLoading && (
-                      <View style={styles.detailsLoading}>
-                        <ActivityIndicator size="small" color="#22C55E" />
-                        <Text style={styles.detailsLoadingText}>Loading game details...</Text>
-                      </View>
-                    )}
-
-                    {detailsError && (
-                      <Text style={styles.detailsError} accessibilityRole="alert">
-                        {detailsError}
-                      </Text>
-                    )}
-
-                    {gameDetails && (
-                      <>
-                        <Text style={styles.modalLabel}>Developer(s)</Text>
-                        <Text style={styles.modalValue}>
-                          {gameDetails.developers || 'Developer information unavailable'}
-                        </Text>
-                        <Text style={styles.modalLabel}>Publisher(s)</Text>
-                        <Text style={styles.modalValue}>
-                          {gameDetails.publishers || 'Publisher information unavailable'}
-                        </Text>
-                        {gameDetails.age_rating && (
-                          <>
-                            <Text style={styles.modalLabel}>Age Rating</Text>
-                            <Text style={styles.modalValue}>{gameDetails.age_rating}</Text>
-                          </>
-                        )}
-                        {gameDetails.metacritic !== null && (
-                          <>
-                            <Text style={styles.modalLabel}>Metacritic</Text>
-                            <Text style={styles.modalValue}>{gameDetails.metacritic}/100</Text>
-                          </>
-                        )}
-                        <Text style={styles.modalLabel}>About the Game</Text>
-                        <GameDescription
-                          key={gameDetails.external_api_id}
-                          description={gameDetails.description}
-                        />
-                        {!!gameDetails.website.trim() && (
-                          <CatalogButton
-                            style={styles.websiteButton}
-                            accessibilityRole="link"
-                            onPress={() => openWebsite(gameDetails.website)}
-                          >
-                            <Text style={styles.websiteButtonText}>Official Website ↗</Text>
-                          </CatalogButton>
-                        )}
-                      </>
-                    )}
-
-                    <View style={styles.modalNotice}>
-                      <Text style={styles.modalNoticeText}>
-                        Library saving will be enabled after this game is
-                        connected to the application database.
-                      </Text>
-                    </View>
-
-                    <CatalogButton
-                      style={styles.closeButton}
-                      onPress={closeDetails}
-                    >
-                      <Text style={styles.closeButtonText}>Close</Text>
-                    </CatalogButton>
-                  </View>
-                </ScrollView>
+                  <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
+                  <Text style={styles.cardMeta} numberOfLines={1}>{item.genre || 'Action'}</Text>
+                  {item.playtime ? (
+                    <Text style={styles.cardPlaytime}>⏱ ~{item.playtime} hrs</Text>
+                  ) : null}
+                </TouchableOpacity>
               )}
+              ListEmptyComponent={
+                <Text style={styles.emptyText}>No games found matching your current filter.</Text>
+              }
+            />
+          )}
+
+          {/* Pagination Controls */}
+          <View style={styles.paginationRow}>
+            <TouchableOpacity
+              style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
+              disabled={!hasPrev || currentPage === 1}
+              onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            >
+              <Text style={styles.pageBtnText}>‹ Previous</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.pageIndicator}>Page {currentPage}</Text>
+
+            <TouchableOpacity
+              style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
+              disabled={!hasMore}
+              onPress={() => setCurrentPage((p) => p + 1)}
+            >
+              <Text style={styles.pageBtnText}>Next ›</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+
+      {/* Details Modal */}
+      {selectedGame && (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeaderRow}>
+                <Text style={styles.modalTitle} numberOfLines={1}>{selectedGame.title}</Text>
+                <TouchableOpacity onPress={() => setSelectedGame(null)}>
+                  <Text style={styles.modalCloseText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+                {selectedGame.cover_image_url && (
+                  <Image source={{ uri: selectedGame.cover_image_url }} style={styles.modalCover} resizeMode="cover" />
+                )}
+
+                {modalLoading ? <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 8 }} /> : null}
+
+                <Text style={styles.modalSectionLabel}>Genres</Text>
+                <Text style={styles.modalBodyText}>{selectedGame.genre || 'Action'}</Text>
+
+                <Text style={styles.modalSectionLabel}>Platforms</Text>
+                <Text style={styles.modalBodyText}>{selectedGame.platforms || 'Multiplatform'}</Text>
+
+                {selectedGame.playtime ? (
+                  <>
+                    <Text style={styles.modalSectionLabel}>Estimated Playtime</Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.playtime} hours</Text>
+                  </>
+                ) : null}
+
+                {selectedGame.description && (
+                  <>
+                    <Text style={styles.modalSectionLabel}>Overview</Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.description}</Text>
+                  </>
+                )}
+
+                {authToken ? (
+                  <>
+                    <Text style={styles.modalSectionLabel}>Set Library Status</Text>
+                    <View style={styles.statusPillGroup}>
+                      {STATUS_OPTIONS.map((opt) => {
+                        const isSelected = savedStatus === opt.value;
+                        return (
+                          <TouchableOpacity
+                            key={opt.value}
+                            style={[styles.statusPill, isSelected && styles.statusPillSelected]}
+                            onPress={() => handleSaveToLibrary(opt.value)}
+                          >
+                            <Text style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}>
+                              {isSelected ? `✓ ${opt.label}` : opt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.guestStatusPrompt}
+                    onPress={() => {
+                      setSelectedGame(null);
+                      onRequireAuth();
+                    }}
+                  >
+                    <Text style={styles.guestPromptText}>
+                      🔒 <Text style={{ color: '#818CF8', fontWeight: 'bold' }}>Sign in</Text> to add to library
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </ScrollView>
             </View>
           </View>
         </Modal>
-      </SafeAreaView>
-    </ReduceMotionContext.Provider>
+      )}
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#090D16', width: '100%', height: '100%' },
+  container: { flex: 1, flexDirection: 'row', width: '100%', height: '100%' },
+  sidebar: { width: 220, backgroundColor: '#0B0F19', borderRightWidth: 1, borderRightColor: '#1E293B', padding: 16, height: '100%' },
+  brandTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
+  navHeading: { color: '#64748B', fontSize: 10, fontWeight: 'bold', marginBottom: 8, letterSpacing: 0.8 },
+  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4 },
+  navItemActive: { backgroundColor: '#1E293B' },
+  navText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
+  navTextActive: { color: '#F8FAFC', fontWeight: 'bold' },
+  genreScroll: { flex: 1, marginVertical: 4 },
+  genreItem: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, marginBottom: 2 },
+  genreItemActive: { backgroundColor: '#312E81' },
+  genreText: { color: '#94A3B8', fontSize: 12 },
+  genreTextActive: { color: '#C7D2FE', fontWeight: 'bold' },
+  backBtn: { marginTop: 12, paddingVertical: 8 },
+  backBtnText: { color: '#818CF8', fontSize: 14, fontWeight: '600' },
+  mainPane: { flex: 1, padding: 20, height: '100%', overflow: 'hidden' },
+  mainHeading: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
+  mainSub: { color: '#94A3B8', fontSize: 13, marginTop: 2, marginBottom: 14 },
+  searchBarRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  searchInput: { flex: 1, backgroundColor: '#1E293B', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9, color: '#FFF', borderWidth: 1, borderColor: '#334155' },
+  searchBtn: { backgroundColor: '#10B981', paddingHorizontal: 18, justifyContent: 'center', borderRadius: 8 },
+  searchBtnText: { color: '#FFF', fontWeight: 'bold' },
+  filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
+  togglePill: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
+  togglePillActive: { backgroundColor: '#312E81', borderColor: '#6366F1' },
+  toggleText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
+  toggleTextActive: { color: '#C7D2FE' },
+  gridContent: { gap: 10, paddingBottom: 10 },
+  gameCard: { flex: 1, margin: 4, backgroundColor: '#1E293B', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#334155' },
+  cardCover: { width: '100%', height: 115, borderRadius: 6, backgroundColor: '#0F172A' },
+  placeholderCover: { justifyContent: 'center', alignItems: 'center' },
+  cardTitle: { color: '#F8FAFC', fontSize: 12, fontWeight: 'bold', marginTop: 6 },
+  cardMeta: { color: '#94A3B8', fontSize: 10, marginTop: 1 },
+  cardPlaytime: { color: '#38BDF8', fontSize: 10, fontWeight: '600', marginTop: 3 },
+  paginationRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1E293B' },
+  pageBtn: { backgroundColor: '#1E293B', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#334155' },
+  pageBtnDisabled: { opacity: 0.4 },
+  pageBtnText: { color: '#F8FAFC', fontSize: 12, fontWeight: 'bold' },
+  pageIndicator: { color: '#94A3B8', fontSize: 12 },
+  errorBox: { backgroundColor: '#1E293B', padding: 20, borderRadius: 10, alignItems: 'center', marginTop: 20 },
+  errorText: { color: '#EF4444', marginBottom: 10 },
+  retryBtn: { backgroundColor: '#10B981', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 6 },
+  retryText: { color: '#FFF', fontWeight: 'bold' },
+  emptyText: { color: '#64748B', textAlign: 'center', marginTop: 40 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(5, 8, 15, 0.75)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalContent: { width: '100%', maxWidth: 440, backgroundColor: '#0F172A', borderRadius: 14, padding: 20, borderWidth: 1, borderColor: '#334155' },
+  modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalCloseText: { color: '#94A3B8', fontSize: 18, fontWeight: 'bold', padding: 4 },
+  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalSectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
+  modalBodyText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
+  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  statusPill: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
+  statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
+  statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
+  statusPillTextSelected: { color: '#FFF' },
+  guestStatusPrompt: { backgroundColor: '#1E293B', padding: 12, borderRadius: 8, marginTop: 14, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  guestPromptText: { color: '#94A3B8', fontSize: 12 },
+});
