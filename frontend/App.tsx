@@ -1,4 +1,3 @@
-// frontend/App.tsx
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
@@ -8,13 +7,17 @@ import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
 import AuthModal from './src/components/AuthModal';
 
+export type ScreenType = 'home' | 'library' | 'chat' | 'catalog' | 'status';
+
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<'home' | 'library' | 'chat' | 'catalog' | 'status'>('home');
+  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('Gamer');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  const handleOpenLogin = () => setIsAuthModalOpen(true);
+  const handleOpenLogin = () => {
+    setIsAuthModalOpen(true);
+  };
 
   const handleLoginSuccess = (token: string, name?: string) => {
     setAuthToken(token);
@@ -27,11 +30,75 @@ export default function App() {
   const handleLogout = () => {
     setAuthToken(null);
     setUserName('Gamer');
+    setCurrentScreen('home');
+  };
+
+  // Full-stack library save/remove handler used across screens (Chat, Catalog, Modals)
+  const handleToggleLibrary = async (
+    gameId: number,
+    nextSavedState: boolean,
+    status: string = 'backlog',
+    gameObj?: any
+  ) => {
+    if (!authToken) {
+      handleOpenLogin();
+      return;
+    }
+
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+    try {
+      if (!nextSavedState) {
+        // DELETE from library
+        await fetch(`${baseUrl}/library/${gameId}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+          },
+        });
+      } else {
+        // POST to library with metadata for cache insertion
+        const payloadGame = gameObj || {
+          id: gameId,
+          name: 'Game Entry',
+        };
+
+        await fetch(`${baseUrl}/library`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            status,
+            game: {
+              id: payloadGame.gameId || payloadGame.id || gameId,
+              name: payloadGame.title || payloadGame.name,
+              description_raw: payloadGame.description || payloadGame.description_raw || payloadGame.matchRationale,
+              background_image: payloadGame.coverUrl || payloadGame.cover_image_url || payloadGame.background_image,
+              cover_image_url: payloadGame.coverUrl || payloadGame.cover_image_url || payloadGame.background_image,
+              released: payloadGame.release_date || payloadGame.released,
+              playtime: payloadGame.playtime || payloadGame.avg_session_minutes,
+              genres: payloadGame.genre
+                ? payloadGame.genre.split(', ').map((name: string) => ({ name }))
+                : payloadGame.genres || [{ name: 'Action' }],
+              platforms: Array.isArray(payloadGame.platforms)
+                ? payloadGame.platforms.map((p: string | any) =>
+                    typeof p === 'string' ? { platform: { name: p } } : p
+                  )
+                : [{ platform: { name: 'PC' } }],
+            },
+          }),
+        });
+      }
+    } catch (err) {
+      console.error('[App] Failed to update library item:', err);
+    }
   };
 
   return (
     <View style={styles.root}>
-      {/* 1. Landing View */}
+      {/* 1. Landing & Home Dashboard */}
       {currentScreen === 'home' && (
         <HomeScreen
           authToken={authToken}
@@ -39,15 +106,18 @@ export default function App() {
           onNavigateToChat={() => setCurrentScreen('chat')}
           onNavigateToCatalog={() => setCurrentScreen('catalog')}
           onNavigateToLibrary={() => {
-            if (!authToken) handleOpenLogin();
-            else setCurrentScreen('library');
+            if (!authToken) {
+              handleOpenLogin();
+            } else {
+              setCurrentScreen('library');
+            }
           }}
           onNavigateToLogin={handleOpenLogin}
           onLogout={handleLogout}
         />
       )}
 
-      {/* 2. User Library View */}
+      {/* 2. User Backlog & Library Screen */}
       {currentScreen === 'library' && (
         <LibraryScreen
           authToken={authToken}
@@ -55,24 +125,18 @@ export default function App() {
         />
       )}
 
-      {/* 3. AI Chat View */}
+      {/* 3. AI Chat Recommendation Screen */}
       {currentScreen === 'chat' && (
         <ChatScreen
           authToken={authToken}
           onNavigateBack={() => setCurrentScreen('home')}
           onRequireAuth={handleOpenLogin}
           onViewGameDetails={(_game: GameRecommendation) => {}}
-          onToggleLibrary={async (gameId: number, _nextSavedState: boolean, status: string) => {
-            if (!authToken) {
-              handleOpenLogin();
-              return;
-            }
-            console.log(`Saved game ${gameId} with status ${status}`);
-          }}
+          onToggleLibrary={handleToggleLibrary}
         />
       )}
 
-      {/* 4. Master Catalog View */}
+      {/* 4. RAWG Master Catalog Screen */}
       {currentScreen === 'catalog' && (
         <CatalogScreen
           authToken={authToken}
@@ -83,7 +147,7 @@ export default function App() {
         />
       )}
 
-      {/* 5. Admin Status View */}
+      {/* 5. System Status Diagnostic Screen */}
       {currentScreen === 'status' && (
         <AdminStatusScreen
           authToken={authToken}
@@ -91,7 +155,7 @@ export default function App() {
         />
       )}
 
-      {/* Global Auth Modal */}
+      {/* Global Authentication Modal */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}

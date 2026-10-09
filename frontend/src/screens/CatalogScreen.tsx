@@ -1,4 +1,3 @@
-// frontend/src/screens/CatalogScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -89,7 +88,7 @@ export default function CatalogScreen({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Details Modal
+  // Game Detail Modal state
   const [selectedGame, setSelectedGame] = useState<DetailedGame | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
@@ -98,7 +97,7 @@ export default function CatalogScreen({
     const slug = genreName.toLowerCase();
     setSelectedGenres((prev) => {
       if (prev.includes(slug)) {
-        if (prev.length === 1) return prev; // Keep at least one
+        if (prev.length === 1) return prev;
         return prev.filter((g) => g !== slug);
       }
       return [...prev, slug];
@@ -135,7 +134,7 @@ export default function CatalogScreen({
 
       const res = await fetch(endpoint);
       if (!res.ok) {
-        throw new Error(`Game catalog request failed with status ${res.status}`);
+        throw new Error(`Catalog request failed with status ${res.status}`);
       }
       const data = await res.json();
       setGames(data.games || []);
@@ -168,7 +167,7 @@ export default function CatalogScreen({
         setSelectedGame(fullDetails);
       }
     } catch {
-      // Retain summary if details fail
+      // Retain game summary on network failure
     } finally {
       setModalLoading(false);
     }
@@ -199,6 +198,7 @@ export default function CatalogScreen({
             name: selectedGame.title,
             description_raw: selectedGame.description,
             background_image: selectedGame.cover_image_url,
+            cover_image_url: selectedGame.cover_image_url,
             released: selectedGame.release_date,
             playtime: selectedGame.playtime,
             genres: selectedGame.genre ? selectedGame.genre.split(', ').map((name) => ({ name })) : [],
@@ -258,7 +258,7 @@ export default function CatalogScreen({
           </TouchableOpacity>
         </View>
 
-        {/* Main Content */}
+        {/* Main Content Pane */}
         <View style={styles.mainPane}>
           <Text style={styles.mainHeading}>Discover Games</Text>
           <Text style={styles.mainSub}>Search and explore games from the RAWG catalog.</Text>
@@ -288,7 +288,7 @@ export default function CatalogScreen({
             </TouchableOpacity>
           </View>
 
-          {/* Filters Row: NSFW, Official, and Playtime */}
+          {/* Filters Row */}
           <View style={styles.filterTogglesRow}>
             <TouchableOpacity
               style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
@@ -314,7 +314,6 @@ export default function CatalogScreen({
               </Text>
             </TouchableOpacity>
 
-            {/* Playtime Dropdown/Pills */}
             {PLAYTIME_FILTERS.map((pt) => {
               const isSelected = playtimeFilter === pt.value;
               return (
@@ -334,7 +333,7 @@ export default function CatalogScreen({
             })}
           </View>
 
-          {/* Results Grid */}
+          {/* Games Grid */}
           {isLoading ? (
             <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 40 }} />
           ) : errorMsg ? (
