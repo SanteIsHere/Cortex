@@ -1,4 +1,3 @@
-// backend/src/routes/recommendations.ts
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
@@ -12,7 +11,6 @@ export const recommendationsRouter = Router();
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) return null;
-
   const token = authHeader.split(' ')[1];
   try {
     const decodedToken = await auth.verifyIdToken(token);
@@ -52,13 +50,14 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         if (rawgResults.games && rawgResults.games.length > 0) {
           const bestMatch = rawgResults.games[0];
           gameData = await getGameDetails(bestMatch.external_api_id);
-
           internalGameId = await cacheGameByDemand({
             id: gameData.external_api_id,
             name: gameData.title,
             description_raw: gameData.description,
             background_image: gameData.cover_image_url,
+            cover_image_url: gameData.cover_image_url,
             released: gameData.release_date,
+            playtime: gameData.playtime,
             genres: gameData.genre ? gameData.genre.split(', ').map((name: string) => ({ name })) : [],
             platforms: gameData.platforms ? gameData.platforms.split(', ').map((name: string) => ({ platform: { name } })) : [],
           });
@@ -70,19 +69,17 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
 
     const userId = await getOptionalUserId(req);
     let recommendationId: number | null = null;
-
     if (userId && internalGameId) {
       try {
-          const [insertResult]: any = await pool.query(
-            `INSERT INTO recommendations (user_id, game_id, rank_position, recommendation_reason)
-             VALUES (?, ?, 1, ?)`,
-            [userId, internalGameId, geminiResult.matchRationale || 'Recommended based on your preferences.']
-          );
-          recommendationId = insertResult.insertId;
-        } catch (dbErr) {
-          console.error('Failed to persist recommendation into MySQL:', dbErr);
-          // Do not throw; allow the response to still return to the user
-        }
+        const [insertResult]: any = await pool.query(
+          `INSERT INTO recommendations (user_id, game_id, rank_position, recommendation_reason)
+           VALUES (?, ?, 1, ?)`,
+          [userId, internalGameId, geminiResult.matchRationale || 'Recommended based on your preferences.']
+        );
+        recommendationId = insertResult.insertId;
+      } catch (dbErr) {
+        console.error('Failed to persist recommendation into MySQL:', dbErr);
+      }
     }
 
     res.json({
@@ -132,6 +129,25 @@ recommendationsRouter.get('/recent', async (req: Request, res: Response) => {
        LIMIT 10`,
       [userId]
     );
+
+    // Auto-repair any recommendation whose cached game image was null
+    for (const item of rows) {
+      if (!item.cover_image_url && item.external_api_id) {
+        try {
+          const fresh = await getGameDetails(item.external_api_id);
+          if (fresh.cover_image_url) {
+            item.cover_image_url = fresh.cover_image_url;
+            await pool.query('UPDATE games SET cover_image_url = ? WHERE game_id = ?', [
+              fresh.cover_image_url,
+              item.game_id,
+            ]);
+          }
+        } catch (repairErr) {
+          console.warn(`Could not backfill recommendation image for game ${item.title}:`, repairErr);
+        }
+      }
+    }
+
     res.json({ recommendations: rows });
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch recommendations' });
