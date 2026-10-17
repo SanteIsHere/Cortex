@@ -35,7 +35,6 @@ interface DetailedGame extends CatalogGame {
 interface CatalogScreenProps {
   authToken: string | null;
   onNavigateBack: () => void;
-  onNavigateToChat: () => void;
   onNavigateToLibrary: () => void;
   onRequireAuth: () => void;
 }
@@ -69,7 +68,6 @@ const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
 export default function CatalogScreen({
   authToken,
   onNavigateBack,
-  onNavigateToChat,
   onNavigateToLibrary,
   onRequireAuth,
 }: CatalogScreenProps) {
@@ -223,9 +221,6 @@ export default function CatalogScreen({
             <Text style={[styles.navText, styles.navTextActive]}>Browse Games</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.navItem} onPress={onNavigateToChat}>
-            <Text style={styles.navText}>Recommendations</Text>
-          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.navItem}

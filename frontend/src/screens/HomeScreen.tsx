@@ -17,7 +17,6 @@ export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 interface HomeScreenProps {
   authToken: string | null;
   userName?: string;
-  onNavigateToChat: () => void;
   onNavigateToCatalog: () => void;
   onNavigateToLibrary: () => void;
   onNavigateToLogin: () => void;
@@ -34,7 +33,6 @@ const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
 export default function HomeScreen({
   authToken,
   userName = 'Gamer',
-  onNavigateToChat,
   onNavigateToCatalog,
   onNavigateToLibrary,
   onNavigateToLogin,
@@ -223,24 +221,16 @@ export default function HomeScreen({
                   <Text style={styles.logoutBtnText}>Log Out</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity style={styles.chatShortcut} onPress={onNavigateToChat}>
-                <Text style={styles.chatShortcutText}>💬 Ask AI</Text>
-              </TouchableOpacity>
             </View>
           </View>
 
           {/* Quick Nav */}
           <View style={styles.navRow}>
-            <TouchableOpacity style={[styles.navBtn, styles.chatBtn]} onPress={onNavigateToChat}>
-              <Text style={styles.navBtnIcon}>🤖</Text>
-              <Text style={styles.navBtnTitle}>Get Recs</Text>
-              <Text style={styles.navBtnSub}>Time & mood matching</Text>
-            </TouchableOpacity>
 
             <TouchableOpacity style={[styles.navBtn, styles.catalogBtn]} onPress={onNavigateToCatalog}>
               <Text style={styles.navBtnIcon}>🎮</Text>
               <Text style={styles.navBtnTitle}>Catalog</Text>
-              <Text style={styles.navBtnSub}>Browse RAWG</Text>
+              <Text style={styles.navBtnSub}>Browse Games</Text>
             </TouchableOpacity>
 
             <TouchableOpacity

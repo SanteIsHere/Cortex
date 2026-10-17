@@ -39,8 +39,10 @@ export interface ChatMessage {
 
 export interface ChatScreenProps {
   authToken?: string | null;
+  visible: boolean; // Control the visibility of the modal
   onNavigateBack?: () => void;
   onRequireAuth?: () => void;
+  onClose?: () => void; // Handle closing the modal
   onViewGameDetails?: (game: GameRecommendation) => void;
   onToggleLibrary?: (gameId: number, nextSavedState: boolean, status: LibraryStatus, gameObj?: any) => Promise<void> | void;
   initialConstraint?: string;
@@ -50,7 +52,8 @@ const QUICK_FILTERS = ['< 30 Mins', '< 45 Mins', 'Roguelike', 'Casual', 'Steam D
 
 export default function ChatScreen({
   authToken,
-  onNavigateBack,
+  onClose,
+  visible,
   onRequireAuth,
   initialConstraint,
 }: ChatScreenProps) {
@@ -58,10 +61,12 @@ export default function ChatScreen({
     {
       id: 'welcome-msg',
       sender: 'assistant',
-      text: 'Hello! How much time do you have to play tonight, and what kind of experience are you looking for?',
+      text: 'Hello! How much time do you have to play and what kind of experience are you looking for?',
       timestamp: new Date(),
     },
   ]);
+
+  // State handlers
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -270,122 +275,145 @@ export default function ChatScreen({
   };
 
   return (
-    <SafeAreaView style={styles.screenWrapper}>
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={onNavigateBack}>
-            <Text style={styles.backButtonText}>‹ Back</Text>
-          </TouchableOpacity>
-          <View style={styles.headerTitleGroup}>
-            <Text style={styles.assistantAvatar}>🤖</Text>
-            <Text style={styles.headerTitle}>AI Assistant</Text>
-          </View>
-          <View style={{ width: 48 }} />
-        </View>
+    // Wrap the entire component into a modal
+    <Modal
+      animationType='fade'
+      onRequestClose={onClose}
+      visible={visible}
+      transparent={true}
+    >
 
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item) => item.id}
-          renderItem={renderMessageItem}
-          contentContainerStyle={styles.messageList}
-        />
-
-        <View style={styles.filterSection}>
-          <FlatList
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            data={QUICK_FILTERS}
-            keyExtractor={(item) => item}
-            contentContainerStyle={styles.filterList}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={[styles.filterChip, selectedFilter === item && styles.filterChipActive]}
-                onPress={() => {
-                  const next = selectedFilter === item ? null : item;
-                  setSelectedFilter(next);
-                  if (next) handleSendMessage(`Looking for something: ${next}`);
-                }}
-              >
-                <Text style={[styles.filterChipText, selectedFilter === item && styles.filterChipTextActive]}>
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            )}
-          />
-        </View>
-
-        <View style={styles.inputContainer}>
-          <TextInput
-            style={styles.input}
-            placeholder="Type your request or describe your mood..."
-            placeholderTextColor="#64748B"
-            value={inputText}
-            onChangeText={setInputText}
-            onSubmitEditing={() => handleSendMessage()}
-          />
-          <TouchableOpacity
-            style={[styles.sendButton, (!inputText.trim() || isLoading) && styles.sendButtonDisabled]}
-            onPress={() => handleSendMessage()}
-            disabled={!inputText.trim() || isLoading}
+    {/* Semi-transparent backdrop that closes the modal when pressed */}
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={onClose}
           >
-            {isLoading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.sendButtonText}>Send</Text>}
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
+        <TouchableOpacity activeOpacity={1} style={styles.floatingChatPopup}>
+          <SafeAreaView style={styles.screenWrapper}>
+            <KeyboardAvoidingView
+              style={styles.keyboardContainer}
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
 
-      {/* Details Modal */}
-      <Modal visible={selectedGameForModal !== null} transparent animationType="fade" onRequestClose={() => setSelectedGameForModal(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            {selectedGameForModal && (
-              <>
-                <View style={styles.modalHeaderRow}>
-                  <Text style={styles.modalTitle}>{selectedGameForModal.title}</Text>
-                  <Text style={styles.modalRating}>★ {selectedGameForModal.rating} / 5</Text>
+              {/* Header */}
+              <View style={styles.header}>
+                <TouchableOpacity style={styles.modalCloseButton} onPress={onClose}>
+                  <Text style={styles.modalCloseButtonText}>❌ Close</Text>
+                </TouchableOpacity>
+                <View style={styles.headerTitleGroup}>
+                  <Text style={styles.assistantAvatar}>🤖</Text>
+                  <Text style={styles.headerTitle}>PixelPilot — Guiding Your Gaming Journey</Text>
                 </View>
+                <View style={{ width: 48 }} />
+              </View>
 
-                <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
-                  {selectedGameForModal.genre && <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>}
+              {/* List of all messages - between Agent and User */}
+              <FlatList
+                ref={flatListRef}
+                data={messages}
+                keyExtractor={(item) => item.id}
+                renderItem={renderMessageItem}
+                contentContainerStyle={styles.messageList}
+              />
 
-                  <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
-                  <Text style={styles.modalPlatformsText}>{selectedGameForModal.platforms.join(', ')}</Text>
+              {/* Filter Chips */}
+              <View style={styles.filterSection}>
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={QUICK_FILTERS}
+                  keyExtractor={(item) => item}
+                  contentContainerStyle={styles.filterList}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={[styles.filterChip, selectedFilter === item && styles.filterChipActive]}
+                      onPress={() => {
+                        const next = selectedFilter === item ? null : item;
+                        setSelectedFilter(next);
+                        if (next) handleSendMessage(`Looking for something: ${next}`);
+                      }}
+                    >
+                      <Text style={[styles.filterChipText, selectedFilter === item && styles.filterChipTextActive]}>
+                        {item}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                />
+              </View>
 
-                  <Text style={styles.modalSectionLabel}>Why It Fits Your Schedule</Text>
-                  <View style={styles.modalRationaleBox}>
-                    <Text style={styles.modalRationaleText}>{selectedGameForModal.matchRationale}</Text>
-                  </View>
+              {/* Input/prompt text container */}
+              <View style={styles.inputContainer}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Type your request or describe your mood..."
+                  placeholderTextColor="#64748B"
+                  value={inputText}
+                  onChangeText={setInputText}
+                  onSubmitEditing={() => handleSendMessage()}
+                />
+                <TouchableOpacity
+                  style={[styles.sendButton, (!inputText.trim() || isLoading) && styles.sendButtonDisabled]}
+                  onPress={() => handleSendMessage()}
+                  disabled={!inputText.trim() || isLoading}
+                >
+                  {isLoading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.sendButtonText}>Send</Text>}
+                </TouchableOpacity>
+              </View>
+            </KeyboardAvoidingView>
 
-                  {selectedGameForModal.description && (
+            {/* Details Modal */}
+            <Modal visible={selectedGameForModal !== null} transparent animationType="fade" onRequestClose={() => setSelectedGameForModal(null)}>
+              <View style={styles.modalOverlay}>
+                <View style={styles.modalCard}>
+                  {selectedGameForModal && (
                     <>
-                      <Text style={styles.modalSectionLabel}>Overview</Text>
-                      <Text style={styles.modalDescText}>{selectedGameForModal.description}</Text>
+                      <View style={styles.modalHeaderRow}>
+                        <Text style={styles.modalTitle}>{selectedGameForModal.title}</Text>
+                        <Text style={styles.modalRating}>★ {selectedGameForModal.rating} / 5</Text>
+                      </View>
+
+                      <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+                        {selectedGameForModal.genre && <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>}
+
+                        <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
+                        <Text style={styles.modalPlatformsText}>{selectedGameForModal.platforms.join(', ')}</Text>
+
+                        <Text style={styles.modalSectionLabel}>Why It Fits Your Schedule</Text>
+                        <View style={styles.modalRationaleBox}>
+                          <Text style={styles.modalRationaleText}>{selectedGameForModal.matchRationale}</Text>
+                        </View>
+
+                        {selectedGameForModal.description && (
+                          <>
+                            <Text style={styles.modalSectionLabel}>Overview</Text>
+                            <Text style={styles.modalDescText}>{selectedGameForModal.description}</Text>
+                          </>
+                        )}
+                      </ScrollView>
+
+                      <TouchableOpacity style={styles.modalCloseButton} onPress={() => setSelectedGameForModal(null)}>
+                        <Text style={styles.modalCloseButtonText}>Close</Text>
+                      </TouchableOpacity>
                     </>
                   )}
-                </ScrollView>
-
-                <TouchableOpacity style={styles.modalCloseButton} onPress={() => setSelectedGameForModal(null)}>
-                  <Text style={styles.modalCloseButtonText}>Close</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
+                </View>
+              </View>
+            </Modal>
+          </SafeAreaView>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   screenWrapper: { flex: 1, backgroundColor: '#090D16' },
   keyboardContainer: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#1E293B' },
+  header: { flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#1E293B' },
   backButton: { paddingVertical: 6, paddingHorizontal: 8 },
   backButtonText: { color: '#818CF8', fontSize: 16, fontWeight: '600' },
-  headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerTitleGroup: { flexDirection: 'column', alignItems: 'center', gap: 8 },
   assistantAvatar: { fontSize: 20 },
   headerTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '700' },
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
@@ -440,6 +468,31 @@ const styles = StyleSheet.create({
   modalRationaleBox: { backgroundColor: '#0F172A', padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#818CF8', marginBottom: 10 },
   modalRationaleText: { color: '#CBD5E1', fontSize: 12, lineHeight: 18 },
   modalDescText: { color: '#94A3B8', fontSize: 13, lineHeight: 18, marginBottom: 14 },
-  modalCloseButton: { backgroundColor: '#334155', paddingVertical: 12, alignItems: 'center' },
+  modalCloseButton: { backgroundColor: '#334155', padding: 12,
+    alignItems: 'center', borderRadius: 5, alignSelf: "flex-start" },
   modalCloseButtonText: { color: '#F8FAFC', fontWeight: '700', fontSize: 14 },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)', // Dims the screen behind the popup
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    paddingBottom: 90, // Positions it right above your bottom-right FAB (which is 24 + 56 height)
+    paddingRight: 24,
+  },
+  floatingChatPopup: {
+    width: '100%',
+    maxWidth: 400,    // Keeps it like a widget on tablets / large screens
+    height: '75%',    // Adjust height of the popup window
+    backgroundColor: '#090D16',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    overflow: 'hidden',
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+  },
 });
