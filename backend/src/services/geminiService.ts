@@ -72,7 +72,7 @@ Do not wrap your response in markdown code blocks like \`\`\`json. Output raw JS
 
   try {
     const response = await agent.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-3.5-flash',
       contents: userContext,
       config: {
         systemInstruction,

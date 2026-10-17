@@ -1,70 +1,69 @@
-// Import SQL connector
 import pool from '../config/dbConn';
+import { getGameDetails } from './rawgService';
 
 export interface RawgGameInput {
-  // Primary identifier & source tracking
-  id: number | string;                        // Maps to external_api_id (games.external_api_id)
-  name: string;                              // Maps to title (games.title)
-
-  // Game details & descriptions
-  description_raw?: string | null;           // Maps to games.description
-  background_image?: string | null;          // Maps to games.cover_image_url
-  released?: string | null;                  // Maps to games.release_date
-
-  // Playtime & metrics
-  playtime?: number | null;                  // Maps to games.average_playtime_hours
-
-  // Content rating
-  esrb_rating?: {                            // Maps to games.age_rating (e.g., "Everyone", "Mature")
-    id?: number;
-    name?: string;
-  } | null;
-
-  // Developers & Publishers
-  developers?: { name: string }[];           // Primary entry maps to games.developer
-  publishers?: { name: string }[];           // Primary entry maps to games.publisher
-
-  // Relational Lookup & Junction Entities
-  genres?: {                                 // Inserts into `genres` and `game_genres`
-    id?: number;
-    name: string;
-  }[];
-
-  platforms?: {                              // Inserts into `platforms` and `game_platforms`
-    platform: {
-      id?: number;
-      name: string;
-    };
-  }[];
+  id: number | string;
+  name: string;
+  description_raw?: string | null;
+  background_image?: string | null;
+  cover_image_url?: string | null;
+  released?: string | null;
+  playtime?: number | null;
+  genres?: { id?: number; name: string }[];
+  platforms?: { platform: { id?: number; name: string } }[];
 }
 
 export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
-  // RAWG Game ID
   const externalId = String(game.id);
 
-  // Check if game is already cached to Games table
-  const [existingGames]: any = await pool.query("SELECT game_id FROM games WHERE api_source = ? AND external_api_id = ?",
-    ['rawg', externalId]
+  // Check if game is already cached in MySQL
+  const [existingGames]: any = await pool.query(
+    "SELECT game_id, cover_image_url FROM games WHERE api_source = 'rawg' AND external_api_id = ?",
+    [externalId]
   );
 
-  // If any cached games exist, return first match
+  let coverImage = game.background_image || game.cover_image_url || null;
+
   if (existingGames.length > 0) {
-    return existingGames[0].game_id;
+    const existing = existingGames[0];
+    // Backfill image if previously cached as null
+    if (!existing.cover_image_url && coverImage) {
+      await pool.query(
+        "UPDATE games SET cover_image_url = ? WHERE game_id = ?",
+        [coverImage, existing.game_id]
+      );
+    }
+    return existing.game_id;
   }
 
-  // Otherwise insert the game into the games table
-  const [insertResult]: any = await pool.query(
-      `INSERT INTO games (external_api_id, api_source, title, description, cover_image_url, average_playtime_hours)
-       VALUES (?, 'rawg', ?, ?, ?, ?)`,
-      [
-        externalId,
-        game.name,
-        game.description_raw || null,
-        game.background_image || null,
-        game.playtime || null,
-      ]
-    );
+  // Fallback metadata lookup from RAWG if cover image was not provided
+  if (!coverImage) {
+    try {
+      const details = await getGameDetails(externalId);
+      coverImage = details.cover_image_url || null;
+      if (!game.description_raw) {
+        game.description_raw = details.description;
+      }
+      if (!game.playtime) {
+        game.playtime = details.playtime;
+      }
+    } catch (err) {
+      console.warn(`Could not fetch fallback RAWG details for game ${externalId}:`, err);
+    }
+  }
 
+  // Insert into games table
+  const [insertResult]: any = await pool.query(
+    `INSERT INTO games (external_api_id, api_source, title, description, cover_image_url, average_playtime_hours)
+     VALUES (?, 'rawg', ?, ?, ?, ?)`,
+    [
+      externalId,
+      game.name,
+      game.description_raw || null,
+      coverImage,
+      game.playtime || null,
+    ]
+  );
 
   const gameId = insertResult.insertId;
 
