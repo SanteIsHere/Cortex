@@ -221,7 +221,7 @@ export const getGameDetails = async (gameId: string) => {
   if (!response.ok) {
     throw new Error(`RAWG API request failed with status ${response.status}`);
   }
-  const game = await response.json();
+  const game = (await response.json()) as any;
   return {
     external_api_id: game.id.toString(),
     api_source: 'rawg',

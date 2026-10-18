@@ -13,6 +13,7 @@ import {
   Modal,
   ScrollView,
   Image,
+  Pressable
 } from 'react-native';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
@@ -72,6 +73,8 @@ export default function ChatScreen({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [savedGameIds, setSavedGameIds] = useState<Set<number>>(new Set());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
+  const [isCloseButtonHovered, setIsCloseButtonHovered] = useState<boolean>(false);
+
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -298,9 +301,16 @@ export default function ChatScreen({
 
               {/* Header */}
               <View style={styles.header}>
-                <TouchableOpacity style={styles.modalCloseButton} onPress={onClose}>
+                <Pressable
+                  style={[styles.modalCloseButton,
+                    isCloseButtonHovered && styles.modalCloseButtonHover]
+                  }
+                  onPress={onClose}
+                  onHoverIn={() => setIsCloseButtonHovered(true)}
+                  onHoverOut={() => setIsCloseButtonHovered(false)}
+                >
                   <Text style={styles.modalCloseButtonText}>❌ Close</Text>
-                </TouchableOpacity>
+                </Pressable>
                 <View style={styles.headerTitleGroup}>
                   <Text style={styles.assistantAvatar}>🤖</Text>
                   <Text style={styles.headerTitle}>PixelPilot — Guiding Your Gaming Journey</Text>
@@ -470,6 +480,9 @@ const styles = StyleSheet.create({
   modalDescText: { color: '#94A3B8', fontSize: 13, lineHeight: 18, marginBottom: 14 },
   modalCloseButton: { backgroundColor: '#334155', padding: 12,
     alignItems: 'center', borderRadius: 5, alignSelf: "flex-start" },
+
+  modalCloseButtonHover: { backgroundColor: '#5f799f' },
+
   modalCloseButtonText: { color: '#F8FAFC', fontWeight: '700', fontSize: 14 },
 
   modalBackdrop: {

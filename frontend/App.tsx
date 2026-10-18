@@ -164,7 +164,7 @@ export default function App() {
         onLoginSuccess={handleLoginSuccess}
       />
 
-      /* Button to access the Chat Screen modal (overlay) */
+      {/* Button to access the Chat Screen modal (overlay) */}
       <TouchableOpacity
         style={styles.chatFab}
         onPress={() => setIsChatOpen(true)}

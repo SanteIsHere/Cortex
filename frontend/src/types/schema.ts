@@ -1,75 +1,115 @@
-// types/schema.ts (4-Table Relational Schema & API Contracts)
+// frontend/src/types/schema.ts
+// Shared Data Models, 11-Table 3NF Database Entities, & API Payload Contracts
 
 // ==========================================
-// 1. Domain Enums & Literal Types
+// 1. Core Enumerations & Domain Types
 // ==========================================
 export type UserRole = 'user' | 'admin';
-export type DifficultyPreference = 'Easy' | 'Normal' | 'Hard' | 'Any';
+export type PreferredDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Any';
 export type GameDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Variable';
 export type LibraryStatus = 'bookmarked' | 'backlog' | 'playing' | 'completed' | 'dropped';
 export type UserSentiment = 'liked' | 'neutral' | 'disliked';
 export type ApiCatalogSource = 'rawg' | 'igdb' | 'custom';
 
 // ==========================================
-// 2. Core Database Entity Models
+// 2. The 11 Database Tables (3NF Entities)
 // ==========================================
 
-// USER: Platform authentication and inlined preference constraints (US007-US010)
+// Table 1: users
 export interface User {
   user_id: number;
   email: string;
-  password_hash?: string | null;
-  google_id?: string | null;
+  firebase_id: string;
   first_name: string;
   last_name: string;
   role: UserRole;
-  favorite_genres?: string | null;       // Comma-separated: "Action,RPG,Indie"
-  owned_platforms?: string | null;       // Comma-separated: "PC,Switch,PS5"
-  preferred_difficulty?: DifficultyPreference;
-  typical_session_minutes: number;       // Default: 60
   is_active: boolean;
   created_at: string;
   last_login?: string | null;
 }
 
-// GAME CATALOG: Cached external API metadata & playtime metrics (US005, US006)
+// Table 2: user_preferences (1:1 with users)
+export interface UserPreferences {
+  preference_id: number;
+  user_id: number;
+  preferred_difficulty: PreferredDifficulty;
+  available_time_minutes?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Table 3: genres (Master Lookup)
+export interface Genre {
+  genre_id: number;
+  name: string;
+}
+
+// Table 4: platforms (Master Lookup)
+export interface Platform {
+  platform_id: number;
+  name: string;
+}
+
+// Table 5: games (Cached Game Catalog)
 export interface GameCatalog {
   game_id: number;
-  external_api_id: string;               // Unique ID from RAWG or IGDB
-  api_source: ApiCatalogSource;          // Source provider
+  external_api_id: string;
+  api_source: ApiCatalogSource;
   title: string;
   description?: string | null;
-  genre: string;                         // Comma-separated or primary genre
-  platforms: string;                     // Comma-separated platforms
-  difficulty: GameDifficulty;
-  avg_session_minutes?: number | null;   // Session playtime requirement
-  avg_completion_hours?: number | null;  // Time-to-beat estimate
   cover_image_url?: string | null;
-  age_rating?: string | null;            // e.g. "ESRB: T", "ESRB: M"
+  difficulty?: GameDifficulty | null;
+  average_playtime_hours?: number | null;
+  completion_time_hours?: number | null;
+  age_rating?: string | null;
   developer?: string | null;
   publisher?: string | null;
   release_date?: string | null;
   created_at: string;
 }
 
-// RECOMMENDATION: AI-generated matches with ranking and rationale (US001, US003, US004)
+// Table 6: game_genres (Junction: Game <-> Genre)
+export interface GameGenre {
+  game_id: number;
+  genre_id: number;
+}
+
+// Table 7: game_platforms (Junction: Game <-> Platform)
+export interface GamePlatform {
+  game_id: number;
+  platform_id: number;
+}
+
+// Table 8: user_preferred_genres (Junction: User <-> Genre)
+export interface UserPreferredGenre {
+  user_id: number;
+  genre_id: number;
+}
+
+// Table 9: user_platforms (Junction: User <-> Platform)
+export interface UserPlatform {
+  user_id: number;
+  platform_id: number;
+}
+
+// Table 10: recommendations
 export interface Recommendation {
   recommendation_id: number;
   user_id: number;
   game_id: number;
-  rank_score: number;                    // 1 is top match
-  recommendation_reason: string;         // Plain-text AI explanation
+  rank_position: number;
+  recommendation_reason: string;
   created_at: string;
 }
 
-// USER GAME LIBRARY: Unified lists, ratings, reviews, and sentiment (US002, US012-US014)
+// Table 11: user_game_library
 export interface UserGameLibrary {
   library_id: number;
   user_id: number;
   game_id: number;
   status: LibraryStatus;
-  rating?: number | null;                // 1 to 5 stars
-  sentiment?: UserSentiment;             // Feeds negative recommendation filtering
+  rating?: number | null; // 1-5 Star Score
+  sentiment?: UserSentiment;
   review_text?: string | null;
   is_review_public: boolean;
   added_at: string;
@@ -77,31 +117,39 @@ export interface UserGameLibrary {
 }
 
 // ==========================================
-// 3. API DTOs & Hydrated Response Types
+// 3. API Response DTOs & Hydrated UI Contracts
 // ==========================================
 
-// Generic health check response
 export interface HealthCheckResponse {
   status: string;
   message: string;
 }
 
-// User library item joined with game catalog details for screen rendering
-export interface UserLibraryItemResponse extends UserGameLibrary {
-  game: GameCatalog;
+export interface HydratedGame extends GameCatalog {
+  genres: Genre[] | string[];
+  platforms: Platform[] | string[];
 }
 
-// Recommendation joined with game details for recommendation cards
-export interface RecommendationResponse extends Recommendation {
-  game: GameCatalog;
-}
-
-// Payload contract when submitting/updating a library entry
-export interface UpdateLibraryEntryPayload {
-  game_id: number;
-  status?: LibraryStatus;
+export interface CatalogGameCardItem {
+  id: string | number;
+  game_id?: number;
+  external_api_id?: string;
+  title: string;
+  cover_image_url?: string | null;
+  genres: string[];
+  platforms: string[];
+  release_date?: string | null;
+  playtime?: number | null;
+  age_rating?: string | null;
+  difficulty?: GameDifficulty | null;
+  in_library?: boolean;
+  library_status?: LibraryStatus | null;
+  match_reason?: string;
   rating?: number | null;
-  sentiment?: UserSentiment;
-  review_text?: string | null;
-  is_review_public?: boolean;
 }
+
+export interface UserLibraryItemResponse extends UserGameLibrary {
+  game: CatalogGameCardItem | HydratedGame;
+}
+
+export interface RecommendationResponse

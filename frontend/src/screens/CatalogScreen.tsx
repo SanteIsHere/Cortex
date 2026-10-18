@@ -13,6 +13,9 @@ import {
   Platform,
   Modal,
 } from 'react-native';
+import GameCard from '../components/GameCard';
+import { CatalogGameCardItem } from '../types/schema';
+import { normalizeToGameCard } from '../utils/gameAdapter';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -345,26 +348,36 @@ export default function CatalogScreen({
               keyExtractor={(item) => item.external_api_id}
               contentContainerStyle={styles.gridContent}
               style={{ flex: 1 }}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.gameCard}
-                  activeOpacity={0.8}
-                  onPress={() => handleOpenDetails(item)}
-                >
-                  {item.cover_image_url ? (
-                    <Image source={{ uri: item.cover_image_url }} style={styles.cardCover} resizeMode="cover" />
-                  ) : (
-                    <View style={[styles.cardCover, styles.placeholderCover]}>
-                      <Text style={{ fontSize: 24 }}>🎮</Text>
-                    </View>
-                  )}
-                  <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
-                  <Text style={styles.cardMeta} numberOfLines={1}>{item.genre || 'Action'}</Text>
-                  {item.playtime ? (
-                    <Text style={styles.cardPlaytime}>⏱ ~{item.playtime} hrs</Text>
-                  ) : null}
-                </TouchableOpacity>
-              )}
+              renderItem={({ item }) => {
+                const cardItem = normalizeToGameCard(item);
+                return (
+                  <View style={{ flex: 1, margin: 4, maxWidth: Platform.OS === 'web' ? '24%' : '48%' }}>
+                    <GameCard
+                      game={cardItem}
+                      onPressDetails={() => handleOpenDetails(item)}
+                      onToggleLibrary={async (gameId, isAdding) => {
+                        if (!authToken) {
+                          onRequireAuth();
+                          return;
+                        }
+                        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+                        try {
+                          await fetch(`${baseUrl}/library${isAdding ? '' : `/${gameId}`}`, {
+                            method: isAdding ? 'POST' : 'DELETE',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${authToken}`,
+                            },
+                            body: isAdding ? JSON.stringify({ external_api_id: String(gameId), status: 'backlog' }) : undefined,
+                          });
+                        } catch (err) {
+                          console.error('Failed to update library state:', err);
+                        }
+                      }}
+                    />
+                  </View>
+                );
+              }}
               ListEmptyComponent={
                 <Text style={styles.emptyText}>No games found matching your current filter.</Text>
               }
