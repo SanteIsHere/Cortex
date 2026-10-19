@@ -1,50 +1,73 @@
 // frontend/src/components/GameCard.tsx
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, Image, ActivityIndicator, Pressable } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
 
 interface GameCardProps {
   game: CatalogGameCardItem;
   initialIsSaved?: boolean;
   onPressDetails?: (game: CatalogGameCardItem) => void;
-  onToggleLibrary?: (gameId: number | string, nextSavedState: boolean) => Promise<void> | void;
+  onToggleLibrary?: (
+    gameId: number | string,
+    nextSavedState: boolean,
+    gameObj?: CatalogGameCardItem
+  ) => Promise<boolean | void> | boolean | void;
   compact?: boolean;
 }
 
 export default function GameCard({
   game,
-  initialIsSaved = false,
+  initialIsSaved,
   onPressDetails,
   onToggleLibrary,
   compact = false,
 }: GameCardProps) {
-  const [isSaved, setIsSaved] = useState<boolean>(initialIsSaved || Boolean(game.in_library));
+  // Determine if game is saved based on prop or game entity
+  const resolvedSavedState = initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library);
+  const [isSaved, setIsSaved] = useState<boolean>(resolvedSavedState);
   const [isPending, setIsPending] = useState<boolean>(false);
+
+  useEffect(() => {
+    setIsSaved(initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library));
+  }, [initialIsSaved, game.in_library]);
 
   const handleLibraryToggle = async () => {
     if (isPending) return;
 
     const nextSavedState = !isSaved;
-    setIsSaved(nextSavedState);
     setIsPending(true);
 
     try {
       if (onToggleLibrary) {
-        await onToggleLibrary(game.game_id || game.external_api_id || game.id, nextSavedState);
+        const result = await onToggleLibrary(
+          game.game_id || game.external_api_id || game.id,
+          nextSavedState,
+          game
+        );
+        if (result === false) {
+          return;
+        }
       }
+      setIsSaved(nextSavedState);
     } catch (err) {
       console.error('Failed to update library state:', err);
-      setIsSaved(!nextSavedState); // Rollback on failure
     } finally {
       setIsPending(false);
     }
   };
 
-  const primaryGenre = game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
-  const primaryPlatform = game.platforms.length > 0 ? game.platforms[0] : 'Multiplatform';
+  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
+  const primaryPlatform = game.platforms && game.platforms.length > 0 ? game.platforms[0] : 'Multiplatform';
 
   return (
-    <View style={[styles.cardContainer, compact && styles.compactCardContainer]}>
+    <Pressable
+      style={({ hovered }: any) => [
+        styles.cardContainer,
+        compact && styles.compactCardContainer,
+        hovered && styles.cardContainerHover,
+      ]}
+      onPress={() => onPressDetails && onPressDetails(game)}
+    >
       {game.cover_image_url ? (
         <Image
           source={{ uri: game.cover_image_url }}
@@ -63,11 +86,11 @@ export default function GameCard({
           <Text style={styles.title} numberOfLines={1}>
             {game.title}
           </Text>
-          {game.rating && (
+          {game.rating ? (
             <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>★ {game.rating.toFixed(1)}</Text>
+              <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
             </View>
-          )}
+          ) : null}
         </View>
 
         {/* Genre Tags */}
@@ -75,7 +98,7 @@ export default function GameCard({
           {primaryGenre}
         </Text>
 
-        {/* Metadata Badges: Playtime & Platform */}
+        {/* Badges: Playtime & Platform */}
         <View style={styles.badgeRow}>
           {game.playtime ? (
             <View style={styles.sessionBadge}>
@@ -89,33 +112,52 @@ export default function GameCard({
           </View>
         </View>
 
-        {/* Action Buttons */}
+        {/* Action Row */}
         <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.detailsButton}
-            onPress={() => onPressDetails && onPressDetails(game)}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.detailsButton,
+              hovered && styles.detailsButtonHover,
+            ]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onPressDetails && onPressDetails(game);
+            }}
           >
             <Text style={styles.detailsButtonText}>Details</Text>
-          </TouchableOpacity>
+          </Pressable>
 
           {onToggleLibrary && (
-            <TouchableOpacity
-              style={[styles.saveButton, isSaved && styles.savedActiveButton]}
-              onPress={handleLibraryToggle}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.saveButton,
+                isSaved ? styles.removeButton : styles.addButton,
+                hovered && (isSaved ? styles.removeButtonHover : styles.addButtonHover),
+              ]}
+              onPress={(e) => {
+                e.stopPropagation();
+                handleLibraryToggle();
+              }}
               disabled={isPending}
             >
               {isPending ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={[styles.saveButtonText, isSaved && styles.savedActiveButtonText]}>
-                  {isSaved ? '✓ Added' : '+ Library'}
+                <Text
+                  style={[
+                    styles.saveButtonText,
+                    isSaved ? styles.removeButtonText : styles.addButtonText,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {isSaved ? 'Remove' : '+ Library'}
                 </Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           )}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -128,7 +170,17 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     overflow: 'hidden',
     width: '100%',
-  },
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '200ms',
+    transitionTimingFunction: 'ease-out',
+  } as any,
+  cardContainerHover: {
+    transform: [{ scale: 1.03 }, { translateY: -4 }],
+    borderColor: '#6366F1',
+    boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
+    zIndex: 10,
+  } as any,
   compactCardContainer: {
     width: 175,
     marginRight: 12,
@@ -217,11 +269,17 @@ const styles = StyleSheet.create({
   detailsButton: {
     flex: 1,
     backgroundColor: '#334155',
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  detailsButtonHover: {
+    backgroundColor: '#475569',
+    transform: [{ translateY: -1 }],
+  } as any,
   detailsButtonText: {
     color: '#F8FAFC',
     fontWeight: '600',
@@ -229,23 +287,39 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     flex: 1,
-    backgroundColor: '#4F46E5',
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  addButton: {
+    backgroundColor: '#4F46E5',
   },
-  savedActiveButton: {
-    backgroundColor: '#064E3B',
+  addButtonHover: {
+    backgroundColor: '#4338CA',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+  } as any,
+  removeButton: {
+    backgroundColor: '#7F1D1D',
     borderWidth: 1,
-    borderColor: '#10B981',
+    borderColor: '#EF4444',
   },
+  removeButtonHover: {
+    backgroundColor: '#991B1B',
+    borderColor: '#F87171',
+    transform: [{ translateY: -1 }],
+  } as any,
   saveButtonText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
-    fontSize: 12,
+    fontSize: 11,
   },
-  savedActiveButtonText: {
-    color: '#6EE7B7',
+  addButtonText: {
+    color: '#FFFFFF',
+  },
+  removeButtonText: {
+    color: '#FCA5A5',
   },
 });

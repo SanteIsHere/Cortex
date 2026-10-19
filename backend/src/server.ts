@@ -117,8 +117,17 @@ app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Res
   });
 });
 
-app.get('/api/test-db', async (_req: Request, res: Response) => {
+app.get('/api/test-db', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const firebaseId = req.user?.uid;
+    const [userRows]: any = await pool.query('SELECT role FROM users WHERE firebase_id = ?', [firebaseId]);
+
+    // User was not found or user is not an admin
+    if (userRows.length === 0 || userRows[0].role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden: Admin access required.' });
+      return;
+    }
+
     const [rows] = await pool.query('SELECT 1 + 1 AS solution');
     res.json({ status: 'connected', result: rows });
   } catch (err: any) {

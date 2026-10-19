@@ -1,3 +1,4 @@
+// frontend/src/components/ChatModal.tsx
 import React, { useState, useRef } from 'react';
 import {
   View,
@@ -13,7 +14,7 @@ import {
   Modal,
   ScrollView,
   Image,
-  Pressable
+  Pressable,
 } from 'react-native';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
@@ -40,10 +41,10 @@ export interface ChatMessage {
 
 export interface ChatScreenProps {
   authToken?: string | null;
-  visible: boolean; // Control the visibility of the modal
+  visible: boolean;
   onNavigateBack?: () => void;
   onRequireAuth?: () => void;
-  onClose?: () => void; // Handle closing the modal
+  onClose?: () => void;
   onViewGameDetails?: (game: GameRecommendation) => void;
   onToggleLibrary?: (gameId: number, nextSavedState: boolean, status: LibraryStatus, gameObj?: any) => Promise<void> | void;
   initialConstraint?: string;
@@ -62,19 +63,16 @@ export default function ChatScreen({
     {
       id: 'welcome-msg',
       sender: 'assistant',
-      text: 'Hello! How much time do you have to play and what kind of experience are you looking for?',
+      text: "Hello! I'm Vector, your Cortex recommendation assistant. How much time do you have to play today?",
       timestamp: new Date(),
     },
   ]);
 
-  // State handlers
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [savedGameIds, setSavedGameIds] = useState<Set<number>>(new Set());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
-  const [isCloseButtonHovered, setIsCloseButtonHovered] = useState<boolean>(false);
-
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -134,7 +132,7 @@ export default function ChatScreen({
                 ? data.recommendation.platforms
                 : ['PC'],
               matchRationale:
-                data.recommendation.matchRationale ?? 'Selected by Gemini based on your preferences.',
+                data.recommendation.matchRationale ?? 'Selected based on your preferences.',
               description: data.recommendation.description,
               genre: data.recommendation.genre,
               coverUrl: data.recommendation.coverUrl,
@@ -171,7 +169,6 @@ export default function ChatScreen({
 
     try {
       if (isCurrentlySaved) {
-        // Remove
         await fetch(`${baseUrl}/library/${rec.gameId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${authToken}` },
@@ -182,7 +179,6 @@ export default function ChatScreen({
           return updated;
         });
       } else {
-        // Save to Backlog
         await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
@@ -219,6 +215,13 @@ export default function ChatScreen({
 
     return (
       <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
+        {/* Assistant Avatar */}
+        {!isUser && (
+          <View style={styles.assistantAvatarCircle}>
+            <View style={styles.assistantCoreDot} />
+          </View>
+        )}
+
         <View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
           <Text style={[styles.bubbleText, isUser ? styles.userBubbleText : styles.assistantBubbleText]}>
             {item.text}
@@ -273,52 +276,51 @@ export default function ChatScreen({
             </View>
           )}
         </View>
+
+        {/* User Avatar */}
+        {isUser && (
+          <View style={styles.userAvatarCircle}>
+            <Text style={styles.userInitial}>U</Text>
+          </View>
+        )}
       </View>
     );
   };
 
   return (
-    // Wrap the entire component into a modal
-    <Modal
-      animationType='fade'
-      onRequestClose={onClose}
-      visible={visible}
-      transparent={true}
-    >
-
-    {/* Semi-transparent backdrop that closes the modal when pressed */}
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={onClose}
-          >
+    <Modal animationType="fade" onRequestClose={onClose} visible={visible} transparent={true}>
+      <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={onClose}>
         <TouchableOpacity activeOpacity={1} style={styles.floatingChatPopup}>
           <SafeAreaView style={styles.screenWrapper}>
             <KeyboardAvoidingView
               style={styles.keyboardContainer}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-
               {/* Header */}
               <View style={styles.header}>
-                <Pressable
-                  style={[styles.modalCloseButton,
-                    isCloseButtonHovered && styles.modalCloseButtonHover]
-                  }
-                  onPress={onClose}
-                  onHoverIn={() => setIsCloseButtonHovered(true)}
-                  onHoverOut={() => setIsCloseButtonHovered(false)}
-                >
-                  <Text style={styles.modalCloseButtonText}>❌ Close</Text>
-                </Pressable>
                 <View style={styles.headerTitleGroup}>
-                  <Text style={styles.assistantAvatar}>🤖</Text>
-                  <Text style={styles.headerTitle}>PixelPilot — Guiding Your Gaming Journey</Text>
+                  <View style={styles.assistantAvatarCircleSmall}>
+                    <View style={styles.assistantCoreDotSmall} />
+                  </View>
+                  <View>
+                    <Text style={styles.headerTitle}>Vector</Text>
+                    <Text style={styles.headerSub}>The Cortex Assistant</Text>
+                  </View>
                 </View>
-                <View style={{ width: 48 }} />
+
+                {/* Standardized Hoverable Circular Close Button */}
+                <Pressable
+                  style={({ hovered }: any) => [
+                    styles.modalCloseBtn,
+                    hovered && styles.modalCloseBtnHover,
+                  ]}
+                  onPress={onClose}
+                >
+                  <Text style={styles.modalCloseText}>✕</Text>
+                </Pressable>
               </View>
 
-              {/* List of all messages - between Agent and User */}
+              {/* Chat Thread */}
               <FlatList
                 ref={flatListRef}
                 data={messages}
@@ -327,7 +329,7 @@ export default function ChatScreen({
                 contentContainerStyle={styles.messageList}
               />
 
-              {/* Filter Chips */}
+              {/* Quick Filter Chips with Hover Effects */}
               <View style={styles.filterSection}>
                 <FlatList
                   horizontal
@@ -335,76 +337,112 @@ export default function ChatScreen({
                   data={QUICK_FILTERS}
                   keyExtractor={(item) => item}
                   contentContainerStyle={styles.filterList}
-                  renderItem={({ item }) => (
-                    <TouchableOpacity
-                      style={[styles.filterChip, selectedFilter === item && styles.filterChipActive]}
-                      onPress={() => {
-                        const next = selectedFilter === item ? null : item;
-                        setSelectedFilter(next);
-                        if (next) handleSendMessage(`Looking for something: ${next}`);
-                      }}
-                    >
-                      <Text style={[styles.filterChipText, selectedFilter === item && styles.filterChipTextActive]}>
-                        {item}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+                  renderItem={({ item }) => {
+                    const isSelected = selectedFilter === item;
+                    return (
+                      <Pressable
+                        style={({ hovered }: any) => [
+                          styles.filterChip,
+                          isSelected && styles.filterChipActive,
+                          hovered && styles.filterChipHover,
+                        ]}
+                        onPress={() => {
+                          const next = selectedFilter === item ? null : item;
+                          setSelectedFilter(next);
+                          if (next) handleSendMessage(`Looking for something: ${next}`);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            isSelected && styles.filterChipTextActive,
+                          ]}
+                        >
+                          {item}
+                        </Text>
+                      </Pressable>
+                    );
+                  }}
                 />
               </View>
 
-              {/* Input/prompt text container */}
+              {/* Input Row */}
               <View style={styles.inputContainer}>
                 <TextInput
                   style={styles.input}
-                  placeholder="Type your request or describe your mood..."
+                  placeholder="Ask Vector for games by playtime or mood..."
                   placeholderTextColor="#64748B"
                   value={inputText}
                   onChangeText={setInputText}
                   onSubmitEditing={() => handleSendMessage()}
                 />
                 <TouchableOpacity
-                  style={[styles.sendButton, (!inputText.trim() || isLoading) && styles.sendButtonDisabled]}
+                  style={[
+                    styles.sendButton,
+                    (!inputText.trim() || isLoading) && styles.sendButtonDisabled,
+                  ]}
                   onPress={() => handleSendMessage()}
                   disabled={!inputText.trim() || isLoading}
                 >
-                  {isLoading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.sendButtonText}>Send</Text>}
+                  {isLoading ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.sendButtonText}>Send</Text>
+                  )}
                 </TouchableOpacity>
               </View>
             </KeyboardAvoidingView>
 
-            {/* Details Modal */}
-            <Modal visible={selectedGameForModal !== null} transparent animationType="fade" onRequestClose={() => setSelectedGameForModal(null)}>
-              <View style={styles.modalOverlay}>
+            {/* In-Chat Game Details Modal */}
+            <Modal
+              visible={selectedGameForModal !== null}
+              transparent
+              animationType="fade"
+              onRequestClose={() => setSelectedGameForModal(null)}
+            >
+              <View style={styles.detailsModalOverlay}>
                 <View style={styles.modalCard}>
                   {selectedGameForModal && (
                     <>
                       <View style={styles.modalHeaderRow}>
                         <Text style={styles.modalTitle}>{selectedGameForModal.title}</Text>
-                        <Text style={styles.modalRating}>★ {selectedGameForModal.rating} / 5</Text>
+                        <Pressable
+                          style={({ hovered }: any) => [
+                            styles.modalCloseBtn,
+                            hovered && styles.modalCloseBtnHover,
+                          ]}
+                          onPress={() => setSelectedGameForModal(null)}
+                        >
+                          <Text style={styles.modalCloseText}>✕</Text>
+                        </Pressable>
                       </View>
 
                       <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
-                        {selectedGameForModal.genre && <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>}
+                        {selectedGameForModal.genre && (
+                          <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
+                        )}
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
-                        <Text style={styles.modalPlatformsText}>{selectedGameForModal.platforms.join(', ')}</Text>
+                        <Text style={styles.modalPlatformsText}>
+                          {selectedGameForModal.platforms.join(', ')}
+                        </Text>
 
                         <Text style={styles.modalSectionLabel}>Why It Fits Your Schedule</Text>
                         <View style={styles.modalRationaleBox}>
-                          <Text style={styles.modalRationaleText}>{selectedGameForModal.matchRationale}</Text>
+                          <Text style={styles.modalRationaleText}>
+                            {selectedGameForModal.matchRationale}
+                          </Text>
                         </View>
 
                         {selectedGameForModal.description && (
                           <>
                             <Text style={styles.modalSectionLabel}>Overview</Text>
-                            <Text style={styles.modalDescText}>{selectedGameForModal.description}</Text>
+                            <Text style={styles.modalDescText}>
+                              {selectedGameForModal.description}
+                            </Text>
                           </>
                         )}
                       </ScrollView>
-
-                      <TouchableOpacity style={styles.modalCloseButton} onPress={() => setSelectedGameForModal(null)}>
-                        <Text style={styles.modalCloseButtonText}>Close</Text>
-                      </TouchableOpacity>
                     </>
                   )}
                 </View>
@@ -420,30 +458,105 @@ export default function ChatScreen({
 const styles = StyleSheet.create({
   screenWrapper: { flex: 1, backgroundColor: '#090D16' },
   keyboardContainer: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  header: { flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#1E293B' },
-  backButton: { paddingVertical: 6, paddingHorizontal: 8 },
-  backButtonText: { color: '#818CF8', fontSize: 16, fontWeight: '600' },
-  headerTitleGroup: { flexDirection: 'column', alignItems: 'center', gap: 8 },
-  assistantAvatar: { fontSize: 20 },
-  headerTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '700' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+  },
+  headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '700' },
+  headerSub: { color: '#94A3B8', fontSize: 11 },
+
+  /* Avatars */
+  assistantAvatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#312E81',
+    borderWidth: 1.5,
+    borderColor: '#6366F1',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 8,
+    marginTop: 2,
+  },
+  assistantCoreDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#38BDF8',
+  },
+  assistantAvatarCircleSmall: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#312E81',
+    borderWidth: 1.5,
+    borderColor: '#6366F1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  assistantCoreDotSmall: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#38BDF8',
+  },
+  userAvatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#334155',
+    borderWidth: 1.5,
+    borderColor: '#475569',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 8,
+    marginTop: 2,
+  },
+  userInitial: { color: '#F8FAFC', fontSize: 13, fontWeight: 'bold' },
+
+  /* Close Button Hover */
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  modalCloseBtnHover: {
+    backgroundColor: '#EF4444',
+    transform: [{ scale: 1.15 }],
+  } as any,
+  modalCloseText: { color: '#F8FAFC', fontSize: 14, fontWeight: 'bold' },
+
+  /* Messages */
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
-  messageRow: { flexDirection: 'row', marginBottom: 8 },
+  messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
   assistantRow: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '85%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  bubble: { maxWidth: '80%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
   userBubble: { backgroundColor: '#4F46E5', borderBottomRightRadius: 2 },
   assistantBubble: { backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#334155', borderBottomLeftRadius: 2 },
-  bubbleText: { fontSize: 14, lineHeight: 20 },
+  bubbleText: { fontSize: 13, lineHeight: 19 },
   userBubbleText: { color: '#FFFFFF' },
   assistantBubbleText: { color: '#F8FAFC' },
+
   recommendationCard: { marginTop: 10, backgroundColor: '#0F172A', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#334155' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   cardCoverThumb: { width: 38, height: 38, borderRadius: 6, marginRight: 10 },
   cardCoverPlaceholder: { width: 38, height: 38, borderRadius: 6, backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   cardCoverIcon: { fontSize: 20 },
   cardHeaderDetails: { flex: 1 },
-  cardTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
-  cardRating: { color: '#F59E0B', fontSize: 12, fontWeight: '600', marginTop: 2 },
+  cardTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
+  cardRating: { color: '#F59E0B', fontSize: 11, fontWeight: '600', marginTop: 2 },
   cardMetaRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   cardTag: { fontSize: 11, color: '#94A3B8', backgroundColor: '#1E293B', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   cardRationale: { color: '#CBD5E1', fontSize: 12, lineHeight: 16, marginBottom: 10 },
@@ -455,48 +568,75 @@ const styles = StyleSheet.create({
   saveBtn: { backgroundColor: '#059669' },
   savedBtn: { backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#059669' },
   saveBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+
+  /* Filter Chips */
   filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#1E293B' },
-  filterList: { paddingHorizontal: 16, gap: 8 },
-  filterChip: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
+  filterList: { paddingHorizontal: 16, gap: 8, paddingVertical: 4 },
+  filterChip: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  filterChipHover: {
+    borderColor: '#818CF8',
+    transform: [{ translateY: -2 }],
+  } as any,
   filterChipActive: { backgroundColor: '#4F46E5', borderColor: '#6366F1' },
-  filterChipText: { color: '#94A3B8', fontSize: 12, fontWeight: '500' },
+  filterChipText: { color: '#94A3B8', fontSize: 11, fontWeight: '500' },
   filterChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
-  inputContainer: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, backgroundColor: '#090D16', borderTopWidth: 1, borderTopColor: '#1E293B', gap: 8, alignItems: 'center' },
-  input: { flex: 1, backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#334155', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, color: '#F8FAFC', fontSize: 13 },
-  sendButton: { backgroundColor: '#4F46E5', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, justifyContent: 'center', alignItems: 'center', minWidth: 64 },
+
+  /* Input Row */
+  inputContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 16,
+    backgroundColor: '#090D16',
+    borderTopWidth: 1,
+    borderTopColor: '#1E293B',
+    gap: 8,
+    alignItems: 'center',
+  },
+  input: {
+    flex: 1,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    color: '#F8FAFC',
+    fontSize: 13,
+  },
+  sendButton: {
+    backgroundColor: '#4F46E5',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    minWidth: 64,
+  },
   sendButtonDisabled: { backgroundColor: '#334155', opacity: 0.7 },
   sendButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalCard: { width: '100%', maxWidth: 440, maxHeight: '80%', backgroundColor: '#1E293B', borderRadius: 16, borderWidth: 1, borderColor: '#334155', overflow: 'hidden' },
-  modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#334155' },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#F8FAFC', flex: 1 },
-  modalRating: { color: '#F59E0B', fontSize: 14, fontWeight: '700' },
-  modalBody: { padding: 16 },
-  modalGenre: { fontSize: 13, color: '#94A3B8', marginBottom: 12 },
-  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: '#818CF8', textTransform: 'uppercase', marginTop: 10, marginBottom: 4 },
-  modalPlatformsText: { color: '#CBD5E1', fontSize: 13, marginBottom: 8 },
-  modalRationaleBox: { backgroundColor: '#0F172A', padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#818CF8', marginBottom: 10 },
-  modalRationaleText: { color: '#CBD5E1', fontSize: 12, lineHeight: 18 },
-  modalDescText: { color: '#94A3B8', fontSize: 13, lineHeight: 18, marginBottom: 14 },
-  modalCloseButton: { backgroundColor: '#334155', padding: 12,
-    alignItems: 'center', borderRadius: 5, alignSelf: "flex-start" },
-
-  modalCloseButtonHover: { backgroundColor: '#5f799f' },
-
-  modalCloseButtonText: { color: '#F8FAFC', fontWeight: '700', fontSize: 14 },
 
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)', // Dims the screen behind the popup
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
-    paddingBottom: 90, // Positions it right above your bottom-right FAB (which is 24 + 56 height)
+    paddingBottom: 90,
     paddingRight: 24,
   },
   floatingChatPopup: {
     width: '100%',
-    maxWidth: 400,    // Keeps it like a widget on tablets / large screens
-    height: '75%',    // Adjust height of the popup window
+    maxWidth: 420,
+    height: '75%',
     backgroundColor: '#090D16',
     borderRadius: 20,
     borderWidth: 1,
@@ -508,4 +648,37 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 8,
   },
+  detailsModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+    overflow: 'hidden',
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: '#F8FAFC', flex: 1 },
+  modalBody: { padding: 16 },
+  modalGenre: { fontSize: 12, color: '#94A3B8', marginBottom: 10 },
+  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: '#818CF8', textTransform: 'uppercase', marginTop: 10, marginBottom: 4 },
+  modalPlatformsText: { color: '#CBD5E1', fontSize: 12, marginBottom: 8 },
+  modalRationaleBox: { backgroundColor: '#0F172A', padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#818CF8', marginBottom: 10 },
+  modalRationaleText: { color: '#CBD5E1', fontSize: 12, lineHeight: 18 },
+  modalDescText: { color: '#94A3B8', fontSize: 12, lineHeight: 17, marginBottom: 14 },
 });

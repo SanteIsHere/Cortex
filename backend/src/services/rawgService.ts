@@ -22,8 +22,10 @@ interface RawgGame {
   genres?: (RawgNamedItem | null)[] | null;
   platforms?: ({ platform?: RawgNamedItem | null } | null)[] | null;
   tags?: (RawgNamedItem | null)[] | null;
-  esrb_rating?: { name: string } | null;
+  esrb_rating?: { id?: number; name: string; slug?: string } | null;
   ratings_count?: number;
+  reviews_count?: number;
+  metacritic?: number | null;
   playtime?: number | null;
 }
 
@@ -76,16 +78,23 @@ const releasedDateRange = (): string => {
   return `0001-01-01,${part('year')}-${part('month')}-${part('day')}`;
 };
 
+// Explicit adult terms blacklist for games that bypass RAWG's native flag
 const NSFW_TERMS = [
   'hentai', 'nude', 'nsfw', 'erotic', 'waifu', 'sex', 'ecchi',
   'succubus', 'lewd', 'adult', 'yuri', 'yaoi', 'sensual', 'uncensored',
   'porn', 'sexual-content', 'nudity', 'mature'
 ];
 
+// Expanded fan game / amateur / homebrew indicators
 const FAN_TERMS = [
   'fan made', 'fangame', 'fan-game', 'unofficial', 'homebrew',
-  'demake', 'tribute', 'hack', 'clone', 'remake by', 'edition by', 'fan port'
+  'demake', 'tribute', 'hack', 'clone', 'remake by', 'edition by',
+  'fan port', 'flashback', 'revival', 'reborn', 'engine test',
+  'open-source', 'engine', 'itch.io', 'game maker', 'rpgmaker', 'mugan', 'mugen'
 ];
+
+// Protected first-party console franchise names
+const NINTENDO_FRANCHISES = ['mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby', 'donkey kong', 'smash bros'];
 
 const getCatalogPage = async (
   filter: Record<string, string>,
@@ -116,12 +125,15 @@ const getCatalogPage = async (
   let results = data.results || [];
 
   if (Array.isArray(results)) {
-    // 1. Adult & Fan Filtering
     results = results.filter((game) => {
       const lowerTitle = (game.name || '').toLowerCase();
       const tags = (game.tags || []).map((t) => (t?.slug || t?.name || '').toLowerCase());
       const genres = (game.genres || []).map((g) => (g?.slug || g?.name || '').toLowerCase());
+      const platformNames = (game.platforms || [])
+        .map((p) => (p?.platform?.name || '').toLowerCase())
+        .join(' ');
 
+      // 1. Adult Content Filter
       if (options.excludeAdult) {
         const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw));
         const hasAdultTag = tags.some((t) => NSFW_TERMS.some((kw) => t.includes(kw)));
@@ -129,32 +141,50 @@ const getCatalogPage = async (
         if (hasAdultName || hasAdultTag || isAdultRated) return false;
       }
 
+      // 2. Strict Official Releases Filter
       if (options.officialOnly) {
+        // A. Title & Tag Blacklist Check
         const isFanTitle = FAN_TERMS.some((kw) => lowerTitle.includes(kw));
         const hasFanTag = tags.some((t) => FAN_TERMS.some((kw) => t.includes(kw)));
-        const isAmateurUpload = (game.ratings_count || 0) < 5 && genres.includes('indie');
-        if (isFanTitle || hasFanTag || isAmateurUpload) return false;
+        if (isFanTitle || hasFanTag) return false;
+
+        // B. Nintendo IP on PC only (Instant flag for unofficial fangames like "Super Mario Flashback")
+        const isNintendoIP = NINTENDO_FRANCHISES.some((ip) => lowerTitle.includes(ip));
+        const isOnlyOnPC = platformNames.includes('pc') && !platformNames.includes('nintendo') && !platformNames.includes('game boy') && !platformNames.includes('nes') && !platformNames.includes('snes');
+        if (isNintendoIP && isOnlyOnPC) return false;
+
+        // C. Commercial Verification Threshold:
+        // Established commercial games have rating counts, Metacritic ratings, or official ESRB certificates.
+        // Itch.io and amateur hobbyist submissions almost always have 0 ratings or no ESRB/Metacritic presence.
+        const ratingsCount = game.ratings_count || 0;
+        const reviewsCount = game.reviews_count || 0;
+        const hasOfficialCert = Boolean(game.esrb_rating) || Boolean(game.metacritic);
+
+        // Discard entries with no community engagement or official rating
+        if (!hasOfficialCert && ratingsCount < 3 && reviewsCount === 0) {
+          return false;
+        }
+
+        // Filter out zero-engagement indie projects
+        if (genres.includes('indie') && ratingsCount < 10 && !hasOfficialCert) {
+          return false;
+        }
+      }
+
+      // 3. Playtime Range Check
+      if (options.playtime) {
+        const [minStr, maxStr] = options.playtime.split(',');
+        const minHours = parseFloat(minStr) || 0;
+        const maxHours = parseFloat(maxStr) || 9999;
+        const pt = game.playtime || 0;
+        if (pt > 0) {
+          return pt >= minHours && pt <= maxHours;
+        }
+        return minHours <= 1;
       }
 
       return true;
     });
-
-    // 2. Playtime Filtering (In-memory range check)
-    if (options.playtime) {
-      const [minStr, maxStr] = options.playtime.split(',');
-      const minHours = parseFloat(minStr) || 0;
-      const maxHours = parseFloat(maxStr) || 9999;
-
-      results = results.filter((game) => {
-        const pt = game.playtime || 0;
-        // If game has recorded playtime, verify bounds
-        if (pt > 0) {
-          return pt >= minHours && pt <= maxHours;
-        }
-        // If playtime is 0 (unrecorded in RAWG summary), don't discard if looking for short games (<10h)
-        return minHours <= 1;
-      });
-    }
   }
 
   return {
@@ -190,6 +220,7 @@ export const searchGames = (
   getCatalogPage(
     {
       search: query,
+      search_precise: 'true',
       ordering: '-relevance',
       dates: releasedDateRange(),
     },

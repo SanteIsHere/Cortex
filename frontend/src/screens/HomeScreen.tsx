@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Modal,
   Image,
+  Pressable,
 } from 'react-native';
 import GameCard from '../components/GameCard';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
@@ -51,6 +52,8 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
   const [loadingGenres, setLoadingGenres] = useState<Record<string, boolean>>({});
+  const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
+  const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
 
   // Modal State
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
@@ -58,35 +61,50 @@ export default function HomeScreen({
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
 
   useEffect(() => {
-    const fetchAllGenres = async () => {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-      GENRE_SECTIONS.forEach(async (genre) => {
-        setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
-        try {
-          const res = await fetch(
-            `${baseUrl}/games?genres=${encodeURIComponent(genre.slug)}&page=1&page_size=10&official_only=true`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const items = data.games || data.results || [];
-            setGenreGamesMap((prev) => ({
-              ...prev,
-              [genre.slug]: items.map(normalizeToGameCard),
-            }));
-          }
-        } catch (err) {
-          console.error(`Error fetching games for genre ${genre.slug}:`, err);
-        } finally {
-          setLoadingGenres((prev) => ({ ...prev, [genre.slug]: false }));
+    // 1. Fetch genre sections
+    GENRE_SECTIONS.forEach(async (genre) => {
+      setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
+      try {
+        const res = await fetch(
+          `${baseUrl}/games?genres=${encodeURIComponent(genre.slug)}&page=1&page_size=10&official_only=true`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const items = data.games || data.results || [];
+          setGenreGamesMap((prev) => ({
+            ...prev,
+            [genre.slug]: items.map(normalizeToGameCard),
+          }));
         }
-      });
-    };
+      } catch (err) {
+        console.error(`Error fetching genre ${genre.slug}:`, err);
+      } finally {
+        setLoadingGenres((prev) => ({ ...prev, [genre.slug]: false }));
+      }
+    });
 
-    fetchAllGenres();
-  }, []);
+    // 2. Fetch User Library if signed in
+    if (authToken) {
+      setLoadingLibrary(true);
+      fetch(`${baseUrl}/library`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          const libItems = (data.library || []).map((entry: any) =>
+            normalizeToGameCard(entry.game || entry)
+          );
+          setUserLibraryGames(libItems);
+        })
+        .catch((err) => console.error('Error fetching user library:', err))
+        .finally(() => setLoadingLibrary(false));
+    } else {
+      setUserLibraryGames([]);
+    }
+  }, [authToken]);
 
-  // 1. Fetch full game details on click (Overview, description, media)
   const handleOpenDetails = async (cardItem: CatalogGameCardItem) => {
     setSelectedGame({
       ...cardItem,
@@ -110,13 +128,12 @@ export default function HomeScreen({
         }));
       }
     } catch {
-      // Retain basic card summary on fetch failure
+      // Retain basic summary on failure
     } finally {
       setModalLoading(false);
     }
   };
 
-  // 2. Library Status update handler
   const handleSaveToLibrary = async (status: LibraryStatus = 'backlog') => {
     if (!authToken) {
       setSelectedGame(null);
@@ -154,28 +171,92 @@ export default function HomeScreen({
           },
         }),
       });
+
+      // Sync local user library games state
+      const extId = String(selectedGame.external_api_id || selectedGame.id);
+      setUserLibraryGames((prev) => {
+        const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
+        if (exists) {
+          return prev.map((g) =>
+            String(g.external_api_id || g.id) === extId ? { ...g, library_status: status } : g
+          );
+        }
+        return [...prev, { ...selectedGame, library_status: status }];
+      });
     } catch (err) {
       console.warn('Failed to save to library:', err);
     }
   };
 
-  const handleToggleLibrary = async (gameId: number | string, isAdding: boolean) => {
+  const handleToggleLibrary = async (
+    gameId: number | string,
+    nextSavedState: boolean,
+    cardItem?: CatalogGameCardItem
+  ): Promise<boolean> => {
     if (!authToken) {
       onNavigateToLogin();
-      return;
+      return false;
     }
+
+    const extId = String(cardItem?.external_api_id || gameId);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+
     try {
-      await fetch(`${baseUrl}/library${isAdding ? '' : `/${gameId}`}`, {
-        method: isAdding ? 'POST' : 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: isAdding ? JSON.stringify({ external_api_id: String(gameId), status: 'backlog' }) : undefined,
-      });
+      if (!nextSavedState) {
+        // DELETE
+        const res = await fetch(`${baseUrl}/library/${extId}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+          },
+        });
+        if (res.ok) {
+          setUserLibraryGames((prev) =>
+            prev.filter((g) => String(g.external_api_id || g.id) !== extId)
+          );
+          return true;
+        }
+        return false;
+      } else {
+        // POST with game metadata so backend cacheService succeeds
+        const res = await fetch(`${baseUrl}/library`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            status: 'backlog',
+            game: {
+              id: extId,
+              name: cardItem?.title || 'Game Entry',
+              background_image: cardItem?.cover_image_url || null,
+              cover_image_url: cardItem?.cover_image_url || null,
+              released: cardItem?.release_date || null,
+              playtime: cardItem?.playtime || null,
+              genres: (cardItem?.genres || []).map((name) => ({ name })),
+              platforms: (cardItem?.platforms || []).map((name) => ({ platform: { name } })),
+            },
+          }),
+        });
+
+        if (res.ok) {
+          if (cardItem) {
+            setUserLibraryGames((prev) => {
+              const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
+              if (!exists) {
+                return [...prev, { ...cardItem, library_status: 'backlog' }];
+              }
+              return prev;
+            });
+          }
+          return true;
+        }
+        return false;
+      }
     } catch (err) {
       console.error('Failed to update library state:', err);
+      return false;
     }
   };
 
@@ -188,41 +269,122 @@ export default function HomeScreen({
             <Text style={styles.subGreeting}>
               {authToken ? 'Welcome back,' : 'Browsing as Guest'}
             </Text>
-            <Text style={styles.greeting}>{authToken ? userName : 'GameFinder'}</Text>
+            <Text style={styles.greeting}>{authToken ? userName : 'The Cortex'}</Text>
           </View>
 
           <View style={styles.headerActionGroup}>
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.catalogNavPill,
+                hovered && styles.catalogNavPillHover,
+              ]}
+              onPress={onNavigateToCatalog}
+            >
+              <Text style={styles.catalogNavPillText}>Browse Catalog ›</Text>
+            </Pressable>
+
             {authToken ? (
-              <TouchableOpacity style={styles.logoutBtn} onPress={onLogout}>
+              <Pressable
+                style={({ hovered }: any) => [
+                  styles.logoutBtn,
+                  hovered && styles.logoutBtnHover,
+                ]}
+                onPress={onLogout}
+              >
                 <Text style={styles.logoutBtnText}>Log Out</Text>
-              </TouchableOpacity>
+              </Pressable>
             ) : (
-              <TouchableOpacity style={styles.loginBtn} onPress={onNavigateToLogin}>
+              <Pressable
+                style={({ hovered }: any) => [
+                  styles.loginBtn,
+                  hovered && styles.loginBtnHover,
+                ]}
+                onPress={onNavigateToLogin}
+              >
                 <Text style={styles.loginBtnText}>Sign In</Text>
-              </TouchableOpacity>
+              </Pressable>
             )}
           </View>
         </View>
 
-        {/* Quick Nav Row */}
-        <View style={styles.navRow}>
-          <TouchableOpacity style={[styles.navBtn, styles.catalogBtn]} onPress={onNavigateToCatalog}>
-            <Text style={styles.navBtnIcon}>🎮</Text>
-            <Text style={styles.navBtnTitle}>Catalog</Text>
-            <Text style={styles.navBtnSub}>Browse Master Database</Text>
-          </TouchableOpacity>
+        {/* 1. User Library Carousel: Gated Skeleton for Guests, Live Data for Users */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>📚 Your Library</Text>
+            {authToken && (
+              <Pressable
+                style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                onPress={onNavigateToLibrary}
+              >
+                <Text style={styles.seeAllText}>View all ›</Text>
+              </Pressable>
+            )}
+          </View>
 
-          <TouchableOpacity
-            style={[styles.navBtn, styles.libraryBtn]}
-            onPress={authToken ? onNavigateToLibrary : onNavigateToLogin}
-          >
-            <Text style={styles.navBtnIcon}>📚</Text>
-            <Text style={styles.navBtnTitle}>Library</Text>
-            <Text style={styles.navBtnSub}>{authToken ? 'View Backlog' : 'Sign in to access'}</Text>
-          </TouchableOpacity>
+          {authToken ? (
+            loadingLibrary ? (
+              <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 24 }} />
+            ) : userLibraryGames.length > 0 ? (
+              <FlatList
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                data={userLibraryGames}
+                keyExtractor={(item) => `lib-${item.id}`}
+                contentContainerStyle={styles.carouselList}
+                renderItem={({ item }) => (
+                  <View style={{ width: 220, marginRight: 12 }}>
+                    <GameCard
+                      game={item}
+                      initialIsSaved={true}
+                      onPressDetails={handleOpenDetails}
+                      onToggleLibrary={handleToggleLibrary}
+                    />
+                  </View>
+                )}
+              />
+            ) : (
+              <View style={styles.emptyLibraryBox}>
+                <Text style={styles.emptyLibraryTitle}>Your library is currently empty</Text>
+                <Text style={styles.emptyLibrarySub}>
+                  Explore the catalog below or open Vector to track titles in your backlog.
+                </Text>
+              </View>
+            )
+          ) : (
+            /* Blurred & Non-interactable Placeholder Carousel for Guests */
+            <View style={styles.guestGateContainer}>
+              <View style={styles.blurredCardsRow} pointerEvents="none">
+                {[1, 2, 3, 4, 5].map((k) => (
+                  <View key={k} style={styles.skeletonCard}>
+                    <View style={styles.skeletonCover} />
+                    <View style={styles.skeletonLineShort} />
+                    <View style={styles.skeletonLineTiny} />
+                  </View>
+                ))}
+              </View>
+
+              {/* Centered Sign-in Overlay */}
+              <View style={styles.guestGateOverlay}>
+                <Text style={styles.gateIcon}>🔒</Text>
+                <Text style={styles.gateTitle}>Sign in to access your game library</Text>
+                <Text style={styles.gateSub}>
+                  Save titles, organize your backlog, and track ratings across all your devices.
+                </Text>
+                <Pressable
+                  style={({ hovered }: any) => [
+                    styles.gateSignInBtn,
+                    hovered && styles.gateSignInBtnHover,
+                  ]}
+                  onPress={onNavigateToLogin}
+                >
+                  <Text style={styles.gateSignInBtnText}>Sign In / Register</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
         </View>
 
-        {/* Genre Rows Sections */}
+        {/* 2. Top Hottest Games by Genre Carousels */}
         {GENRE_SECTIONS.map((section) => {
           const games = genreGamesMap[section.slug] || [];
           const isLoading = loadingGenres[section.slug];
@@ -231,9 +393,12 @@ export default function HomeScreen({
             <View key={section.slug} style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>{section.label}</Text>
-                <TouchableOpacity onPress={onNavigateToCatalog}>
+                <Pressable
+                  style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                  onPress={onNavigateToCatalog}
+                >
                   <Text style={styles.seeAllText}>Browse all ›</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
 
               {isLoading ? (
@@ -245,15 +410,24 @@ export default function HomeScreen({
                   data={games}
                   keyExtractor={(item) => `${section.slug}-${item.id}`}
                   contentContainerStyle={styles.carouselList}
-                  renderItem={({ item }) => (
-                    <View style={{ width: 220, marginRight: 12 }}>
-                      <GameCard
-                        game={item}
-                        onPressDetails={() => handleOpenDetails(item)}
-                        onToggleLibrary={handleToggleLibrary}
-                      />
-                    </View>
-                  )}
+                  renderItem={({ item }) => {
+                    const isSaved = userLibraryGames.some(
+                      (libGame) =>
+                        String(libGame.external_api_id || libGame.id) ===
+                        String(item.external_api_id || item.id)
+                    );
+
+                    return (
+                      <View style={{ width: 220, marginRight: 12 }}>
+                        <GameCard
+                          game={item}
+                          initialIsSaved={isSaved}
+                          onPressDetails={handleOpenDetails}
+                          onToggleLibrary={handleToggleLibrary}
+                        />
+                      </View>
+                    );
+                  }}
                   ListEmptyComponent={
                     <Text style={styles.emptyText}>No games found for this genre.</Text>
                   }
@@ -264,7 +438,7 @@ export default function HomeScreen({
         })}
       </ScrollView>
 
-      {/* Catalog-Matching Details Modal */}
+      {/* Unified Game Details Modal */}
       {selectedGame && (
         <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
           <View style={styles.modalBackdrop}>
@@ -273,9 +447,15 @@ export default function HomeScreen({
                 <Text style={styles.modalTitle} numberOfLines={1}>
                   {selectedGame.title}
                 </Text>
-                <TouchableOpacity onPress={() => setSelectedGame(null)}>
+                <Pressable
+                  style={({ hovered }: any) => [
+                    styles.modalCloseBtn,
+                    hovered && styles.modalCloseBtnHover,
+                  ]}
+                  onPress={() => setSelectedGame(null)}
+                >
                   <Text style={styles.modalCloseText}>✕</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
 
               <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
@@ -324,9 +504,13 @@ export default function HomeScreen({
                       {STATUS_OPTIONS.map((opt) => {
                         const isSelected = savedStatus === opt.value;
                         return (
-                          <TouchableOpacity
+                          <Pressable
                             key={opt.value}
-                            style={[styles.statusPill, isSelected && styles.statusPillSelected]}
+                            style={({ hovered }: any) => [
+                              styles.statusPill,
+                              isSelected && styles.statusPillSelected,
+                              hovered && !isSelected && styles.statusPillHover,
+                            ]}
                             onPress={() => handleSaveToLibrary(opt.value)}
                           >
                             <Text
@@ -334,14 +518,17 @@ export default function HomeScreen({
                             >
                               {isSelected ? `✓ ${opt.label}` : opt.label}
                             </Text>
-                          </TouchableOpacity>
+                          </Pressable>
                         );
                       })}
                     </View>
                   </>
                 ) : (
-                  <TouchableOpacity
-                    style={styles.guestStatusPrompt}
+                  <Pressable
+                    style={({ hovered }: any) => [
+                      styles.guestStatusPrompt,
+                      hovered && styles.guestStatusPromptHover,
+                    ]}
                     onPress={() => {
                       setSelectedGame(null);
                       onNavigateToLogin();
@@ -350,7 +537,7 @@ export default function HomeScreen({
                     <Text style={styles.guestPromptText}>
                       🔒 <Text style={{ color: '#818CF8', fontWeight: 'bold' }}>Sign in</Text> to add to library
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 )}
               </ScrollView>
             </View>
@@ -369,29 +556,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 12,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
   },
   subGreeting: { color: '#94A3B8', fontSize: 13 },
-  greeting: { color: '#F8FAFC', fontSize: 22, fontWeight: 'bold' },
-  headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  loginBtn: {
+  greeting: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
+  headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+
+  catalogNavPill: {
     backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: '#475569',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
-  },
-  loginBtnText: { color: '#F8FAFC', fontWeight: '600', fontSize: 13 },
-  logoutBtn: { backgroundColor: '#334155', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  catalogNavPillHover: {
+    backgroundColor: '#243247',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
+  } as any,
+  catalogNavPillText: { color: '#38BDF8', fontWeight: '600', fontSize: 12 },
+
+  loginBtn: {
+    backgroundColor: '#4F46E5',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  loginBtnHover: {
+    backgroundColor: '#4338CA',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+  } as any,
+  loginBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
+
+  logoutBtn: {
+    backgroundColor: '#334155',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  logoutBtnHover: {
+    backgroundColor: '#475569',
+    transform: [{ translateY: -1 }],
+  } as any,
   logoutBtnText: { color: '#EF4444', fontWeight: '600', fontSize: 13 },
-  navRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginVertical: 16 },
-  navBtn: { flex: 1, backgroundColor: '#1E293B', padding: 12, borderRadius: 12, alignItems: 'center' },
-  catalogBtn: { borderTopWidth: 2, borderTopColor: '#38BDF8' },
-  libraryBtn: { borderTopWidth: 2, borderTopColor: '#10B981' },
-  navBtnIcon: { fontSize: 20, marginBottom: 4 },
-  navBtnTitle: { color: '#F8FAFC', fontWeight: 'bold', fontSize: 13 },
-  navBtnSub: { color: '#64748B', fontSize: 10, textAlign: 'center', marginTop: 2 },
+
   section: { marginVertical: 14 },
   sectionHeader: {
     flexDirection: 'row',
@@ -402,10 +620,103 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: 'bold' },
   seeAllText: { color: '#818CF8', fontSize: 13, fontWeight: '600' },
-  carouselList: { paddingHorizontal: 16 },
+  seeAllHover: {
+    transform: [{ translateX: 2 }],
+    opacity: 0.85,
+    cursor: 'pointer',
+  } as any,
+
+  carouselList: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 16,
+  },
   emptyText: { color: '#64748B', fontSize: 12, paddingHorizontal: 16 },
 
-  /* Modal Matching CatalogScreen */
+  /* Library Gating & Skeleton Cards */
+  guestGateContainer: {
+    position: 'relative',
+    marginHorizontal: 16,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    minHeight: 210,
+    justifyContent: 'center',
+  },
+  blurredCardsRow: {
+    flexDirection: 'row',
+    padding: 12,
+    opacity: 0.15,
+    filter: 'blur(5px)',
+  } as any,
+  skeletonCard: {
+    width: 170,
+    height: 190,
+    backgroundColor: '#1E293B',
+    borderRadius: 10,
+    marginRight: 12,
+    padding: 10,
+  },
+  skeletonCover: {
+    width: '100%',
+    height: 110,
+    backgroundColor: '#334155',
+    borderRadius: 6,
+    marginBottom: 10,
+  },
+  skeletonLineShort: {
+    width: '70%',
+    height: 12,
+    backgroundColor: '#334155',
+    borderRadius: 4,
+    marginBottom: 6,
+  },
+  skeletonLineTiny: {
+    width: '40%',
+    height: 10,
+    backgroundColor: '#334155',
+    borderRadius: 4,
+  },
+  guestGateOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(9, 13, 22, 0.78)',
+  },
+  gateIcon: { fontSize: 28, marginBottom: 6 },
+  gateTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: 'bold', marginBottom: 4, textAlign: 'center' },
+  gateSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 14, maxWidth: 360 },
+  gateSignInBtn: {
+    backgroundColor: '#4F46E5',
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+    borderRadius: 8,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  gateSignInBtnHover: {
+    backgroundColor: '#4338CA',
+    transform: [{ scale: 1.05 }],
+    boxShadow: '0 4px 14px rgba(99, 102, 241, 0.5)',
+  } as any,
+  gateSignInBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
+
+  emptyLibraryBox: {
+    backgroundColor: '#1E293B',
+    marginHorizontal: 16,
+    padding: 24,
+    borderRadius: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  emptyLibraryTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
+  emptyLibrarySub: { color: '#94A3B8', fontSize: 12, textAlign: 'center' },
+
+  /* Modal Styles */
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(5, 8, 15, 0.75)',
@@ -429,7 +740,21 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: '#94A3B8', fontSize: 18, fontWeight: 'bold', padding: 4 },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  modalCloseBtnHover: {
+    backgroundColor: '#EF4444',
+    transform: [{ scale: 1.15 }],
+  } as any,
+  modalCloseText: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
   modalSectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
@@ -441,7 +766,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#334155',
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  statusPillHover: {
+    borderColor: '#818CF8',
+    transform: [{ translateY: -1 }],
+  } as any,
   statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
   statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
   statusPillTextSelected: { color: '#FFF' },
@@ -453,6 +784,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#334155',
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  guestStatusPromptHover: {
+    backgroundColor: '#243247',
+    borderColor: '#6366F1',
+  } as any,
   guestPromptText: { color: '#94A3B8', fontSize: 12 },
 });

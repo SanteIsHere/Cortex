@@ -1,3 +1,4 @@
+// frontend/src/screens/CatalogScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -12,6 +13,7 @@ import {
   ScrollView,
   Platform,
   Modal,
+  Pressable,
 } from 'react-native';
 import GameCard from '../components/GameCard';
 import { CatalogGameCardItem } from '../types/schema';
@@ -81,6 +83,9 @@ export default function CatalogScreen({
   const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
   const [officialOnly, setOfficialOnly] = useState<boolean>(true);
 
+  // Set of external_api_ids that the user has currently saved in library
+  const [savedExternalIds, setSavedExternalIds] = useState<Set<string>>(new Set());
+
   // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(false);
@@ -93,6 +98,34 @@ export default function CatalogScreen({
   const [selectedGame, setSelectedGame] = useState<DetailedGame | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
+
+  // Fetch the user's existing saved games to sync button states
+  const fetchUserLibraryIds = async () => {
+    if (!authToken) {
+      setSavedExternalIds(new Set());
+      return;
+    }
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    try {
+      const res = await fetch(`${baseUrl}/library`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = new Set<string>();
+        (data.library || []).forEach((item: any) => {
+          if (item.external_api_id) ids.add(String(item.external_api_id));
+        });
+        setSavedExternalIds(ids);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch user library ids:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchUserLibraryIds();
+  }, [authToken]);
 
   const toggleGenre = (genreName: string) => {
     const slug = genreName.toLowerCase();
@@ -157,7 +190,7 @@ export default function CatalogScreen({
       ...gameSummary,
       description: 'Loading detailed game information...',
     });
-    setSavedStatus(null);
+    setSavedStatus(savedExternalIds.has(String(gameSummary.external_api_id)) ? 'backlog' : null);
     setModalLoading(true);
 
     try {
@@ -207,8 +240,74 @@ export default function CatalogScreen({
           },
         }),
       });
+
+      setSavedExternalIds((prev) => new Set(prev).add(String(selectedGame.external_api_id)));
     } catch (err) {
       console.warn('Failed to save to library:', err);
+    }
+  };
+
+  const handleDirectToggleLibrary = async (
+    gameId: number | string,
+    nextSavedState: boolean,
+    cardItem?: CatalogGameCardItem
+  ): Promise<boolean> => {
+    if (!authToken) {
+      onRequireAuth();
+      return false;
+    }
+
+    const extId = String(cardItem?.external_api_id || gameId);
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+    try {
+      if (!nextSavedState) {
+        // DELETE
+        const res = await fetch(`${baseUrl}/library/${extId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (res.ok) {
+          setSavedExternalIds((prev) => {
+            const next = new Set(prev);
+            next.delete(extId);
+            return next;
+          });
+          return true;
+        }
+        return false;
+      } else {
+        // POST with game metadata so backend cacheService doesn't reject it
+        const res = await fetch(`${baseUrl}/library`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            status: 'backlog',
+            game: {
+              id: extId,
+              name: cardItem?.title || 'Game Entry',
+              background_image: cardItem?.cover_image_url || null,
+              cover_image_url: cardItem?.cover_image_url || null,
+              released: cardItem?.release_date || null,
+              playtime: cardItem?.playtime || null,
+              genres: (cardItem?.genres || []).map((name) => ({ name })),
+              platforms: (cardItem?.platforms || []).map((name) => ({ platform: { name } })),
+            },
+          }),
+        });
+
+        if (res.ok) {
+          setSavedExternalIds((prev) => new Set(prev).add(extId));
+          return true;
+        }
+        return false;
+      }
+    } catch (err) {
+      console.error('Failed to toggle library item:', err);
+      return false;
     }
   };
 
@@ -217,20 +316,28 @@ export default function CatalogScreen({
       <View style={styles.container}>
         {/* Sidebar */}
         <View style={styles.sidebar}>
-          <Text style={styles.brandTitle}>GameFinder</Text>
+          <Text style={styles.brandTitle}>The Cortex</Text>
 
           <Text style={styles.navHeading}>DISCOVER</Text>
-          <TouchableOpacity style={[styles.navItem, styles.navItemActive]}>
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.navItem,
+              styles.navItemActive,
+              hovered && styles.navItemHover,
+            ]}
+          >
             <Text style={[styles.navText, styles.navTextActive]}>Browse Games</Text>
-          </TouchableOpacity>
+          </Pressable>
 
-
-          <TouchableOpacity
-            style={styles.navItem}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.navItem,
+              hovered && styles.navItemHover,
+            ]}
             onPress={() => (authToken ? onNavigateToLibrary() : onRequireAuth())}
           >
             <Text style={styles.navText}>{authToken ? 'My Library' : 'My Library 🔒'}</Text>
-          </TouchableOpacity>
+          </Pressable>
 
           <Text style={[styles.navHeading, { marginTop: 20 }]}>GENRES (MULTI-SELECT)</Text>
           <ScrollView style={styles.genreScroll} showsVerticalScrollIndicator={false}>
@@ -238,28 +345,38 @@ export default function CatalogScreen({
               const slug = genre.toLowerCase();
               const isSelected = selectedGenres.includes(slug);
               return (
-                <TouchableOpacity
+                <Pressable
                   key={genre}
-                  style={[styles.genreItem, isSelected && styles.genreItemActive]}
+                  style={({ hovered }: any) => [
+                    styles.genreItem,
+                    isSelected && styles.genreItemActive,
+                    hovered && !isSelected && styles.genreItemHover,
+                  ]}
                   onPress={() => toggleGenre(genre)}
                 >
                   <Text style={[styles.genreText, isSelected && styles.genreTextActive]}>
                     {isSelected ? `✓ ${genre}` : genre}
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
           </ScrollView>
 
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.backBtn,
+              hovered && styles.backBtnHover,
+            ]}
+            onPress={onNavigateBack}
+          >
             <Text style={styles.backBtnText}>‹ Back</Text>
-          </TouchableOpacity>
+          </Pressable>
         </View>
 
         {/* Main Content Pane */}
         <View style={styles.mainPane}>
           <Text style={styles.mainHeading}>Discover Games</Text>
-          <Text style={styles.mainSub}>Search and explore games from the RAWG catalog.</Text>
+          <Text style={styles.mainSub}>Search and explore games from the master catalog.</Text>
 
           {/* Search Row */}
           <View style={styles.searchBarRow}>
@@ -275,21 +392,28 @@ export default function CatalogScreen({
               }}
               returnKeyType="search"
             />
-            <TouchableOpacity
-              style={styles.searchBtn}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.searchBtn,
+                hovered && styles.searchBtnHover,
+              ]}
               onPress={() => {
                 setCurrentPage(1);
                 fetchCatalogGames();
               }}
             >
               <Text style={styles.searchBtnText}>Search</Text>
-            </TouchableOpacity>
+            </Pressable>
           </View>
 
-          {/* Filters Row */}
+          {/* Filter Toggles Row */}
           <View style={styles.filterTogglesRow}>
-            <TouchableOpacity
-              style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.togglePill,
+                excludeAdult && styles.togglePillActive,
+                hovered && !excludeAdult && styles.togglePillHover,
+              ]}
               onPress={() => {
                 setExcludeAdult(!excludeAdult);
                 setCurrentPage(1);
@@ -298,10 +422,14 @@ export default function CatalogScreen({
               <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
                 {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Included'}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
 
-            <TouchableOpacity
-              style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.togglePill,
+                officialOnly && styles.togglePillActive,
+                hovered && !officialOnly && styles.togglePillHover,
+              ]}
               onPress={() => {
                 setOfficialOnly(!officialOnly);
                 setCurrentPage(1);
@@ -310,14 +438,18 @@ export default function CatalogScreen({
               <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
                 {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
 
             {PLAYTIME_FILTERS.map((pt) => {
               const isSelected = playtimeFilter === pt.value;
               return (
-                <TouchableOpacity
+                <Pressable
                   key={pt.label}
-                  style={[styles.togglePill, isSelected && styles.togglePillActive]}
+                  style={({ hovered }: any) => [
+                    styles.togglePill,
+                    isSelected && styles.togglePillActive,
+                    hovered && !isSelected && styles.togglePillHover,
+                  ]}
                   onPress={() => {
                     setPlaytimeFilter(pt.value);
                     setCurrentPage(1);
@@ -326,7 +458,7 @@ export default function CatalogScreen({
                   <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
                     {pt.label}
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
           </View>
@@ -350,30 +482,15 @@ export default function CatalogScreen({
               style={{ flex: 1 }}
               renderItem={({ item }) => {
                 const cardItem = normalizeToGameCard(item);
+                const isSaved = savedExternalIds.has(String(item.external_api_id));
+
                 return (
-                  <View style={{ flex: 1, margin: 4, maxWidth: Platform.OS === 'web' ? '24%' : '48%' }}>
+                  <View style={styles.cardCellWrapper}>
                     <GameCard
                       game={cardItem}
+                      initialIsSaved={isSaved}
                       onPressDetails={() => handleOpenDetails(item)}
-                      onToggleLibrary={async (gameId, isAdding) => {
-                        if (!authToken) {
-                          onRequireAuth();
-                          return;
-                        }
-                        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-                        try {
-                          await fetch(`${baseUrl}/library${isAdding ? '' : `/${gameId}`}`, {
-                            method: isAdding ? 'POST' : 'DELETE',
-                            headers: {
-                              'Content-Type': 'application/json',
-                              Authorization: `Bearer ${authToken}`,
-                            },
-                            body: isAdding ? JSON.stringify({ external_api_id: String(gameId), status: 'backlog' }) : undefined,
-                          });
-                        } catch (err) {
-                          console.error('Failed to update library state:', err);
-                        }
-                      }}
+                      onToggleLibrary={handleDirectToggleLibrary}
                     />
                   </View>
                 );
@@ -386,23 +503,31 @@ export default function CatalogScreen({
 
           {/* Pagination Controls */}
           <View style={styles.paginationRow}>
-            <TouchableOpacity
-              style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.pageBtn,
+                (!hasPrev || currentPage === 1) && styles.pageBtnDisabled,
+                hovered && hasPrev && currentPage !== 1 && styles.pageBtnHover,
+              ]}
               disabled={!hasPrev || currentPage === 1}
               onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
             >
               <Text style={styles.pageBtnText}>‹ Previous</Text>
-            </TouchableOpacity>
+            </Pressable>
 
             <Text style={styles.pageIndicator}>Page {currentPage}</Text>
 
-            <TouchableOpacity
-              style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.pageBtn,
+                !hasMore && styles.pageBtnDisabled,
+                hovered && hasMore && styles.pageBtnHover,
+              ]}
               disabled={!hasMore}
               onPress={() => setCurrentPage((p) => p + 1)}
             >
               <Text style={styles.pageBtnText}>Next ›</Text>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -414,9 +539,15 @@ export default function CatalogScreen({
             <View style={styles.modalContent}>
               <View style={styles.modalHeaderRow}>
                 <Text style={styles.modalTitle} numberOfLines={1}>{selectedGame.title}</Text>
-                <TouchableOpacity onPress={() => setSelectedGame(null)}>
+                <Pressable
+                  style={({ hovered }: any) => [
+                    styles.modalCloseBtn,
+                    hovered && styles.modalCloseBtnHover,
+                  ]}
+                  onPress={() => setSelectedGame(null)}
+                >
                   <Text style={styles.modalCloseText}>✕</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
 
               <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
@@ -453,22 +584,29 @@ export default function CatalogScreen({
                       {STATUS_OPTIONS.map((opt) => {
                         const isSelected = savedStatus === opt.value;
                         return (
-                          <TouchableOpacity
+                          <Pressable
                             key={opt.value}
-                            style={[styles.statusPill, isSelected && styles.statusPillSelected]}
+                            style={({ hovered }: any) => [
+                              styles.statusPill,
+                              isSelected && styles.statusPillSelected,
+                              hovered && !isSelected && styles.statusPillHover,
+                            ]}
                             onPress={() => handleSaveToLibrary(opt.value)}
                           >
                             <Text style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}>
                               {isSelected ? `✓ ${opt.label}` : opt.label}
                             </Text>
-                          </TouchableOpacity>
+                          </Pressable>
                         );
                       })}
                     </View>
                   </>
                 ) : (
-                  <TouchableOpacity
-                    style={styles.guestStatusPrompt}
+                  <Pressable
+                    style={({ hovered }: any) => [
+                      styles.guestStatusPrompt,
+                      hovered && styles.guestStatusPromptHover,
+                    ]}
                     onPress={() => {
                       setSelectedGame(null);
                       onRequireAuth();
@@ -477,7 +615,7 @@ export default function CatalogScreen({
                     <Text style={styles.guestPromptText}>
                       🔒 <Text style={{ color: '#818CF8', fontWeight: 'bold' }}>Sign in</Text> to add to library
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 )}
               </ScrollView>
             </View>
@@ -494,39 +632,116 @@ const styles = StyleSheet.create({
   sidebar: { width: 220, backgroundColor: '#0B0F19', borderRightWidth: 1, borderRightColor: '#1E293B', padding: 16, height: '100%' },
   brandTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
   navHeading: { color: '#64748B', fontSize: 10, fontWeight: 'bold', marginBottom: 8, letterSpacing: 0.8 },
-  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4 },
+  navItem: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    marginBottom: 4,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  navItemHover: {
+    backgroundColor: '#1E293B',
+    transform: [{ translateX: 3 }],
+  } as any,
   navItemActive: { backgroundColor: '#1E293B' },
   navText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
   navTextActive: { color: '#F8FAFC', fontWeight: 'bold' },
   genreScroll: { flex: 1, marginVertical: 4 },
-  genreItem: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, marginBottom: 2 },
+  genreItem: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    marginBottom: 2,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  genreItemHover: {
+    backgroundColor: '#1E293B',
+    transform: [{ translateX: 4 }],
+  } as any,
   genreItemActive: { backgroundColor: '#312E81' },
   genreText: { color: '#94A3B8', fontSize: 12 },
   genreTextActive: { color: '#C7D2FE', fontWeight: 'bold' },
-  backBtn: { marginTop: 12, paddingVertical: 8 },
+  backBtn: {
+    marginTop: 12,
+    paddingVertical: 8,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  backBtnHover: {
+    transform: [{ translateX: -2 }],
+  } as any,
   backBtnText: { color: '#818CF8', fontSize: 14, fontWeight: '600' },
   mainPane: { flex: 1, padding: 20, height: '100%', overflow: 'hidden' },
   mainHeading: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
   mainSub: { color: '#94A3B8', fontSize: 13, marginTop: 2, marginBottom: 14 },
   searchBarRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
   searchInput: { flex: 1, backgroundColor: '#1E293B', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9, color: '#FFF', borderWidth: 1, borderColor: '#334155' },
-  searchBtn: { backgroundColor: '#10B981', paddingHorizontal: 18, justifyContent: 'center', borderRadius: 8 },
+  searchBtn: {
+    backgroundColor: '#10B981',
+    paddingHorizontal: 18,
+    justifyContent: 'center',
+    borderRadius: 8,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  searchBtnHover: {
+    backgroundColor: '#059669',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(16, 185, 129, 0.4)',
+  } as any,
   searchBtnText: { color: '#FFF', fontWeight: 'bold' },
+
   filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
-  togglePill: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
+  togglePill: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, background-color',
+    transitionDuration: '150ms',
+  } as any,
+  togglePillHover: {
+    borderColor: '#818CF8',
+    transform: [{ translateY: -2 }],
+    backgroundColor: '#243247',
+  } as any,
   togglePillActive: { backgroundColor: '#312E81', borderColor: '#6366F1' },
   toggleText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
   toggleTextActive: { color: '#C7D2FE' },
-  gridContent: { gap: 10, paddingBottom: 10 },
-  gameCard: { flex: 1, margin: 4, backgroundColor: '#1E293B', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#334155' },
-  cardCover: { width: '100%', height: 115, borderRadius: 6, backgroundColor: '#0F172A' },
-  placeholderCover: { justifyContent: 'center', alignItems: 'center' },
-  cardTitle: { color: '#F8FAFC', fontSize: 12, fontWeight: 'bold', marginTop: 6 },
-  cardMeta: { color: '#94A3B8', fontSize: 10, marginTop: 1 },
-  cardPlaytime: { color: '#38BDF8', fontSize: 10, fontWeight: '600', marginTop: 3 },
+
+  gridContent: {
+    gap: 12,
+    paddingTop: 12,
+    paddingBottom: 24,
+    paddingHorizontal: 6,
+  },
+  cardCellWrapper: {
+    flex: 1,
+    margin: 4,
+    maxWidth: Platform.OS === 'web' ? '24%' : '48%',
+  },
   paginationRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1E293B' },
-  pageBtn: { backgroundColor: '#1E293B', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#334155' },
-  pageBtnDisabled: { opacity: 0.4 },
+  pageBtn: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#334155',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  pageBtnHover: {
+    borderColor: '#818CF8',
+    backgroundColor: '#243247',
+    transform: [{ translateY: -1 }],
+  } as any,
+  pageBtnDisabled: { opacity: 0.4, cursor: 'default' } as any,
   pageBtnText: { color: '#F8FAFC', fontSize: 12, fontWeight: 'bold' },
   pageIndicator: { color: '#94A3B8', fontSize: 12 },
   errorBox: { backgroundColor: '#1E293B', padding: 20, borderRadius: 10, alignItems: 'center', marginTop: 20 },
@@ -538,15 +753,57 @@ const styles = StyleSheet.create({
   modalContent: { width: '100%', maxWidth: 440, backgroundColor: '#0F172A', borderRadius: 14, padding: 20, borderWidth: 1, borderColor: '#334155' },
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: '#94A3B8', fontSize: 18, fontWeight: 'bold', padding: 4 },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  modalCloseBtnHover: {
+    backgroundColor: '#EF4444',
+    transform: [{ scale: 1.15 }],
+  } as any,
+  modalCloseText: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
   modalSectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  statusPill: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
+  statusPill: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  statusPillHover: {
+    borderColor: '#818CF8',
+    backgroundColor: '#243247',
+    transform: [{ translateY: -1 }],
+  } as any,
   statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
   statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
   statusPillTextSelected: { color: '#FFF' },
-  guestStatusPrompt: { backgroundColor: '#1E293B', padding: 12, borderRadius: 8, marginTop: 14, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  guestStatusPrompt: {
+    backgroundColor: '#1E293B',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  guestStatusPromptHover: {
+    backgroundColor: '#243247',
+    borderColor: '#6366F1',
+  } as any,
   guestPromptText: { color: '#94A3B8', fontSize: 12 },
 });

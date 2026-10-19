@@ -1,5 +1,6 @@
+// frontend/App.tsx
 import React, { useState } from 'react';
-import { View, StyleSheet, Modal, TouchableOpacity, Text } from 'react-native';
+import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
@@ -7,14 +8,13 @@ import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
 import AuthModal from './src/components/AuthModal';
 
-
-// Union of screens for the application - each corresponds to a screen component
 export type ScreenType = 'home' | 'library' | 'catalog' | 'status';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('Gamer');
+  const [userRole, setUserRole] = useState<'user' | 'admin'>('user');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
 
@@ -22,51 +22,80 @@ export default function App() {
     setIsAuthModalOpen(true);
   };
 
-  const handleLoginSuccess = (token: string, name?: string) => {
+  const handleLoginSuccess = async (token: string, name?: string) => {
     setAuthToken(token);
     if (name && name.trim()) {
       setUserName(name.trim());
     }
+
+    // Check user role from MySQL
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    try {
+      const res = await fetch(`${baseUrl}/auth/role`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setUserRole(data.role === 'admin' ? 'admin' : 'user');
+      }
+    } catch {
+      setUserRole('user');
+    }
+
     setIsAuthModalOpen(false);
   };
 
   const handleLogout = () => {
     setAuthToken(null);
-    setUserName('Guest');
+    setUserName('Gamer');
+    setUserRole('user');
     setCurrentScreen('home');
   };
 
-  // Full-stack library save/remove handler used across screens (Chat, Catalog, Modals)
-  const handleToggleLibrary = async (
-    gameId: number,
-    nextSavedState: boolean,
-    status: string = 'backlog',
-    gameObj?: any
-  ) => {
+  const handleNavigateToAdmin = () => {
     if (!authToken) {
       handleOpenLogin();
       return;
+    }
+    if (userRole !== 'admin') {
+      Alert.alert(
+        'Access Denied',
+        'You do not have administrative privileges to view the system diagnostics panel.'
+      );
+      return;
+    }
+    setCurrentScreen('status');
+  };
+
+  const handleToggleLibrary = async (
+    gameId: number | string,
+    nextSavedState: boolean,
+    status: string = 'backlog',
+    gameObj?: any
+  ): Promise<boolean> => {
+    if (!authToken) {
+      handleOpenLogin();
+      return false;
     }
 
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
       if (!nextSavedState) {
-        // DELETE from library
-        await fetch(`${baseUrl}/library/${gameId}`, {
+        const res = await fetch(`${baseUrl}/library/${gameId}`, {
           method: 'DELETE',
           headers: {
             Authorization: `Bearer ${authToken}`,
           },
         });
+        return res.ok;
       } else {
-        // POST to library with metadata for cache insertion
         const payloadGame = gameObj || {
           id: gameId,
           name: 'Game Entry',
         };
 
-        await fetch(`${baseUrl}/library`, {
+        const res = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -93,9 +122,11 @@ export default function App() {
             },
           }),
         });
+        return res.ok;
       }
     } catch (err) {
       console.error('[App] Failed to update library item:', err);
+      return false;
     }
   };
 
@@ -106,7 +137,6 @@ export default function App() {
         <HomeScreen
           authToken={authToken}
           userName={userName}
-          // onNavigateToChat={() => setCurrentScreen('chat')}
           onNavigateToCatalog={() => setCurrentScreen('catalog')}
           onNavigateToLibrary={() => {
             if (!authToken) {
@@ -128,28 +158,29 @@ export default function App() {
         />
       )}
 
-      {/* AI Recommendation Chat UI - converted to a modal */}
+      {/* 3. AI Recommendation Chat Modal (Vector) */}
       <ChatModal
-              visible={isChatOpen}
-              onClose={() => setIsChatOpen(false)}
-              authToken={authToken}
-              onRequireAuth={handleOpenLogin}
-              onViewGameDetails={(_game: GameRecommendation) => {}}
-              onToggleLibrary={handleToggleLibrary}
-            />
+        visible={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        authToken={authToken}
+        onRequireAuth={handleOpenLogin}
+        onViewGameDetails={(_game: GameRecommendation) => {}}
+        onToggleLibrary={(gameId, nextSavedState, status, gameObj) =>
+          handleToggleLibrary(gameId, nextSavedState, status, gameObj)
+        }
+      />
 
-      {/* 4. RAWG Master Catalog Screen */}
+      {/* 4. Master Catalog Screen */}
       {currentScreen === 'catalog' && (
         <CatalogScreen
           authToken={authToken}
           onNavigateBack={() => setCurrentScreen('home')}
-          // onNavigateToChat={() => setCurrentScreen('chat')}
           onNavigateToLibrary={() => setCurrentScreen('library')}
           onRequireAuth={handleOpenLogin}
         />
       )}
 
-      {/* 5. System Status Diagnostic Screen */}
+      {/* 5. Gated Admin Diagnostics Screen */}
       {currentScreen === 'status' && (
         <AdminStatusScreen
           authToken={authToken}
@@ -157,24 +188,27 @@ export default function App() {
         />
       )}
 
-      {/* Global Authentication Modal */}
+      {/* Global Authentication Modal with Admin Verification Gate */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
+        onAdminLogin={handleNavigateToAdmin}
       />
 
-      {/* Button to access the Chat Screen modal (overlay) */}
-      <TouchableOpacity
-        style={styles.chatFab}
+      {/* Floating Action Button (FAB) */}
+      <Pressable
+        style={({ hovered }: any) => [
+          styles.chatFab,
+          hovered && styles.chatFabHover,
+        ]}
         onPress={() => setIsChatOpen(true)}
         accessibilityLabel="Open recommendation assistant"
       >
         <Text style={styles.chatFabIcon}>💬</Text>
-      </TouchableOpacity>
+      </Pressable>
     </View>
   );
-
 }
 
 const styles = StyleSheet.create({
@@ -184,7 +218,6 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#090D16',
   },
-
   chatFab: {
     position: 'absolute',
     bottom: 24,
@@ -192,7 +225,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#6366F1', // Adjust to match your theme's primary color
+    backgroundColor: '#6366F1',
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
@@ -201,7 +234,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
     zIndex: 999,
-  },
+    cursor: 'pointer',
+    transitionProperty: 'transform, box-shadow, background-color',
+    transitionDuration: '180ms',
+    transitionTimingFunction: 'ease-out',
+  } as any,
+  chatFabHover: {
+    transform: [{ scale: 1.1 }, { translateY: -2 }],
+    backgroundColor: '#4F46E5',
+    boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
+  } as any,
   chatFabIcon: {
     fontSize: 24,
   },

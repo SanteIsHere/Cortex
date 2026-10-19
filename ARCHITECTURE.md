@@ -78,7 +78,14 @@ Environment template files to store API keys and other secrets are stored at the
 
 ---
 
-## 5. Architectural Gotchas & Troubleshooting
+## 5. Project Compression and Export
+- To integrate with LLMs for code assist, use the `repomix` npm package to compress your project (working branch) for easy upload:
+
+```shell
+npx repomix --ignore "node_modules,dist,*.lock"
+```
+
+## 6. Architectural Gotchas & Troubleshooting
 
 ### 1. SDK 52 Root Entry Point (index.ts)
 Expo SDK 52 requires a root frontend/index.ts registering the root component to support web and native runtimes. Register the root component via registerRootComponent(App) from 'expo'.

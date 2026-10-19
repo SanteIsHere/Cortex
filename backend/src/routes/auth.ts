@@ -5,6 +5,34 @@ import pool from '../config/dbConn';
 
 export const authRouter = Router();
 
+/**
+ * GET /api/auth/role
+ * Returns the current authenticated user's role ('user' | 'admin') from MySQL
+ */
+authRouter.get('/role', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
+  const firebaseId = req.user?.uid;
+  if (!firebaseId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  try {
+    const [rows]: any = await pool.query(
+      'SELECT role FROM users WHERE firebase_id = ?',
+      [firebaseId]
+    );
+
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'User not found in database' });
+      return;
+    }
+
+    res.json({ role: rows[0].role });
+  } catch (error) {
+    console.error('Fetch role error:', error);
+    res.status(500).json({ error: 'Failed to retrieve user permissions' });
+  }
+});
 
 /** Define the POST method for user authentication, via the '/sync' endpoint */
 authRouter.post('/sync', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {

@@ -19,4 +19,10 @@ web-build/
 Thumbs.db
 *.log
 npm-debug.log*
+
+# Other
 DevQuickstart.md
+.gemini/skills/
+.agents/skills/
+repomix-output.xml
+BRANDING_CONCEPTS.md
