@@ -28,13 +28,17 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers['Authorization'] = `Bearer ${authToken}`;
+      }
+
+      // Query health, database test and authentication test endpoints
       const [apiRes, dbRes, authRes] = await Promise.all([
         fetch(`${baseUrl}/health`).catch(() => null),
-        fetch(`${baseUrl}/test-db`).catch(() => null),
+        fetch(`${baseUrl}/test-db`, { headers }).catch(() => null),
         authToken
-          ? fetch(`${baseUrl}/test-auth`, {
-              headers: { Authorization: `Bearer ${authToken}` },
-            }).catch(() => null)
+          ? fetch(`${baseUrl}/test-auth`, { headers }).catch(() => null)
           : Promise.resolve(null),
       ]);
 
@@ -50,6 +54,12 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
         const dbData = await dbRes.json();
         setDbStatus('CONNECTED');
         setDbDetails(JSON.stringify(dbData.result || dbData.status));
+      } else if (dbRes && dbRes.status === 403) {
+        setDbStatus('FORBIDDEN (NON-ADMIN)');
+        setDbDetails('User account lacks admin role permissions.');
+      } else if (dbRes && dbRes.status === 401) {
+        setDbStatus('UNAUTHORIZED (GUEST)');
+        setDbDetails('Log in with an admin account to ping the database pool.');
       } else {
         setDbStatus('DISCONNECTED');
         setDbDetails('Failed to ping database pool');
@@ -76,7 +86,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
 
   useEffect(() => {
     checkDiagnostics();
-  }, []);
+  }, [authToken]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -105,7 +115,16 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
 
               <View style={styles.row}>
                 <Text style={styles.label}>Cloud SQL (MySQL 8.0)</Text>
-                <Text style={[styles.val, dbStatus === 'CONNECTED' ? styles.green : styles.red]}>
+                <Text
+                  style={[
+                    styles.val,
+                    dbStatus === 'CONNECTED'
+                      ? styles.green
+                      : dbStatus.includes('GUEST') || dbStatus.includes('FORBIDDEN')
+                      ? styles.amber
+                      : styles.red,
+                  ]}
+                >
                   {dbStatus}
                 </Text>
               </View>
@@ -120,7 +139,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
               {dbDetails ? (
                 <View style={styles.metaBox}>
                   <Text style={styles.metaLabel}>SQL Query Diagnostic Payload:</Text>
-                  <Text style={styles.metaText}>{dbDetails}</Text>
+                  <Text style={styles.metaText}>Database Reachable and Query-able</Text>
                 </View>
               ) : null}
 

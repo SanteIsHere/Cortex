@@ -4,7 +4,6 @@ import {
   View,
   Text,
   FlatList,
-  TouchableOpacity,
   ScrollView,
   SafeAreaView,
   StyleSheet,
@@ -20,9 +19,11 @@ import { normalizeToGameCard } from '../utils/gameAdapter';
 interface HomeScreenProps {
   authToken: string | null;
   userName?: string;
+  isAdmin?: boolean;
   onNavigateToCatalog: () => void;
   onNavigateToLibrary: () => void;
   onNavigateToLogin: () => void;
+  onNavigateToAdmin?: () => void;
   onLogout: () => void;
 }
 
@@ -45,9 +46,11 @@ const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
 export default function HomeScreen({
   authToken,
   userName = 'Gamer',
+  isAdmin = false,
   onNavigateToCatalog,
   onNavigateToLibrary,
   onNavigateToLogin,
+  onNavigateToAdmin,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
@@ -172,7 +175,6 @@ export default function HomeScreen({
         }),
       });
 
-      // Sync local user library games state
       const extId = String(selectedGame.external_api_id || selectedGame.id);
       setUserLibraryGames((prev) => {
         const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
@@ -203,7 +205,6 @@ export default function HomeScreen({
 
     try {
       if (!nextSavedState) {
-        // DELETE
         const res = await fetch(`${baseUrl}/library/${extId}`, {
           method: 'DELETE',
           headers: {
@@ -218,7 +219,6 @@ export default function HomeScreen({
         }
         return false;
       } else {
-        // POST with game metadata so backend cacheService succeeds
         const res = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
@@ -273,6 +273,19 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActionGroup}>
+            {/* Admin Diagnostic Panel Access Pill */}
+            {isAdmin && onNavigateToAdmin && (
+              <Pressable
+                style={({ hovered }: any) => [
+                  styles.adminNavPill,
+                  hovered && styles.adminNavPillHover,
+                ]}
+                onPress={onNavigateToAdmin}
+              >
+                <Text style={styles.adminNavPillText}>🛠️ Diagnostics</Text>
+              </Pressable>
+            )}
+
             <Pressable
               style={({ hovered }: any) => [
                 styles.catalogNavPill,
@@ -307,7 +320,7 @@ export default function HomeScreen({
           </View>
         </View>
 
-        {/* 1. User Library Carousel: Gated Skeleton for Guests, Live Data for Users */}
+        {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>📚 Your Library</Text>
@@ -351,7 +364,6 @@ export default function HomeScreen({
               </View>
             )
           ) : (
-            /* Blurred & Non-interactable Placeholder Carousel for Guests */
             <View style={styles.guestGateContainer}>
               <View style={styles.blurredCardsRow} pointerEvents="none">
                 {[1, 2, 3, 4, 5].map((k) => (
@@ -363,7 +375,6 @@ export default function HomeScreen({
                 ))}
               </View>
 
-              {/* Centered Sign-in Overlay */}
               <View style={styles.guestGateOverlay}>
                 <Text style={styles.gateIcon}>🔒</Text>
                 <Text style={styles.gateTitle}>Sign in to access your game library</Text>
@@ -564,6 +575,23 @@ const styles = StyleSheet.create({
   greeting: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
   headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 
+  adminNavPill: {
+    backgroundColor: '#312E81',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#6366F1',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  adminNavPillHover: {
+    backgroundColor: '#3730A3',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+  } as any,
+  adminNavPillText: { color: '#C7D2FE', fontWeight: '700', fontSize: 12 },
+
   catalogNavPill: {
     backgroundColor: '#1E293B',
     paddingHorizontal: 14,
@@ -633,7 +661,6 @@ const styles = StyleSheet.create({
   },
   emptyText: { color: '#64748B', fontSize: 12, paddingHorizontal: 16 },
 
-  /* Library Gating & Skeleton Cards */
   guestGateContainer: {
     position: 'relative',
     marginHorizontal: 16,
@@ -716,7 +743,6 @@ const styles = StyleSheet.create({
   emptyLibraryTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
   emptyLibrarySub: { color: '#94A3B8', fontSize: 12, textAlign: 'center' },
 
-  /* Modal Styles */
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(5, 8, 15, 0.75)',
@@ -771,6 +797,7 @@ const styles = StyleSheet.create({
   } as any,
   statusPillHover: {
     borderColor: '#818CF8',
+    backgroundColor: '#243247',
     transform: [{ translateY: -1 }],
   } as any,
   statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },

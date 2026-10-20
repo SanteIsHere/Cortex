@@ -23,6 +23,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLoginSuccess: (token: string, userName?: string) => void;
   onAdminLogin?: () => void;
+  onAdminDirectAuth?: (token: string, displayName: string) => Promise<boolean>;
 }
 
 export default function AuthModal({
@@ -30,15 +31,17 @@ export default function AuthModal({
   onClose,
   onLoginSuccess,
   onAdminLogin,
+  onAdminDirectAuth,
 }: AuthModalProps) {
   const [isRegister, setIsRegister] = useState<boolean>(false);
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [googleLoading, setGoogleLoading] = useState<boolean>(false);
+  const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync user record with MySQL backend and complete login
+  // Sync user record with MySQL backend and complete standard login
   const syncAndComplete = async (token: string, preferredName: string) => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     let finalName = preferredName;
@@ -120,6 +123,60 @@ export default function AuthModal({
       setErrorMessage(message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Admin-gated submission handler
+  const handleAdminSubmit = async () => {
+    const trimmedEmail = email.trim();
+    const trimmedPassword = password.trim();
+
+    // If an authenticated session is already active and fields are blank
+    if (!trimmedEmail && !trimmedPassword && onAdminLogin) {
+      onAdminLogin();
+      return;
+    }
+
+    if (!trimmedEmail || !trimmedPassword) {
+      setErrorMessage('Enter your admin email and password to access diagnostics.');
+      return;
+    }
+
+    if (!auth) {
+      setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
+      return;
+    }
+
+    setAdminLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
+      const token = await userCredential.user.getIdToken();
+      const displayName =
+        userCredential.user.displayName ||
+        (trimmedEmail.split('@')[0] === 'testuser' ? 'Test User' : trimmedEmail.split('@')[0]);
+
+      if (onAdminDirectAuth) {
+        const isAuthorized = await onAdminDirectAuth(token, displayName);
+        if (!isAuthorized) {
+          setErrorMessage('Access Denied: Account lacks administrative privileges.');
+          return;
+        }
+      }
+      onClose();
+    } catch (err: any) {
+      let message = err.message || 'Admin authentication failed.';
+      if (
+        err.code === 'auth/invalid-credential' ||
+        err.code === 'auth/wrong-password' ||
+        err.code === 'auth/user-not-found'
+      ) {
+        message = 'Invalid admin email or password.';
+      }
+      setErrorMessage(message);
+    } finally {
+      setAdminLoading(false);
     }
   };
 
@@ -211,7 +268,7 @@ export default function AuthModal({
               hovered && styles.primaryBtnHover,
             ]}
             onPress={handleSubmit}
-            disabled={loading || googleLoading}
+            disabled={loading || googleLoading || adminLoading}
           >
             {loading ? (
               <ActivityIndicator color="#FFF" />
@@ -234,7 +291,7 @@ export default function AuthModal({
               hovered && styles.googleBtnHover,
             ]}
             onPress={handleGoogleSignIn}
-            disabled={loading || googleLoading}
+            disabled={loading || googleLoading || adminLoading}
           >
             {googleLoading ? (
               <ActivityIndicator color="#F8FAFC" size="small" />
@@ -261,21 +318,21 @@ export default function AuthModal({
             </TouchableOpacity>
           </View>
 
-          {/* Admin Diagnostics Link */}
-          {onAdminLogin && (
-            <Pressable
-              style={({ hovered }: any) => [
-                styles.adminBtn,
-                hovered && styles.adminBtnHover,
-              ]}
-              onPress={() => {
-                onClose();
-                onAdminLogin();
-              }}
-            >
+          {/* Admin Diagnostics Link (Gated) */}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.adminBtn,
+              hovered && styles.adminBtnHover,
+            ]}
+            onPress={handleAdminSubmit}
+            disabled={loading || googleLoading || adminLoading}
+          >
+            {adminLoading ? (
+              <ActivityIndicator color="#C7D2FE" size="small" />
+            ) : (
               <Text style={styles.adminBtnText}>⚙️ Admin / Diagnostics Login</Text>
-            </Pressable>
-          )}
+            )}
+          </Pressable>
         </Pressable>
       </Pressable>
     </Modal>
@@ -305,8 +362,6 @@ const styles = StyleSheet.create({
   },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brandTitle: { fontSize: 20, fontWeight: 'bold', color: '#F8FAFC' },
-
-  /* Circular Close Button with Hover Animation */
   modalCloseBtn: {
     width: 32,
     height: 32,
@@ -322,7 +377,6 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.15 }],
   } as any,
   modalCloseText: { color: '#F8FAFC', fontSize: 14, fontWeight: 'bold' },
-
   brandSub: { color: '#94A3B8', fontSize: 12, marginTop: 4, marginBottom: 14 },
   errorText: { color: '#EF4444', fontSize: 12, marginBottom: 10, textAlign: 'center' },
   label: { color: '#CBD5E1', fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 6 },
@@ -351,8 +405,6 @@ const styles = StyleSheet.create({
     transform: [{ translateY: -1 }],
   } as any,
   primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
-
-  /* Divider */
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,8 +422,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
   },
-
-  /* Google Button */
   googleBtn: {
     backgroundColor: '#1E293B',
     borderWidth: 1,
@@ -403,31 +453,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 13,
   },
-
   footerRow: { alignItems: 'center', marginTop: 16 },
   switchText: { color: '#94A3B8', fontSize: 12 },
   highlightText: { color: '#818CF8', fontWeight: 'bold' },
-
-  /* Admin Direct Bypass Button */
   adminBtn: {
     marginTop: 14,
-    paddingVertical: 8,
-    borderRadius: 6,
+    paddingVertical: 9,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
+    backgroundColor: '#1E293B',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#4338CA',
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   adminBtnHover: {
-    backgroundColor: '#1E293B',
-    borderColor: '#6366F1',
+    backgroundColor: '#312E81',
+    borderColor: '#818CF8',
   } as any,
   adminBtnText: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '600',
+    color: '#C7D2FE',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

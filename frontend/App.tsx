@@ -22,13 +22,7 @@ export default function App() {
     setIsAuthModalOpen(true);
   };
 
-  const handleLoginSuccess = async (token: string, name?: string) => {
-    setAuthToken(token);
-    if (name && name.trim()) {
-      setUserName(name.trim());
-    }
-
-    // Check user role from MySQL
+  const verifyUserRole = async (token: string): Promise<'user' | 'admin'> => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     try {
       const res = await fetch(`${baseUrl}/auth/role`, {
@@ -36,12 +30,22 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        setUserRole(data.role === 'admin' ? 'admin' : 'user');
+        return data.role === 'admin' ? 'admin' : 'user';
       }
+      return 'user';
     } catch {
-      setUserRole('user');
+      return 'user';
+    }
+  };
+
+  const handleLoginSuccess = async (token: string, name?: string) => {
+    setAuthToken(token);
+    if (name && name.trim()) {
+      setUserName(name.trim());
     }
 
+    const role = await verifyUserRole(token);
+    setUserRole(role);
     setIsAuthModalOpen(false);
   };
 
@@ -52,11 +56,16 @@ export default function App() {
     setCurrentScreen('home');
   };
 
+  // Called when authenticated user clicks "Admin Login" in AuthModal or the Diagnostics pill
   const handleNavigateToAdmin = () => {
     if (!authToken) {
-      handleOpenLogin();
+      Alert.alert(
+        'Admin Login Required',
+        'Please enter your admin credentials in the email and password fields above.'
+      );
       return;
     }
+
     if (userRole !== 'admin') {
       Alert.alert(
         'Access Denied',
@@ -64,7 +73,22 @@ export default function App() {
       );
       return;
     }
+
+    setIsAuthModalOpen(false);
     setCurrentScreen('status');
+  };
+
+  // Direct authentication check triggered by AuthModal's Admin button
+  const handleAdminDirectAuth = async (token: string, displayName: string): Promise<boolean> => {
+    const role = await verifyUserRole(token);
+    if (role === 'admin') {
+      setAuthToken(token);
+      setUserName(displayName);
+      setUserRole('admin');
+      setCurrentScreen('status');
+      return true;
+    }
+    return false;
   };
 
   const handleToggleLibrary = async (
@@ -137,6 +161,7 @@ export default function App() {
         <HomeScreen
           authToken={authToken}
           userName={userName}
+          isAdmin={userRole === 'admin'}
           onNavigateToCatalog={() => setCurrentScreen('catalog')}
           onNavigateToLibrary={() => {
             if (!authToken) {
@@ -146,6 +171,7 @@ export default function App() {
             }
           }}
           onNavigateToLogin={handleOpenLogin}
+          onNavigateToAdmin={handleNavigateToAdmin}
           onLogout={handleLogout}
         />
       )}
@@ -194,19 +220,22 @@ export default function App() {
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
         onAdminLogin={handleNavigateToAdmin}
+        onAdminDirectAuth={handleAdminDirectAuth}
       />
 
-      {/* Floating Action Button (FAB) */}
-      <Pressable
-        style={({ hovered }: any) => [
-          styles.chatFab,
-          hovered && styles.chatFabHover,
-        ]}
-        onPress={() => setIsChatOpen(true)}
-        accessibilityLabel="Open recommendation assistant"
-      >
-        <Text style={styles.chatFabIcon}>💬</Text>
-      </Pressable>
+      {/* Floating Action Button (FAB) - Hidden on Admin Diagnostics */}
+      {currentScreen !== 'status' && (
+        <Pressable
+          style={({ hovered }: any) => [
+            styles.chatFab,
+            hovered && styles.chatFabHover,
+          ]}
+          onPress={() => setIsChatOpen(true)}
+          accessibilityLabel="Open recommendation assistant"
+        >
+          <Text style={styles.chatFabIcon}>💬</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
