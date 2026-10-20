@@ -21,8 +21,6 @@ Thumbs.db
 npm-debug.log*
 
 # Other
-DevQuickstart.md
-.gemini/skills/
-.agents/skills/
-repomix-output.xml
-BRANDING_CONCEPTS.md
+repomix*
+.repomix*
+*.xml

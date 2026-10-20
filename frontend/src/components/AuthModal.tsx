@@ -15,6 +15,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
+  updateProfile,
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
 
@@ -34,6 +35,8 @@ export default function AuthModal({
   onAdminDirectAuth,
 }: AuthModalProps) {
   const [isRegister, setIsRegister] = useState<boolean>(false);
+  const [firstName, setFirstName] = useState<string>('');
+  const [lastName, setLastName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -41,10 +44,10 @@ export default function AuthModal({
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync user record with MySQL backend and complete standard login
-  const syncAndComplete = async (token: string, preferredName: string) => {
+  // Sync user record with MySQL backend and complete login
+  const syncAndComplete = async (token: string, fName: string, lName: string) => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-    let finalName = preferredName;
+    let finalDisplayName = `${fName} ${lName}`.trim() || 'Gamer';
 
     try {
       const syncRes = await fetch(`${baseUrl}/auth/sync`, {
@@ -54,29 +57,36 @@ export default function AuthModal({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          first_name: preferredName.split(' ')[0] || preferredName,
-          last_name: preferredName.split(' ')[1] || 'User',
+          first_name: fName.trim(),
+          last_name: lName.trim(),
         }),
       });
 
       if (syncRes.ok) {
         const syncData = await syncRes.json();
         if (syncData.user?.first_name) {
-          finalName = `${syncData.user.first_name} ${syncData.user.last_name || ''}`.trim();
+          finalDisplayName = `${syncData.user.first_name} ${syncData.user.last_name || ''}`.trim();
         }
       }
     } catch (syncErr) {
       console.warn('MySQL profile sync warning:', syncErr);
     }
 
-    onLoginSuccess(token, finalName);
+    onLoginSuccess(token, finalDisplayName);
     onClose();
   };
 
-  // Standard Email/Password Submission
+  // Email/Password Submission
   const handleSubmit = async () => {
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
+
+    if (isRegister && (!trimmedFirst || !trimmedLast)) {
+      setErrorMessage('Please enter both your first and last name.');
+      return;
+    }
 
     if (!trimmedEmail || !trimmedPassword) {
       setErrorMessage('Please enter both your email and password.');
@@ -95,16 +105,23 @@ export default function AuthModal({
       let userCredential;
       if (isRegister) {
         userCredential = await createUserWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
+        await updateProfile(userCredential.user, {
+          displayName: `${trimmedFirst} ${trimmedLast}`,
+        });
       } else {
         userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
       }
 
       const token = await userCredential.user.getIdToken();
-      const displayName =
-        userCredential.user.displayName ||
-        (trimmedEmail.split('@')[0] === 'testuser' ? 'Test User' : trimmedEmail.split('@')[0]);
 
-      await syncAndComplete(token, displayName);
+      const resolvedFirst = isRegister
+        ? trimmedFirst
+        : userCredential.user.displayName?.split(' ')[0] || '';
+      const resolvedLast = isRegister
+        ? trimmedLast
+        : userCredential.user.displayName?.split(' ').slice(1).join(' ') || '';
+
+      await syncAndComplete(token, resolvedFirst, resolvedLast);
     } catch (err: any) {
       let message = err.message || 'Authentication failed.';
       if (
@@ -126,12 +143,45 @@ export default function AuthModal({
     }
   };
 
-  // Admin-gated submission handler
+  // Google OAuth 2.0 Sign-In
+  const handleGoogleSignIn = async () => {
+    if (!auth) {
+      setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
+      return;
+    }
+
+    setGoogleLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      const token = await result.user.getIdToken();
+
+      const nameParts = (result.user.displayName || '').trim().split(' ');
+      const gFirst = nameParts[0] || 'Gamer';
+      const gLast = nameParts.slice(1).join(' ') || 'User';
+
+      await syncAndComplete(token, gFirst, gLast);
+    } catch (err: any) {
+      console.error('Google Sign-In Error:', err);
+      if (err.code === 'auth/popup-closed-by-user') {
+        setErrorMessage('Google Sign-In was cancelled.');
+      } else if (err.code === 'auth/cancelled-popup-request') {
+        setErrorMessage('Another sign-in window is already open.');
+      } else {
+        setErrorMessage(err.message || 'Failed to authenticate with Google.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  // Admin Diagnostics Handler
   const handleAdminSubmit = async () => {
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
 
-    // If an authenticated session is already active and fields are blank
     if (!trimmedEmail && !trimmedPassword && onAdminLogin) {
       onAdminLogin();
       return;
@@ -153,9 +203,7 @@ export default function AuthModal({
     try {
       const userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
       const token = await userCredential.user.getIdToken();
-      const displayName =
-        userCredential.user.displayName ||
-        (trimmedEmail.split('@')[0] === 'testuser' ? 'Test User' : trimmedEmail.split('@')[0]);
+      const displayName = userCredential.user.displayName || 'Admin';
 
       if (onAdminDirectAuth) {
         const isAuthorized = await onAdminDirectAuth(token, displayName);
@@ -180,37 +228,6 @@ export default function AuthModal({
     }
   };
 
-  // Google OAuth 2.0 Sign-In
-  const handleGoogleSignIn = async () => {
-    if (!auth) {
-      setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
-      return;
-    }
-
-    setGoogleLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const token = await result.user.getIdToken();
-      const displayName = result.user.displayName || result.user.email?.split('@')[0] || 'Gamer';
-
-      await syncAndComplete(token, displayName);
-    } catch (err: any) {
-      console.error('Google Sign-In Error:', err);
-      if (err.code === 'auth/popup-closed-by-user') {
-        setErrorMessage('Google Sign-In was cancelled.');
-      } else if (err.code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Another sign-in window is already open.');
-      } else {
-        setErrorMessage(err.message || 'Failed to authenticate with Google.');
-      }
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
@@ -218,7 +235,6 @@ export default function AuthModal({
           {/* Header Row */}
           <View style={styles.headerRow}>
             <Text style={styles.brandTitle}>{isRegister ? 'Create Account' : 'Welcome Back'}</Text>
-
             <Pressable
               style={({ hovered }: any) => [
                 styles.modalCloseBtn,
@@ -238,7 +254,33 @@ export default function AuthModal({
 
           {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
 
-          {/* Form Inputs */}
+          {/* First & Last Name Inputs (Sign Up Only) */}
+          {isRegister && (
+            <View style={styles.nameRow}>
+              <View style={styles.nameField}>
+                <Text style={styles.label}>First Name</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="John"
+                  placeholderTextColor="#64748B"
+                  value={firstName}
+                  onChangeText={setFirstName}
+                />
+              </View>
+              <View style={styles.nameField}>
+                <Text style={styles.label}>Last Name</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Doe"
+                  placeholderTextColor="#64748B"
+                  value={lastName}
+                  onChangeText={setLastName}
+                />
+              </View>
+            </View>
+          )}
+
+          {/* Email Input */}
           <Text style={styles.label}>Email</Text>
           <TextInput
             style={styles.input}
@@ -250,6 +292,7 @@ export default function AuthModal({
             onChangeText={setEmail}
           />
 
+          {/* Password Input */}
           <Text style={styles.label}>Password</Text>
           <TextInput
             style={styles.input}
@@ -261,7 +304,7 @@ export default function AuthModal({
             onChangeText={setPassword}
           />
 
-          {/* Primary Action Button (Sign In / Register) */}
+          {/* Primary Action Button */}
           <Pressable
             style={({ hovered }: any) => [
               styles.primaryBtn,
@@ -303,7 +346,7 @@ export default function AuthModal({
             )}
           </Pressable>
 
-          {/* Switch Mode Link */}
+          {/* Toggle Login / Register */}
           <View style={styles.footerRow}>
             <TouchableOpacity
               onPress={() => {
@@ -318,7 +361,7 @@ export default function AuthModal({
             </TouchableOpacity>
           </View>
 
-          {/* Admin Diagnostics Link (Gated) */}
+          {/* Admin Diagnostics Link */}
           <Pressable
             style={({ hovered }: any) => [
               styles.adminBtn,
@@ -349,7 +392,7 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     backgroundColor: '#0F172A',
     borderRadius: 16,
     borderWidth: 1,
@@ -379,6 +422,13 @@ const styles = StyleSheet.create({
   modalCloseText: { color: '#F8FAFC', fontSize: 14, fontWeight: 'bold' },
   brandSub: { color: '#94A3B8', fontSize: 12, marginTop: 4, marginBottom: 14 },
   errorText: { color: '#EF4444', fontSize: 12, marginBottom: 10, textAlign: 'center' },
+  nameRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  nameField: {
+    flex: 1,
+  },
   label: { color: '#CBD5E1', fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 6 },
   input: {
     backgroundColor: '#1E293B',

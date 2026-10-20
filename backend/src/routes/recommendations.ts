@@ -1,3 +1,4 @@
+// backend/src/routes/recommendations.ts
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
@@ -5,6 +6,7 @@ import { searchGames, getGameDetails } from '../services/rawgService';
 import pool from '../config/dbConn';
 import { cacheGameByDemand } from '../services/cacheService';
 import { auth } from '../config/firebase';
+import { getOrCreateUser } from './auth';
 
 export const recommendationsRouter = Router();
 
@@ -14,8 +16,8 @@ async function getOptionalUserId(req: Request): Promise<number | null> {
   const token = authHeader.split(' ')[1];
   try {
     const decodedToken = await auth.verifyIdToken(token);
-    const [rows]: any = await pool.query('SELECT user_id FROM users WHERE firebase_id = ?', [decodedToken.uid]);
-    return rows.length > 0 ? rows[0].user_id : null;
+    const user = await getOrCreateUser(decodedToken.uid, decodedToken.email);
+    return user.user_id;
   } catch {
     return null;
   }

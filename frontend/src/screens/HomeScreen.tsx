@@ -323,7 +323,7 @@ export default function HomeScreen({
         {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>📚 Your Library</Text>
+            <Text style={styles.sectionTitle}>📚 My Library</Text>
             {authToken && (
               <Pressable
                 style={({ hovered }: any) => [hovered && styles.seeAllHover]}
