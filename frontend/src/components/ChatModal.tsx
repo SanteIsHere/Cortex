@@ -46,7 +46,12 @@ export interface ChatScreenProps {
   onRequireAuth?: () => void;
   onClose?: () => void;
   onViewGameDetails?: (game: GameRecommendation) => void;
-  onToggleLibrary?: (gameId: number, nextSavedState: boolean, status: LibraryStatus, gameObj?: any) => Promise<void> | void;
+  onToggleLibrary?: (
+    gameId: number,
+    nextSavedState: boolean,
+    status: LibraryStatus,
+    gameObj?: any
+  ) => Promise<boolean | void> | boolean | void;
   initialConstraint?: string;
 }
 

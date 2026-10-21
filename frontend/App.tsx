@@ -191,9 +191,9 @@ export default function App() {
         authToken={authToken}
         onRequireAuth={handleOpenLogin}
         onViewGameDetails={(_game: GameRecommendation) => {}}
-        onToggleLibrary={(gameId, nextSavedState, status, gameObj) =>
-          handleToggleLibrary(gameId, nextSavedState, status, gameObj)
-        }
+        onToggleLibrary={(gameId, nextSavedState, status, gameObj) => {
+          handleToggleLibrary(gameId, nextSavedState, status, gameObj);
+        }}
       />
 
       {/* 4. Master Catalog Screen */}
