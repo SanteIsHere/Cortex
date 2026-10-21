@@ -15,7 +15,7 @@ import {
   ScrollView, // Ensures that the screen is scrollable
   Text, // For text elements and headers
   Pressable, // For pressable badges
-
+  StyleSheet // Styling
 } from 'react-native';
 import { colors } from '../themes/colors'; // Constant colors for the app
 
@@ -37,32 +37,61 @@ export default function ProfileScreen({ onNavBack }: ProfileScreenProps) {
   return (
     <SafeAreaView style={{backgroundColor: colors.background}} >
       {/* Make the entire screen scrollable */ }
-      <ScrollView style={{ flexDirection: 'column' }}>
+      <ScrollView style={{ flexDirection: 'column', gap: 35 }}>
         {/* Prefs heading */}
-        <View>
-          <Text style={{color: colors.textPrimary}} >Your Preferences</Text>
+        <View style={styles.section}>
+          <Text style={styles.headingOne} >Your Preferences</Text>
         </View>
 
         {/* Platforms */}
-        <View>
-          <Text style={{color: colors.textPrimary}}>My Platforms</Text>
+        <View style={styles.section}>
+          <Text style={styles.headingTwo}>My Platforms</Text>
         </View>
 
         { /* Genres */}
-        <View>
-          <Text style={{color: colors.textPrimary}}>My Genres</Text>
+        <View style={styles.section}>
+          <Text style={styles.headingTwo}>My Genres</Text>
         </View>
 
         { /* Difficulty Selection */}
-        <View>
-          <Text style={{color: colors.textPrimary}}>Preferred Difficulty</Text>
+        <View style={styles.section}>
+          <Text style={styles.headingTwo}>Preferred Difficulty</Text>
         </View>
 
         { /* Button to trigger account deletion prompt */ }
         <Pressable>
-          <Text style={{color: colors.textPrimary}}>Delete Account?</Text>
+          <Text>Delete Account?</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
   )
 }
+
+const styles = StyleSheet.create(
+  {
+    // Level 1 heading
+    headingOne: {
+      fontSize: 24,
+      color: colors.textPrimary,
+      // textDecorationLine: "underline",
+      fontWeight: "bold"
+    },
+
+    headingTwo: {
+      fontSize: 20,
+      color: colors.textPrimary,
+      // textDecorationLine: "underline",
+      fontWeight: "bold"
+    },
+
+    section: {
+      padding: 10,
+      color: colors.surface
+    }
+
+    deleteButton: {
+
+
+    }
+
+  });

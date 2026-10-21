@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text
 } from 'react-native';
+import { colors } from '../themes/colors';
 
 /** Interface for the Badge -
  * Properties and actions are set
@@ -56,13 +57,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     width: "fit-content"
   } as any, // Default style for a badge
-  defaultText: {color: '#94A3B8'}, // Default Text color
+  defaultText: {color: colors.textMuted}, // Default Text color
   hovered: {
-        borderColor: '#818CF8',
+        borderColor: colors.,
         transform: [{ scale: "1.05" }],
-        backgroundColor: '#243247',
+        backgroundColor: colors.surface,
   } as any, // Style for a hovered badge
   selected: {
-    backgroundColor: "#312e81"
+    backgroundColor:
   } // Style for a selected/active badge
 })
