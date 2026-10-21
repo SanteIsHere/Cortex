@@ -21,6 +21,6 @@ Thumbs.db
 npm-debug.log*
 
 # Other
-repomix*
 .repomix*
+repomix*
 *.xml
