@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Video Game Recommender",
+    "name": "The Cortex",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,7 @@
     "newArchEnabled": true,
     "web": {
       "bundler": "metro",
-      "name": "Video Game Recommender"
+      "name": "The Cortex"
     },
     "plugins": [
       "expo-asset"

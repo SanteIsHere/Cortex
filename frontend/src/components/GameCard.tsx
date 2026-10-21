@@ -1,121 +1,163 @@
 // frontend/src/components/GameCard.tsx
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { CatalogDisplayGame } from '../mocks/mockGames';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, Image, ActivityIndicator, Pressable } from 'react-native';
+import { CatalogGameCardItem } from '../types/schema';
 
 interface GameCardProps {
-  game: CatalogDisplayGame;
+  game: CatalogGameCardItem;
   initialIsSaved?: boolean;
-  onPressDetails?: (game: CatalogDisplayGame) => void;
-  /** Callback to add or remove game from the library */
-  onToggleLibrary?: (gameId: number, nextSavedState: boolean) => Promise<void> | void;
+  onPressDetails?: (game: CatalogGameCardItem) => void;
+  onToggleLibrary?: (
+    gameId: number | string,
+    nextSavedState: boolean,
+    gameObj?: CatalogGameCardItem
+  ) => Promise<boolean | void> | boolean | void;
+  compact?: boolean;
 }
 
 export default function GameCard({
   game,
-  initialIsSaved = false,
+  initialIsSaved,
   onPressDetails,
   onToggleLibrary,
+  compact = false,
 }: GameCardProps) {
-  const [isSaved, setIsSaved] = useState<boolean>(initialIsSaved);
+  // Determine if game is saved based on prop or game entity
+  const resolvedSavedState = initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library);
+  const [isSaved, setIsSaved] = useState<boolean>(resolvedSavedState);
   const [isPending, setIsPending] = useState<boolean>(false);
+
+  useEffect(() => {
+    setIsSaved(initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library));
+  }, [initialIsSaved, game.in_library]);
 
   const handleLibraryToggle = async () => {
     if (isPending) return;
 
-    // Optimistic toggle
     const nextSavedState = !isSaved;
-    setIsSaved(nextSavedState);
     setIsPending(true);
 
     try {
       if (onToggleLibrary) {
-        await onToggleLibrary(game.game_id, nextSavedState);
+        const result = await onToggleLibrary(
+          game.game_id || game.external_api_id || game.id,
+          nextSavedState,
+          game
+        );
+        if (result === false) {
+          return;
+        }
       }
+      setIsSaved(nextSavedState);
     } catch (err) {
       console.error('Failed to update library state:', err);
-      // Rollback on network failure
-      setIsSaved(!nextSavedState);
     } finally {
       setIsPending(false);
     }
   };
 
+  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
+  const primaryPlatform = game.platforms && game.platforms.length > 0 ? game.platforms[0] : 'Multiplatform';
+
   return (
-    <View style={styles.cardContainer}>
+    <Pressable
+      style={({ hovered }: any) => [
+        styles.cardContainer,
+        compact && styles.compactCardContainer,
+        hovered && styles.cardContainerHover,
+      ]}
+      onPress={() => onPressDetails && onPressDetails(game)}
+    >
       {game.cover_image_url ? (
         <Image
           source={{ uri: game.cover_image_url }}
-          style={styles.coverImage}
+          style={[styles.coverImage, compact && styles.compactCoverImage]}
           resizeMode="cover"
         />
       ) : (
-        <View style={[styles.coverImage, styles.imagePlaceholder]}>
+        <View style={[styles.coverImage, compact && styles.compactCoverImage, styles.imagePlaceholder]}>
           <Text style={styles.placeholderText}>🎮 No Image</Text>
         </View>
       )}
 
       <View style={styles.contentContainer}>
+        {/* Title and Rating */}
         <View style={styles.headerRow}>
           <Text style={styles.title} numberOfLines={1}>
             {game.title}
           </Text>
-          {game.rating && (
+          {game.rating ? (
             <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>★ {game.rating.toFixed(1)}</Text>
+              <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
             </View>
-          )}
+          ) : null}
         </View>
 
+        {/* Genre Tags */}
         <Text style={styles.genreText} numberOfLines={1}>
-          {game.genre}
+          {primaryGenre}
         </Text>
 
+        {/* Badges: Playtime & Platform */}
         <View style={styles.badgeRow}>
-          <View style={styles.sessionBadge}>
-            <Text style={styles.badgeLabel}>
-              ⏱ {game.avg_session_minutes ?? '30-45'}m session
-            </Text>
-          </View>
+          {game.playtime ? (
+            <View style={styles.sessionBadge}>
+              <Text style={styles.badgeLabel}>⏱ ~{game.playtime}h</Text>
+            </View>
+          ) : null}
           <View style={styles.platformBadge}>
             <Text style={styles.badgeLabel} numberOfLines={1}>
-              💻 {game.platforms ? game.platforms.split(',')[0] : 'Multiplatform'}
+              💻 {primaryPlatform}
             </Text>
           </View>
         </View>
 
-        {game.match_reason && (
-          <View style={styles.reasonBox}>
-            <Text style={styles.reasonText} numberOfLines={2}>
-              💡 <Text style={styles.reasonHighlight}>Why it fits:</Text> {game.match_reason}
-            </Text>
-          </View>
-        )}
-
+        {/* Action Row */}
         <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.detailsButton}
-            onPress={() => onPressDetails && onPressDetails(game)}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.detailsButton,
+              hovered && styles.detailsButtonHover,
+            ]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onPressDetails && onPressDetails(game);
+            }}
           >
             <Text style={styles.detailsButtonText}>Details</Text>
-          </TouchableOpacity>
+          </Pressable>
 
-          <TouchableOpacity
-            style={[styles.saveButton, isSaved && styles.savedActiveButton]}
-            onPress={handleLibraryToggle}
-            disabled={isPending}
-          >
-            {isPending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={[styles.saveButtonText, isSaved && styles.savedActiveButtonText]}>
-                {isSaved ? '✓ In Library' : '+ Library'}
-              </Text>
-            )}
-          </TouchableOpacity>
+          {onToggleLibrary && (
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.saveButton,
+                isSaved ? styles.removeButton : styles.addButton,
+                hovered && (isSaved ? styles.removeButtonHover : styles.addButtonHover),
+              ]}
+              onPress={(e) => {
+                e.stopPropagation();
+                handleLibraryToggle();
+              }}
+              disabled={isPending}
+            >
+              {isPending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text
+                  style={[
+                    styles.saveButtonText,
+                    isSaved ? styles.removeButtonText : styles.addButtonText,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {isSaved ? 'Remove' : '+ Library'}
+                </Text>
+              )}
+            </Pressable>
+          )}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -127,16 +169,30 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
     marginBottom: 16,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 4,
+    width: '100%',
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '200ms',
+    transitionTimingFunction: 'ease-out',
+  } as any,
+  cardContainerHover: {
+    transform: [{ scale: 1.03 }, { translateY: -4 }],
+    borderColor: '#6366F1',
+    boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
+    zIndex: 10,
+  } as any,
+  compactCardContainer: {
+    width: 175,
+    marginRight: 12,
+    marginBottom: 0,
   },
   coverImage: {
     width: '100%',
     height: 140,
     backgroundColor: '#0F172A',
+  },
+  compactCoverImage: {
+    height: 110,
   },
   imagePlaceholder: {
     justifyContent: 'center',
@@ -144,11 +200,11 @@ const styles = StyleSheet.create({
   },
   placeholderText: {
     color: '#64748B',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   contentContainer: {
-    padding: 14,
+    padding: 10,
   },
   headerRow: {
     flexDirection: 'row',
@@ -157,110 +213,113 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   title: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
     color: '#F8FAFC',
     flex: 1,
-    marginRight: 8,
+    marginRight: 6,
   },
   ratingBadge: {
     backgroundColor: '#312E81',
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 6,
+    paddingVertical: 1,
+    paddingHorizontal: 5,
+    borderRadius: 4,
   },
   ratingText: {
     color: '#FBBF24',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: 'bold',
   },
   genreText: {
-    fontSize: 13,
+    fontSize: 12,
     color: '#94A3B8',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   badgeRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     marginBottom: 10,
   },
   sessionBadge: {
     backgroundColor: '#0F172A',
     borderColor: '#475569',
     borderWidth: 1,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
   },
   platformBadge: {
     backgroundColor: '#0F172A',
     borderColor: '#475569',
     borderWidth: 1,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    maxWidth: 140,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    flexShrink: 1,
   },
   badgeLabel: {
     color: '#38BDF8',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
-  },
-  reasonBox: {
-    backgroundColor: '#090D16',
-    padding: 10,
-    borderRadius: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: '#818CF8',
-    marginBottom: 12,
-  },
-  reasonText: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  reasonHighlight: {
-    fontWeight: '700',
-    color: '#818CF8',
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 6,
   },
   detailsButton: {
     flex: 1,
     backgroundColor: '#334155',
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 40,
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  detailsButtonHover: {
+    backgroundColor: '#475569',
+    transform: [{ translateY: -1 }],
+  } as any,
   detailsButtonText: {
     color: '#F8FAFC',
     fontWeight: '600',
-    fontSize: 13,
+    fontSize: 12,
   },
   saveButton: {
     flex: 1,
-    backgroundColor: '#4F46E5',
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 40,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  addButton: {
+    backgroundColor: '#4F46E5',
   },
-  savedActiveButton: {
-    backgroundColor: '#064E3B',
+  addButtonHover: {
+    backgroundColor: '#4338CA',
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+  } as any,
+  removeButton: {
+    backgroundColor: '#7F1D1D',
     borderWidth: 1,
-    borderColor: '#10B981',
+    borderColor: '#EF4444',
   },
+  removeButtonHover: {
+    backgroundColor: '#991B1B',
+    borderColor: '#F87171',
+    transform: [{ translateY: -1 }],
+  } as any,
   saveButtonText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
-    fontSize: 13,
+    fontSize: 11,
   },
-  savedActiveButtonText: {
-    color: '#6EE7B7',
+  addButtonText: {
+    color: '#FFFFFF',
+  },
+  removeButtonText: {
+    color: '#FCA5A5',
   },
 });

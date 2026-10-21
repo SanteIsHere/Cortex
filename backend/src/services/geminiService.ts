@@ -1,27 +1,15 @@
+// backend/src/services/geminiService.ts
 import 'dotenv/config';
-
-// import the Google generative AI node package
 import { GoogleGenAI } from "@google/genai";
 
-// Retrieve Gemini API key from the user's environment
 const apiKey = process.env.GEMINI_API_KEY;
 
-// Handle unset env key gracefully
 if (!apiKey) {
-  console.warn(
-    "WARNING: 'GEMINI_API_KEY' variable is not defined in backend/.env");
+  console.warn("WARNING: 'GEMINI_API_KEY' variable is not defined in backend/.env");
 }
 
-// Initialize the AI agent - using the api key
 const agent = new GoogleGenAI({ apiKey });
 
-/*
-=====================
-|     INTERFACES    |
-=====================
-*/
-
-// Type signature for user prompts
 export interface RecommendationPromptInput {
   message: string;
   filter?: string;
@@ -29,7 +17,6 @@ export interface RecommendationPromptInput {
   favoriteGenres?: string[];
 }
 
-// Type signature for AI recommendations
 export interface GeminiRecommendationResult {
   reply: string;
   gameTitle?: string;
@@ -42,23 +29,28 @@ export async function getGameRecommendation(
   input: RecommendationPromptInput
 ): Promise<GeminiRecommendationResult> {
   const systemInstruction = `
-You are an expert video game recommendation assistant for a gaming app.
-Your task is to provide personalized, time-budget-aware video game recommendations.
+You are Vector, an expert video game recommendation assistant for the game discovery platform "The Cortex".
 
-Rules:
-1. Always analyze the user's available playtime, platform constraints, and mood.
-2. Return a friendly conversational reply.
-3. Suggest a single distinct game title that best fits the request.
-4. Provide a concise match rationale explaining why this title fits their playtime or mood.
-5. Return the result strictly as a valid JSON object matching this schema:
+STRICT OPERATING SCOPE:
+1. You assist users SOLELY with video game discovery, recommendations, playtime estimation, and platform matching.
+2. If a user asks about anything unrelated to video games (such as math, coding, general trivia, politics, personal advice, cooking, news, or off-topic conversational chitchat), or sends inappropriate, abusive, sexually explicit, or hateful prompts, you MUST politely refuse.
+3. When refusing an inappropriate or off-topic prompt, do NOT suggest any game. Return a friendly refusal reminding them that you only assist with video game discovery. In this case, set "gameTitle": null.
+4. When answering legitimate video game queries:
+   - Analyze playtime, constraints, platform availability, and desired mood.
+   - Return a helpful conversational response.
+   - Suggest a single distinct, real game title.
+   - Provide a concise rationale for why the title fits their time budget and taste.
+
+RESPONSE FORMAT:
+You MUST respond strictly with valid raw JSON matching this schema:
 {
-  "reply": "string",
-  "gameTitle": "string",
-  "matchRationale": "string",
-  "sessionLength": "string (e.g. '20 - 40 mins')",
+  "reply": "string (conversational response or polite off-topic refusal)",
+  "gameTitle": "string or null",
+  "matchRationale": "string or null",
+  "sessionLength": "string or null (e.g. '20 - 40 mins')",
   "platforms": ["string"]
 }
-Do not wrap your response in markdown code blocks like \`\`\`json. Output raw JSON only.
+Do not wrap your output in markdown code fences like \`\`\`json. Output raw JSON only.
 `;
 
   const userContext = [
