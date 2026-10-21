@@ -1,69 +1,125 @@
+// frontend/App.tsx
 import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
-import ChatScreen, { GameRecommendation } from './src/screens/ChatScreen';
+import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
 import AuthModal from './src/components/AuthModal';
 
-export type ScreenType = 'home' | 'library' | 'chat' | 'catalog' | 'status';
+export type ScreenType = 'home' | 'library' | 'catalog' | 'status';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('Gamer');
+  const [userRole, setUserRole] = useState<'user' | 'admin'>('user');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
 
   const handleOpenLogin = () => {
     setIsAuthModalOpen(true);
   };
 
-  const handleLoginSuccess = (token: string, name?: string) => {
+  const verifyUserRole = async (token: string): Promise<'user' | 'admin'> => {
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    try {
+      const res = await fetch(`${baseUrl}/auth/role`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.role === 'admin' ? 'admin' : 'user';
+      }
+      return 'user';
+    } catch {
+      return 'user';
+    }
+  };
+
+  const handleLoginSuccess = async (token: string, name?: string) => {
     setAuthToken(token);
     if (name && name.trim()) {
       setUserName(name.trim());
     }
+
+    const role = await verifyUserRole(token);
+    setUserRole(role);
     setIsAuthModalOpen(false);
   };
 
   const handleLogout = () => {
     setAuthToken(null);
     setUserName('Gamer');
+    setUserRole('user');
     setCurrentScreen('home');
   };
 
-  // Full-stack library save/remove handler used across screens (Chat, Catalog, Modals)
+  // Called when authenticated user clicks "Admin Login" in AuthModal or the Diagnostics pill
+  const handleNavigateToAdmin = () => {
+    if (!authToken) {
+      Alert.alert(
+        'Admin Login Required',
+        'Please enter your admin credentials in the email and password fields above.'
+      );
+      return;
+    }
+
+    if (userRole !== 'admin') {
+      Alert.alert(
+        'Access Denied',
+        'You do not have administrative privileges to view the system diagnostics panel.'
+      );
+      return;
+    }
+
+    setIsAuthModalOpen(false);
+    setCurrentScreen('status');
+  };
+
+  // Direct authentication check triggered by AuthModal's Admin button
+  const handleAdminDirectAuth = async (token: string, displayName: string): Promise<boolean> => {
+    const role = await verifyUserRole(token);
+    if (role === 'admin') {
+      setAuthToken(token);
+      setUserName(displayName);
+      setUserRole('admin');
+      setCurrentScreen('status');
+      return true;
+    }
+    return false;
+  };
+
   const handleToggleLibrary = async (
-    gameId: number,
+    gameId: number | string,
     nextSavedState: boolean,
     status: string = 'backlog',
     gameObj?: any
-  ) => {
+  ): Promise<boolean> => {
     if (!authToken) {
       handleOpenLogin();
-      return;
+      return false;
     }
 
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
       if (!nextSavedState) {
-        // DELETE from library
-        await fetch(`${baseUrl}/library/${gameId}`, {
+        const res = await fetch(`${baseUrl}/library/${gameId}`, {
           method: 'DELETE',
           headers: {
             Authorization: `Bearer ${authToken}`,
           },
         });
+        return res.ok;
       } else {
-        // POST to library with metadata for cache insertion
         const payloadGame = gameObj || {
           id: gameId,
           name: 'Game Entry',
         };
 
-        await fetch(`${baseUrl}/library`, {
+        const res = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -90,9 +146,11 @@ export default function App() {
             },
           }),
         });
+        return res.ok;
       }
     } catch (err) {
       console.error('[App] Failed to update library item:', err);
+      return false;
     }
   };
 
@@ -103,7 +161,7 @@ export default function App() {
         <HomeScreen
           authToken={authToken}
           userName={userName}
-          onNavigateToChat={() => setCurrentScreen('chat')}
+          isAdmin={userRole === 'admin'}
           onNavigateToCatalog={() => setCurrentScreen('catalog')}
           onNavigateToLibrary={() => {
             if (!authToken) {
@@ -113,6 +171,7 @@ export default function App() {
             }
           }}
           onNavigateToLogin={handleOpenLogin}
+          onNavigateToAdmin={handleNavigateToAdmin}
           onLogout={handleLogout}
         />
       )}
@@ -125,29 +184,29 @@ export default function App() {
         />
       )}
 
-      {/* 3. AI Chat Recommendation Screen */}
-      {currentScreen === 'chat' && (
-        <ChatScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-          onRequireAuth={handleOpenLogin}
-          onViewGameDetails={(_game: GameRecommendation) => {}}
-          onToggleLibrary={handleToggleLibrary}
-        />
-      )}
+      {/* 3. AI Recommendation Chat Modal (Vector) */}
+      <ChatModal
+        visible={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        authToken={authToken}
+        onRequireAuth={handleOpenLogin}
+        onViewGameDetails={(_game: GameRecommendation) => {}}
+        onToggleLibrary={(gameId, nextSavedState, status, gameObj) => {
+          handleToggleLibrary(gameId, nextSavedState, status, gameObj);
+        }}
+      />
 
-      {/* 4. RAWG Master Catalog Screen */}
+      {/* 4. Master Catalog Screen */}
       {currentScreen === 'catalog' && (
         <CatalogScreen
           authToken={authToken}
           onNavigateBack={() => setCurrentScreen('home')}
-          onNavigateToChat={() => setCurrentScreen('chat')}
           onNavigateToLibrary={() => setCurrentScreen('library')}
           onRequireAuth={handleOpenLogin}
         />
       )}
 
-      {/* 5. System Status Diagnostic Screen */}
+      {/* 5. Gated Admin Diagnostics Screen */}
       {currentScreen === 'status' && (
         <AdminStatusScreen
           authToken={authToken}
@@ -155,12 +214,28 @@ export default function App() {
         />
       )}
 
-      {/* Global Authentication Modal */}
+      {/* Global Authentication Modal with Admin Verification Gate */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
+        onAdminLogin={handleNavigateToAdmin}
+        onAdminDirectAuth={handleAdminDirectAuth}
       />
+
+      {/* Floating Action Button (FAB) - Hidden on Admin Diagnostics */}
+      {currentScreen !== 'status' && (
+        <Pressable
+          style={({ hovered }: any) => [
+            styles.chatFab,
+            hovered && styles.chatFabHover,
+          ]}
+          onPress={() => setIsChatOpen(true)}
+          accessibilityLabel="Open recommendation assistant"
+        >
+          <Text style={styles.chatFabIcon}>💬</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -171,5 +246,34 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     backgroundColor: '#090D16',
+  },
+  chatFab: {
+    position: 'absolute',
+    bottom: 24,
+    right: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#6366F1',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    zIndex: 999,
+    cursor: 'pointer',
+    transitionProperty: 'transform, box-shadow, background-color',
+    transitionDuration: '180ms',
+    transitionTimingFunction: 'ease-out',
+  } as any,
+  chatFabHover: {
+    transform: [{ scale: 1.1 }, { translateY: -2 }],
+    backgroundColor: '#4F46E5',
+    boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
+  } as any,
+  chatFabIcon: {
+    fontSize: 24,
   },
 });

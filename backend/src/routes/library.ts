@@ -1,24 +1,19 @@
+// backend/src/routes/library.ts
 import { Router, Response } from 'express';
 import { authenticateUser, AuthenticatedRequest } from '../middleware/auth';
 import pool from '../config/dbConn';
 import { cacheGameByDemand } from '../services/cacheService';
 import { getGameDetails } from '../services/rawgService';
+import { getOrCreateUser } from './auth';
 
 export const libraryRouter = Router();
-
-async function getUserIdByFirebaseId(firebaseId: string): Promise<number | null> {
-  const [rows]: any = await pool.query('SELECT user_id FROM users WHERE firebase_id = ?', [firebaseId]);
-  return rows.length > 0 ? rows[0].user_id : null;
-}
 
 // POST /api/library - Save or update game in library
 libraryRouter.post('/', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = await getUserIdByFirebaseId(req.user!.uid);
-    if (!userId) {
-      res.status(404).json({ error: 'User not synced in database' });
-      return;
-    }
+    const user = await getOrCreateUser(req.user!.uid, req.user!.email);
+    const userId = user.user_id;
+
     const { game, status = 'backlog' } = req.body;
     if (!game || !game.id) {
       res.status(400).json({ error: 'Valid game object required' });
@@ -44,11 +39,9 @@ libraryRouter.post('/', authenticateUser, async (req: AuthenticatedRequest, res:
 // DELETE /api/library/:gameId - Remove game from library
 libraryRouter.delete('/:gameId', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = await getUserIdByFirebaseId(req.user!.uid);
-    if (!userId) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
+    const user = await getOrCreateUser(req.user!.uid, req.user!.email);
+    const userId = user.user_id;
+
     const gameId = req.params.gameId;
     await pool.query('DELETE FROM user_game_library WHERE user_id = ? AND game_id = ?', [userId, gameId]);
     res.json({ status: 'removed', game_id: Number(gameId) });
@@ -61,11 +54,8 @@ libraryRouter.delete('/:gameId', authenticateUser, async (req: AuthenticatedRequ
 // GET /api/library - Fetch user's saved library (with auto-repair for missing images)
 libraryRouter.get('/', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = await getUserIdByFirebaseId(req.user!.uid);
-    if (!userId) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
+    const user = await getOrCreateUser(req.user!.uid, req.user!.email);
+    const userId = user.user_id;
 
     const [rows]: any = await pool.query(
       `SELECT ugl.library_id, ugl.status, ugl.rating, ugl.sentiment, ugl.added_at,
