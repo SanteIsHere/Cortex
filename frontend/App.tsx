@@ -1,4 +1,12 @@
-// frontend/App.tsx
+/*
+The entry point for the application.
+Responsible for:
+
+1. Managing Screen state - determine what the active screen is and render it conditionally.
+2. Manage user state - handle authentication for screen components that require it
+*/
+
+
 import React, { useState } from 'react';
 import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';

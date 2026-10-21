@@ -15,7 +15,7 @@ import {
  *
  */
 interface BadgeProps {
-  badgeLabel?: string; // Label for the badge
+  badgeLabel?: string;
 }
 
 
@@ -36,9 +36,8 @@ export default function Badge({badgeLabel}: BadgeProps ) {
         styles.default,
         hovered && styles.hovered,
         isSelected && styles.selected
-      ]
-    } >
-      <Text>{badgeLabel ? badgeLabel : "Badge"}</Text>
+      ]} onPress={() => setIsSelected(!isSelected)} >
+      <Text style={styles.defaultText}>{badgeLabel ? badgeLabel : "Badge"}</Text>
     </Pressable>
   )
 }
@@ -54,8 +53,16 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
     transitionProperty: 'transform, border-color, background-color',
     transitionDuration: '150ms',
-    color: '#94A3B8'
+    alignItems: "center",
+    width: "fit-content"
   } as any, // Default style for a badge
-  hovered: {}, // Style for a hovered badge
-  selected: {} // Style for a selected/active badge
+  defaultText: {color: '#94A3B8'}, // Default Text color
+  hovered: {
+        borderColor: '#818CF8',
+        transform: [{ scale: "1.05" }],
+        backgroundColor: '#243247',
+  } as any, // Style for a hovered badge
+  selected: {
+    backgroundColor: "#312e81"
+  } // Style for a selected/active badge
 })
