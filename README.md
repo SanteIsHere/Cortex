@@ -16,8 +16,10 @@ An AI-driven video game recommendation mobile and web application built with Rea
 
 ### 1. Clone the Repository
 
-git clone [https://github.com/](https://github.com/)<your-org>/Cortex.git
+```shell
+git clone https://github.com/SanteIsHere/Cortex.git
 cd Cortex
+```
 
 ### 2. Backend Setup
 
