@@ -1,7 +1,8 @@
-// frontend/src/components/GameCard.tsx
+
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, Image, ActivityIndicator, Pressable } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
+import { colors } from '../themes/colors';
 
 interface GameCardProps {
   game: CatalogGameCardItem;
@@ -22,7 +23,6 @@ export default function GameCard({
   onToggleLibrary,
   compact = false,
 }: GameCardProps) {
-  // Determine if game is saved based on prop or game entity
   const resolvedSavedState = initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library);
   const [isSaved, setIsSaved] = useState<boolean>(resolvedSavedState);
   const [isPending, setIsPending] = useState<boolean>(false);
@@ -56,7 +56,7 @@ export default function GameCard({
     }
   };
 
-  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
+  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' \u2022 ') : 'General';
   const primaryPlatform = game.platforms && game.platforms.length > 0 ? game.platforms[0] : 'Multiplatform';
 
   return (
@@ -76,7 +76,7 @@ export default function GameCard({
         />
       ) : (
         <View style={[styles.coverImage, compact && styles.compactCoverImage, styles.imagePlaceholder]}>
-          <Text style={styles.placeholderText}>🎮 No Image</Text>
+          <Text style={styles.placeholderText}>\U0001f3ae No Image</Text>
         </View>
       )}
 
@@ -88,7 +88,7 @@ export default function GameCard({
           </Text>
           {game.rating ? (
             <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
+              <Text style={styles.ratingText}>\u2605 {Number(game.rating).toFixed(1)}</Text>
             </View>
           ) : null}
         </View>
@@ -102,12 +102,12 @@ export default function GameCard({
         <View style={styles.badgeRow}>
           {game.playtime ? (
             <View style={styles.sessionBadge}>
-              <Text style={styles.badgeLabel}>⏱ ~{game.playtime}h</Text>
+              <Text style={styles.badgeLabel}>\u23f1 ~{game.playtime}h</Text>
             </View>
           ) : null}
           <View style={styles.platformBadge}>
             <Text style={styles.badgeLabel} numberOfLines={1}>
-              💻 {primaryPlatform}
+              \U0001f4bb {primaryPlatform}
             </Text>
           </View>
         </View>
@@ -141,7 +141,7 @@ export default function GameCard({
               disabled={isPending}
             >
               {isPending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={colors.white} />
               ) : (
                 <Text
                   style={[
@@ -163,10 +163,10 @@ export default function GameCard({
 
 const styles = StyleSheet.create({
   cardContainer: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     marginBottom: 16,
     overflow: 'hidden',
     width: '100%',
@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   } as any,
   cardContainerHover: {
     transform: [{ scale: 1.03 }, { translateY: -4 }],
-    borderColor: '#6366F1',
+    borderColor: colors.primaryLight,
     boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
     zIndex: 10,
   } as any,
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   coverImage: {
     width: '100%',
     height: 140,
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.surfaceModal,
   },
   compactCoverImage: {
     height: 110,
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   placeholderText: {
-    color: '#64748B',
+    color: colors.textSubtle,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -215,24 +215,24 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#F8FAFC',
+    color: colors.textPrimary,
     flex: 1,
     marginRight: 6,
   },
   ratingBadge: {
-    backgroundColor: '#312E81',
+    backgroundColor: colors.primarySubtle,
     paddingVertical: 1,
     paddingHorizontal: 5,
     borderRadius: 4,
   },
   ratingText: {
-    color: '#FBBF24',
+    color: colors.ratingYellow,
     fontSize: 11,
     fontWeight: 'bold',
   },
   genreText: {
     fontSize: 12,
-    color: '#94A3B8',
+    color: colors.textMuted,
     marginBottom: 8,
   },
   badgeRow: {
@@ -241,16 +241,16 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   sessionBadge: {
-    backgroundColor: '#0F172A',
-    borderColor: '#475569',
+    backgroundColor: colors.surfaceModal,
+    borderColor: colors.borderLight,
     borderWidth: 1,
     paddingVertical: 2,
     paddingHorizontal: 6,
     borderRadius: 4,
   },
   platformBadge: {
-    backgroundColor: '#0F172A',
-    borderColor: '#475569',
+    backgroundColor: colors.surfaceModal,
+    borderColor: colors.borderLight,
     borderWidth: 1,
     paddingVertical: 2,
     paddingHorizontal: 6,
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   badgeLabel: {
-    color: '#38BDF8',
+    color: colors.accentSky,
     fontSize: 10,
     fontWeight: '600',
   },
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   },
   detailsButton: {
     flex: 1,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
@@ -277,11 +277,11 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   detailsButtonHover: {
-    backgroundColor: '#475569',
+    backgroundColor: colors.borderLight,
     transform: [{ translateY: -1 }],
   } as any,
   detailsButtonText: {
-    color: '#F8FAFC',
+    color: colors.textPrimary,
     fontWeight: '600',
     fontSize: 12,
   },
@@ -295,21 +295,21 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   addButton: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
   },
   addButtonHover: {
-    backgroundColor: '#4338CA',
+    backgroundColor: colors.primaryHover,
     transform: [{ translateY: -1 }],
     boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
   } as any,
   removeButton: {
-    backgroundColor: '#7F1D1D',
+    backgroundColor: colors.dangerBg,
     borderWidth: 1,
-    borderColor: '#EF4444',
+    borderColor: colors.danger,
   },
   removeButtonHover: {
-    backgroundColor: '#991B1B',
-    borderColor: '#F87171',
+    backgroundColor: colors.dangerBgHover,
+    borderColor: colors.dangerBorderHover,
     transform: [{ translateY: -1 }],
   } as any,
   saveButtonText: {
@@ -317,9 +317,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   addButtonText: {
-    color: '#FFFFFF',
+    color: colors.white,
   },
   removeButtonText: {
-    color: '#FCA5A5',
+    color: colors.dangerText,
   },
 });

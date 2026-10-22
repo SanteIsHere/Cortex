@@ -1,4 +1,4 @@
-// frontend/src/screens/CatalogScreen.tsx
+
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -18,6 +18,7 @@ import {
 import GameCard from '../components/GameCard';
 import { CatalogGameCardItem } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
+import { colors } from '../themes/colors';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -58,9 +59,9 @@ const GENRE_LIST = [
 
 const PLAYTIME_FILTERS = [
   { label: 'All Playtimes', value: '' },
-  { label: '⏱ Short (< 10h)', value: '1,10' },
-  { label: '⏱ Medium (10-30h)', value: '10,30' },
-  { label: '⏱ Long (30h+)', value: '30,100' },
+  { label: '\u23f1 Short (< 10h)', value: '1,10' },
+  { label: '\u23f1 Medium (10-30h)', value: '10,30' },
+  { label: '\u23f1 Long (30h+)', value: '30,100' },
 ];
 
 const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
@@ -83,10 +84,8 @@ export default function CatalogScreen({
   const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
   const [officialOnly, setOfficialOnly] = useState<boolean>(true);
 
-  // Set of external_api_ids that the user has currently saved in library
   const [savedExternalIds, setSavedExternalIds] = useState<Set<string>>(new Set());
 
-  // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [hasPrev, setHasPrev] = useState<boolean>(false);
@@ -94,12 +93,10 @@ export default function CatalogScreen({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Game Detail Modal state
   const [selectedGame, setSelectedGame] = useState<DetailedGame | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
 
-  // Fetch the user's existing saved games to sync button states
   const fetchUserLibraryIds = async () => {
     if (!authToken) {
       setSavedExternalIds(new Set());
@@ -262,7 +259,6 @@ export default function CatalogScreen({
 
     try {
       if (!nextSavedState) {
-        // DELETE
         const res = await fetch(`${baseUrl}/library/${extId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${authToken}` },
@@ -277,7 +273,6 @@ export default function CatalogScreen({
         }
         return false;
       } else {
-        // POST with game metadata so backend cacheService doesn't reject it
         const res = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
@@ -336,7 +331,7 @@ export default function CatalogScreen({
             ]}
             onPress={() => (authToken ? onNavigateToLibrary() : onRequireAuth())}
           >
-            <Text style={styles.navText}>{authToken ? 'My Library' : 'My Library 🔒'}</Text>
+            <Text style={styles.navText}>{authToken ? 'My Library' : 'My Library \U0001f512'}</Text>
           </Pressable>
 
           <Text style={[styles.navHeading, { marginTop: 20 }]}>GENRES (MULTI-SELECT)</Text>
@@ -355,7 +350,7 @@ export default function CatalogScreen({
                   onPress={() => toggleGenre(genre)}
                 >
                   <Text style={[styles.genreText, isSelected && styles.genreTextActive]}>
-                    {isSelected ? `✓ ${genre}` : genre}
+                    {isSelected ? `\u2713 ${genre}` : genre}
                   </Text>
                 </Pressable>
               );
@@ -369,7 +364,7 @@ export default function CatalogScreen({
             ]}
             onPress={onNavigateBack}
           >
-            <Text style={styles.backBtnText}>‹ Back</Text>
+            <Text style={styles.backBtnText}>\u2039 Back</Text>
           </Pressable>
         </View>
 
@@ -383,7 +378,7 @@ export default function CatalogScreen({
             <TextInput
               style={styles.searchInput}
               placeholder="Search games..."
-              placeholderTextColor="#64748B"
+              placeholderTextColor={colors.textSubtle}
               value={searchQuery}
               onChangeText={setSearchQuery}
               onSubmitEditing={() => {
@@ -420,7 +415,7 @@ export default function CatalogScreen({
               }}
             >
               <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
-                {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Included'}
+                {excludeAdult ? '\U0001f6e1\ufe0f SFW Only' : '\u26a0\ufe0f NSFW Included'}
               </Text>
             </Pressable>
 
@@ -436,7 +431,7 @@ export default function CatalogScreen({
               }}
             >
               <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
-                {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
+                {officialOnly ? '\U0001f3c6 Official Releases' : '\U0001f47e Fan Games Included'}
               </Text>
             </Pressable>
 
@@ -465,7 +460,7 @@ export default function CatalogScreen({
 
           {/* Games Grid */}
           {isLoading ? (
-            <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 40 }} />
+            <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
           ) : errorMsg ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{errorMsg}</Text>
@@ -512,7 +507,7 @@ export default function CatalogScreen({
               disabled={!hasPrev || currentPage === 1}
               onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
             >
-              <Text style={styles.pageBtnText}>‹ Previous</Text>
+              <Text style={styles.pageBtnText}>\u2039 Previous</Text>
             </Pressable>
 
             <Text style={styles.pageIndicator}>Page {currentPage}</Text>
@@ -526,7 +521,7 @@ export default function CatalogScreen({
               disabled={!hasMore}
               onPress={() => setCurrentPage((p) => p + 1)}
             >
-              <Text style={styles.pageBtnText}>Next ›</Text>
+              <Text style={styles.pageBtnText}>Next \u203a</Text>
             </Pressable>
           </View>
         </View>
@@ -546,7 +541,7 @@ export default function CatalogScreen({
                   ]}
                   onPress={() => setSelectedGame(null)}
                 >
-                  <Text style={styles.modalCloseText}>✕</Text>
+                  <Text style={styles.modalCloseText}>\u2715</Text>
                 </Pressable>
               </View>
 
@@ -555,7 +550,7 @@ export default function CatalogScreen({
                   <Image source={{ uri: selectedGame.cover_image_url }} style={styles.modalCover} resizeMode="cover" />
                 )}
 
-                {modalLoading ? <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 8 }} /> : null}
+                {modalLoading ? <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} /> : null}
 
                 <Text style={styles.modalSectionLabel}>Genres</Text>
                 <Text style={styles.modalBodyText}>{selectedGame.genre || 'Action'}</Text>
@@ -594,7 +589,7 @@ export default function CatalogScreen({
                             onPress={() => handleSaveToLibrary(opt.value)}
                           >
                             <Text style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}>
-                              {isSelected ? `✓ ${opt.label}` : opt.label}
+                              {isSelected ? `\u2713 ${opt.label}` : opt.label}
                             </Text>
                           </Pressable>
                         );
@@ -613,7 +608,7 @@ export default function CatalogScreen({
                     }}
                   >
                     <Text style={styles.guestPromptText}>
-                      🔒 <Text style={{ color: '#818CF8', fontWeight: 'bold' }}>Sign in</Text> to add to library
+                      \U0001f512 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
                     </Text>
                   </Pressable>
                 )}
@@ -627,11 +622,11 @@ export default function CatalogScreen({
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#090D16', width: '100%', height: '100%' },
+  safeArea: { flex: 1, backgroundColor: colors.background, width: '100%', height: '100%' },
   container: { flex: 1, flexDirection: 'row', width: '100%', height: '100%' },
-  sidebar: { width: 220, backgroundColor: '#0B0F19', borderRightWidth: 1, borderRightColor: '#1E293B', padding: 16, height: '100%' },
-  brandTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
-  navHeading: { color: '#64748B', fontSize: 10, fontWeight: 'bold', marginBottom: 8, letterSpacing: 0.8 },
+  sidebar: { width: 220, backgroundColor: colors.sidebarBackground, borderRightWidth: 1, borderRightColor: colors.surface, padding: 16, height: '100%' },
+  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
+  navHeading: { color: colors.textSubtle, fontSize: 10, fontWeight: 'bold', marginBottom: 8, letterSpacing: 0.8 },
   navItem: {
     paddingVertical: 8,
     paddingHorizontal: 12,
@@ -641,12 +636,12 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   navItemHover: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     transform: [{ translateX: 3 }],
   } as any,
-  navItemActive: { backgroundColor: '#1E293B' },
-  navText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
-  navTextActive: { color: '#F8FAFC', fontWeight: 'bold' },
+  navItemActive: { backgroundColor: colors.surface },
+  navText: { color: colors.textMuted, fontSize: 13, fontWeight: '500' },
+  navTextActive: { color: colors.textPrimary, fontWeight: 'bold' },
   genreScroll: { flex: 1, marginVertical: 4 },
   genreItem: {
     paddingVertical: 6,
@@ -657,12 +652,12 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   genreItemHover: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     transform: [{ translateX: 4 }],
   } as any,
-  genreItemActive: { backgroundColor: '#312E81' },
-  genreText: { color: '#94A3B8', fontSize: 12 },
-  genreTextActive: { color: '#C7D2FE', fontWeight: 'bold' },
+  genreItemActive: { backgroundColor: colors.primarySubtle },
+  genreText: { color: colors.textMuted, fontSize: 12 },
+  genreTextActive: { color: colors.badgeText, fontWeight: 'bold' },
   backBtn: {
     marginTop: 12,
     paddingVertical: 8,
@@ -672,14 +667,14 @@ const styles = StyleSheet.create({
   backBtnHover: {
     transform: [{ translateX: -2 }],
   } as any,
-  backBtnText: { color: '#818CF8', fontSize: 14, fontWeight: '600' },
+  backBtnText: { color: colors.linkText, fontSize: 14, fontWeight: '600' },
   mainPane: { flex: 1, padding: 20, height: '100%', overflow: 'hidden' },
-  mainHeading: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
-  mainSub: { color: '#94A3B8', fontSize: 13, marginTop: 2, marginBottom: 14 },
+  mainHeading: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
+  mainSub: { color: colors.textMuted, fontSize: 13, marginTop: 2, marginBottom: 14 },
   searchBarRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
-  searchInput: { flex: 1, backgroundColor: '#1E293B', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9, color: '#FFF', borderWidth: 1, borderColor: '#334155' },
+  searchInput: { flex: 1, backgroundColor: colors.surface, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9, color: colors.white, borderWidth: 1, borderColor: colors.border },
   searchBtn: {
-    backgroundColor: '#10B981',
+    backgroundColor: colors.success,
     paddingHorizontal: 18,
     justifyContent: 'center',
     borderRadius: 8,
@@ -687,32 +682,32 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   searchBtnHover: {
-    backgroundColor: '#059669',
+    backgroundColor: colors.successHover,
     transform: [{ translateY: -1 }],
     boxShadow: '0 4px 12px rgba(16, 185, 129, 0.4)',
   } as any,
-  searchBtnText: { color: '#FFF', fontWeight: 'bold' },
+  searchBtnText: { color: colors.white, fontWeight: 'bold' },
 
   filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
   togglePill: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionProperty: 'transform, border-color, background-color',
     transitionDuration: '150ms',
   } as any,
   togglePillHover: {
-    borderColor: '#818CF8',
+    borderColor: colors.linkText,
     transform: [{ translateY: -2 }],
-    backgroundColor: '#243247',
+    backgroundColor: colors.surfaceHover,
   } as any,
-  togglePillActive: { backgroundColor: '#312E81', borderColor: '#6366F1' },
-  toggleText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
-  toggleTextActive: { color: '#C7D2FE' },
+  togglePillActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  toggleText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  toggleTextActive: { color: colors.badgeText },
 
   gridContent: {
     gap: 12,
@@ -725,85 +720,85 @@ const styles = StyleSheet.create({
     margin: 4,
     maxWidth: Platform.OS === 'web' ? '24%' : '48%',
   },
-  paginationRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1E293B' },
+  paginationRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.surface },
   pageBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   pageBtnHover: {
-    borderColor: '#818CF8',
-    backgroundColor: '#243247',
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
   pageBtnDisabled: { opacity: 0.4, cursor: 'default' } as any,
-  pageBtnText: { color: '#F8FAFC', fontSize: 12, fontWeight: 'bold' },
-  pageIndicator: { color: '#94A3B8', fontSize: 12 },
-  errorBox: { backgroundColor: '#1E293B', padding: 20, borderRadius: 10, alignItems: 'center', marginTop: 20 },
-  errorText: { color: '#EF4444', marginBottom: 10 },
-  retryBtn: { backgroundColor: '#10B981', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 6 },
-  retryText: { color: '#FFF', fontWeight: 'bold' },
-  emptyText: { color: '#64748B', textAlign: 'center', marginTop: 40 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(5, 8, 15, 0.75)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalContent: { width: '100%', maxWidth: 440, backgroundColor: '#0F172A', borderRadius: 14, padding: 20, borderWidth: 1, borderColor: '#334155' },
+  pageBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold' },
+  pageIndicator: { color: colors.textMuted, fontSize: 12 },
+  errorBox: { backgroundColor: colors.surface, padding: 20, borderRadius: 10, alignItems: 'center', marginTop: 20 },
+  errorText: { color: colors.danger, marginBottom: 10 },
+  retryBtn: { backgroundColor: colors.success, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 6 },
+  retryText: { color: colors.white, fontWeight: 'bold' },
+  emptyText: { color: colors.textSubtle, textAlign: 'center', marginTop: 40 },
+  modalBackdrop: { flex: 1, backgroundColor: colors.overlayModal, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalContent: { width: '100%', maxWidth: 440, backgroundColor: colors.surfaceModal, borderRadius: 14, padding: 20, borderWidth: 1, borderColor: colors.border },
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
   modalCloseBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   modalCloseBtnHover: {
-    backgroundColor: '#EF4444',
+    backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
   } as any,
-  modalCloseText: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold' },
+  modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  modalSectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
-  modalBodyText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
+  modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
+  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   statusPillHover: {
-    borderColor: '#818CF8',
-    backgroundColor: '#243247',
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
-  statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
-  statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: '#FFF' },
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  statusPillTextSelected: { color: colors.white },
   guestStatusPrompt: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     padding: 12,
     borderRadius: 8,
     marginTop: 14,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   guestStatusPromptHover: {
-    backgroundColor: '#243247',
-    borderColor: '#6366F1',
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.primaryLight,
   } as any,
-  guestPromptText: { color: '#94A3B8', fontSize: 12 },
+  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

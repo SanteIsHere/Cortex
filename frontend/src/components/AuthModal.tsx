@@ -1,4 +1,4 @@
-// frontend/src/components/AuthModal.tsx
+
 import React, { useState } from 'react';
 import {
   Modal,
@@ -18,6 +18,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
+import { colors } from '../themes/colors';
 
 interface AuthModalProps {
   visible: boolean;
@@ -44,7 +45,6 @@ export default function AuthModal({
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync user record with MySQL backend and complete login
   const syncAndComplete = async (token: string, fName: string, lName: string) => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     let finalDisplayName = `${fName} ${lName}`.trim() || 'Gamer';
@@ -76,7 +76,6 @@ export default function AuthModal({
     onClose();
   };
 
-  // Email/Password Submission
   const handleSubmit = async () => {
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -143,7 +142,6 @@ export default function AuthModal({
     }
   };
 
-  // Google OAuth 2.0 Sign-In
   const handleGoogleSignIn = async () => {
     if (!auth) {
       setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
@@ -177,7 +175,6 @@ export default function AuthModal({
     }
   };
 
-  // Admin Diagnostics Handler
   const handleAdminSubmit = async () => {
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -232,7 +229,6 @@ export default function AuthModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-          {/* Header Row */}
           <View style={styles.headerRow}>
             <Text style={styles.brandTitle}>{isRegister ? 'Create Account' : 'Welcome Back'}</Text>
             <Pressable
@@ -242,7 +238,7 @@ export default function AuthModal({
               ]}
               onPress={onClose}
             >
-              <Text style={styles.modalCloseText}>✕</Text>
+              <Text style={styles.modalCloseText}>\u2715</Text>
             </Pressable>
           </View>
 
@@ -254,7 +250,6 @@ export default function AuthModal({
 
           {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
 
-          {/* First & Last Name Inputs (Sign Up Only) */}
           {isRegister && (
             <View style={styles.nameRow}>
               <View style={styles.nameField}>
@@ -262,7 +257,7 @@ export default function AuthModal({
                 <TextInput
                   style={styles.input}
                   placeholder="John"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor={colors.textSubtle}
                   value={firstName}
                   onChangeText={setFirstName}
                 />
@@ -272,7 +267,7 @@ export default function AuthModal({
                 <TextInput
                   style={styles.input}
                   placeholder="Doe"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor={colors.textSubtle}
                   value={lastName}
                   onChangeText={setLastName}
                 />
@@ -280,31 +275,28 @@ export default function AuthModal({
             </View>
           )}
 
-          {/* Email Input */}
           <Text style={styles.label}>Email</Text>
           <TextInput
             style={styles.input}
             placeholder="user@example.com"
-            placeholderTextColor="#64748B"
+            placeholderTextColor={colors.textSubtle}
             autoCapitalize="none"
             keyboardType="email-address"
             value={email}
             onChangeText={setEmail}
           />
 
-          {/* Password Input */}
           <Text style={styles.label}>Password</Text>
           <TextInput
             style={styles.input}
-            placeholder="••••••••••••"
-            placeholderTextColor="#64748B"
+            placeholder="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+            placeholderTextColor={colors.textSubtle}
             secureTextEntry
             autoCapitalize="none"
             value={password}
             onChangeText={setPassword}
           />
 
-          {/* Primary Action Button */}
           <Pressable
             style={({ hovered }: any) => [
               styles.primaryBtn,
@@ -314,20 +306,18 @@ export default function AuthModal({
             disabled={loading || googleLoading || adminLoading}
           >
             {loading ? (
-              <ActivityIndicator color="#FFF" />
+              <ActivityIndicator color={colors.white} />
             ) : (
               <Text style={styles.primaryBtnText}>{isRegister ? 'Sign Up' : 'Sign In'}</Text>
             )}
           </Pressable>
 
-          {/* Divider */}
           <View style={styles.dividerRow}>
             <View style={styles.dividerLine} />
             <Text style={styles.dividerText}>OR</Text>
             <View style={styles.dividerLine} />
           </View>
 
-          {/* Google OAuth Button */}
           <Pressable
             style={({ hovered }: any) => [
               styles.googleBtn,
@@ -337,7 +327,7 @@ export default function AuthModal({
             disabled={loading || googleLoading || adminLoading}
           >
             {googleLoading ? (
-              <ActivityIndicator color="#F8FAFC" size="small" />
+              <ActivityIndicator color={colors.textPrimary} size="small" />
             ) : (
               <View style={styles.googleBtnInner}>
                 <Text style={styles.googleIconText}>G</Text>
@@ -346,7 +336,6 @@ export default function AuthModal({
             )}
           </Pressable>
 
-          {/* Toggle Login / Register */}
           <View style={styles.footerRow}>
             <TouchableOpacity
               onPress={() => {
@@ -361,7 +350,6 @@ export default function AuthModal({
             </TouchableOpacity>
           </View>
 
-          {/* Admin Diagnostics Link */}
           <Pressable
             style={({ hovered }: any) => [
               styles.adminBtn,
@@ -371,9 +359,9 @@ export default function AuthModal({
             disabled={loading || googleLoading || adminLoading}
           >
             {adminLoading ? (
-              <ActivityIndicator color="#C7D2FE" size="small" />
+              <ActivityIndicator color={colors.badgeText} size="small" />
             ) : (
-              <Text style={styles.adminBtnText}>⚙️ Admin / Diagnostics Login</Text>
+              <Text style={styles.adminBtnText}>\u2699\ufe0f Admin / Diagnostics Login</Text>
             )}
           </Pressable>
         </Pressable>
@@ -385,7 +373,7 @@ export default function AuthModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 8, 15, 0.75)',
+    backgroundColor: colors.overlayModal,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -393,10 +381,10 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.surfaceModal,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     padding: 24,
     shadowColor: '#000',
     shadowOpacity: 0.5,
@@ -404,24 +392,24 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandTitle: { fontSize: 20, fontWeight: 'bold', color: '#F8FAFC' },
+  brandTitle: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary },
   modalCloseBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   modalCloseBtnHover: {
-    backgroundColor: '#EF4444',
+    backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
   } as any,
-  modalCloseText: { color: '#F8FAFC', fontSize: 14, fontWeight: 'bold' },
-  brandSub: { color: '#94A3B8', fontSize: 12, marginTop: 4, marginBottom: 14 },
-  errorText: { color: '#EF4444', fontSize: 12, marginBottom: 10, textAlign: 'center' },
+  modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
+  brandSub: { color: colors.textMuted, fontSize: 12, marginTop: 4, marginBottom: 14 },
+  errorText: { color: colors.danger, fontSize: 12, marginBottom: 10, textAlign: 'center' },
   nameRow: {
     flexDirection: 'row',
     gap: 10,
@@ -429,20 +417,20 @@ const styles = StyleSheet.create({
   nameField: {
     flex: 1,
   },
-  label: { color: '#CBD5E1', fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 6 },
+  label: { color: colors.textBody, fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 6 },
   input: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: '#F8FAFC',
+    color: colors.textPrimary,
     fontSize: 14,
     marginBottom: 6,
   },
   primaryBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: 'center',
@@ -451,10 +439,10 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   primaryBtnHover: {
-    backgroundColor: '#4338CA',
+    backgroundColor: colors.primaryHover,
     transform: [{ translateY: -1 }],
   } as any,
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
+  primaryBtnText: { color: colors.white, fontWeight: '700', fontSize: 14 },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -464,18 +452,18 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
   },
   dividerText: {
-    color: '#64748B',
+    color: colors.textSubtle,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
   },
   googleBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#475569',
+    borderColor: colors.borderLight,
     paddingVertical: 11,
     borderRadius: 8,
     alignItems: 'center',
@@ -484,8 +472,8 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   googleBtnHover: {
-    borderColor: '#818CF8',
-    backgroundColor: '#243247',
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
   googleBtnInner: {
@@ -494,36 +482,36 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   googleIconText: {
-    color: '#38BDF8',
+    color: colors.accentSky,
     fontWeight: 'bold',
     fontSize: 15,
   },
   googleBtnText: {
-    color: '#F8FAFC',
+    color: colors.textPrimary,
     fontWeight: '600',
     fontSize: 13,
   },
   footerRow: { alignItems: 'center', marginTop: 16 },
-  switchText: { color: '#94A3B8', fontSize: 12 },
-  highlightText: { color: '#818CF8', fontWeight: 'bold' },
+  switchText: { color: colors.textMuted, fontSize: 12 },
+  highlightText: { color: colors.linkText, fontWeight: 'bold' },
   adminBtn: {
     marginTop: 14,
     paddingVertical: 9,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#4338CA',
+    borderColor: colors.primaryHover,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   adminBtnHover: {
-    backgroundColor: '#312E81',
-    borderColor: '#818CF8',
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.linkText,
   } as any,
   adminBtnText: {
-    color: '#C7D2FE',
+    color: colors.badgeText,
     fontSize: 12,
     fontWeight: '700',
   },

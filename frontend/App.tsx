@@ -15,7 +15,7 @@ import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
 import AuthModal from './src/components/AuthModal';
-
+import { colors } from './src/themes/colors'
 export type ScreenType = 'home' | 'library' | 'catalog' | 'status';
 
 export default function App() {
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#090D16',
+    backgroundColor: colors.background,
   },
   chatFab: {
     position: 'absolute',
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#6366F1',
+    backgroundColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   } as any,
   chatFabHover: {
     transform: [{ scale: 1.1 }, { translateY: -2 }],
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
     boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
   } as any,
   chatFabIcon: {

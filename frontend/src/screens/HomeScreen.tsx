@@ -1,4 +1,4 @@
-// frontend/src/screens/HomeScreen.tsx
+
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -15,6 +15,7 @@ import {
 import GameCard from '../components/GameCard';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
+import { colors } from '../themes/colors';
 
 interface HomeScreenProps {
   authToken: string | null;
@@ -28,12 +29,12 @@ interface HomeScreenProps {
 }
 
 const GENRE_SECTIONS = [
-  { label: '🔥 Top Action Games', slug: 'action' },
-  { label: '⚔️ Top RPG Games', slug: 'role-playing-games-rpg' },
-  { label: '🗺️ Top Adventure Games', slug: 'adventure' },
-  { label: '🎯 Top Shooter Games', slug: 'shooter' },
-  { label: '🧠 Top Strategy Games', slug: 'strategy' },
-  { label: '✨ Top Indie Games', slug: 'indie' },
+  { label: '\U0001f525 Top Action Games', slug: 'action' },
+  { label: '\u2694\ufe0f Top RPG Games', slug: 'role-playing-games-rpg' },
+  { label: '\U0001f5fa\ufe0f Top Adventure Games', slug: 'adventure' },
+  { label: '\U0001f3af Top Shooter Games', slug: 'shooter' },
+  { label: '\U0001f9e0 Top Strategy Games', slug: 'strategy' },
+  { label: '\u2728 Top Indie Games', slug: 'indie' },
 ];
 
 const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
@@ -58,7 +59,6 @@ export default function HomeScreen({
   const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
 
-  // Modal State
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
@@ -66,7 +66,6 @@ export default function HomeScreen({
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-    // 1. Fetch genre sections
     GENRE_SECTIONS.forEach(async (genre) => {
       setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
       try {
@@ -88,7 +87,6 @@ export default function HomeScreen({
       }
     });
 
-    // 2. Fetch User Library if signed in
     if (authToken) {
       setLoadingLibrary(true);
       fetch(`${baseUrl}/library`, {
@@ -273,7 +271,6 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActionGroup}>
-            {/* Admin Diagnostic Panel Access Pill */}
             {isAdmin && onNavigateToAdmin && (
               <Pressable
                 style={({ hovered }: any) => [
@@ -282,7 +279,7 @@ export default function HomeScreen({
                 ]}
                 onPress={onNavigateToAdmin}
               >
-                <Text style={styles.adminNavPillText}>🛠️ Diagnostics</Text>
+                <Text style={styles.adminNavPillText}>\U0001f6e0\ufe0f Diagnostics</Text>
               </Pressable>
             )}
 
@@ -293,7 +290,7 @@ export default function HomeScreen({
               ]}
               onPress={onNavigateToCatalog}
             >
-              <Text style={styles.catalogNavPillText}>Browse Catalog ›</Text>
+              <Text style={styles.catalogNavPillText}>Browse Catalog \u203a</Text>
             </Pressable>
 
             {authToken ? (
@@ -323,20 +320,20 @@ export default function HomeScreen({
         {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>📚 My Library</Text>
+            <Text style={styles.sectionTitle}>\U0001f4da My Library</Text>
             {authToken && (
               <Pressable
                 style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                 onPress={onNavigateToLibrary}
               >
-                <Text style={styles.seeAllText}>View all ›</Text>
+                <Text style={styles.seeAllText}>View all \u203a</Text>
               </Pressable>
             )}
           </View>
 
           {authToken ? (
             loadingLibrary ? (
-              <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 24 }} />
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
               <FlatList
                 horizontal
@@ -376,7 +373,7 @@ export default function HomeScreen({
               </View>
 
               <View style={styles.guestGateOverlay}>
-                <Text style={styles.gateIcon}>🔒</Text>
+                <Text style={styles.gateIcon}>\U0001f512</Text>
                 <Text style={styles.gateTitle}>Sign in to access your game library</Text>
                 <Text style={styles.gateSub}>
                   Save titles, organize your backlog, and track ratings across all your devices.
@@ -408,12 +405,12 @@ export default function HomeScreen({
                   style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                   onPress={onNavigateToCatalog}
                 >
-                  <Text style={styles.seeAllText}>Browse all ›</Text>
+                  <Text style={styles.seeAllText}>Browse all \u203a</Text>
                 </Pressable>
               </View>
 
               {isLoading ? (
-                <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 24 }} />
+                <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
               ) : (
                 <FlatList
                   horizontal
@@ -465,7 +462,7 @@ export default function HomeScreen({
                   ]}
                   onPress={() => setSelectedGame(null)}
                 >
-                  <Text style={styles.modalCloseText}>✕</Text>
+                  <Text style={styles.modalCloseText}>\u2715</Text>
                 </Pressable>
               </View>
 
@@ -479,7 +476,7 @@ export default function HomeScreen({
                 )}
 
                 {modalLoading ? (
-                  <ActivityIndicator size="small" color="#4F46E5" style={{ marginVertical: 8 }} />
+                  <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
                 ) : null}
 
                 <Text style={styles.modalSectionLabel}>Genres</Text>
@@ -527,7 +524,7 @@ export default function HomeScreen({
                             <Text
                               style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}
                             >
-                              {isSelected ? `✓ ${opt.label}` : opt.label}
+                              {isSelected ? `\u2713 ${opt.label}` : opt.label}
                             </Text>
                           </Pressable>
                         );
@@ -546,7 +543,7 @@ export default function HomeScreen({
                     }}
                   >
                     <Text style={styles.guestPromptText}>
-                      🔒 <Text style={{ color: '#818CF8', fontWeight: 'bold' }}>Sign in</Text> to add to library
+                      \U0001f512 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
                     </Text>
                   </Pressable>
                 )}
@@ -560,7 +557,7 @@ export default function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090D16' },
+  container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -569,48 +566,48 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: colors.surface,
   },
-  subGreeting: { color: '#94A3B8', fontSize: 13 },
-  greeting: { color: '#F8FAFC', fontSize: 24, fontWeight: 'bold' },
+  subGreeting: { color: colors.textMuted, fontSize: 13 },
+  greeting: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
   headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 
   adminNavPill: {
-    backgroundColor: '#312E81',
+    backgroundColor: colors.primarySubtle,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#6366F1',
+    borderColor: colors.primaryLight,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   adminNavPillHover: {
-    backgroundColor: '#3730A3',
+    backgroundColor: colors.primarySubtleHover,
     transform: [{ translateY: -1 }],
     boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
   } as any,
-  adminNavPillText: { color: '#C7D2FE', fontWeight: '700', fontSize: 12 },
+  adminNavPillText: { color: colors.badgeText, fontWeight: '700', fontSize: 12 },
 
   catalogNavPill: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#38BDF8',
+    borderColor: colors.accentSky,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   catalogNavPillHover: {
-    backgroundColor: '#243247',
+    backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
     boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
   } as any,
-  catalogNavPillText: { color: '#38BDF8', fontWeight: '600', fontSize: 12 },
+  catalogNavPillText: { color: colors.accentSky, fontWeight: '600', fontSize: 12 },
 
   loginBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,
@@ -618,14 +615,14 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   loginBtnHover: {
-    backgroundColor: '#4338CA',
+    backgroundColor: colors.primaryHover,
     transform: [{ translateY: -1 }],
     boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
   } as any,
-  loginBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
+  loginBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
 
   logoutBtn: {
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
@@ -633,10 +630,10 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   logoutBtnHover: {
-    backgroundColor: '#475569',
+    backgroundColor: colors.borderLight,
     transform: [{ translateY: -1 }],
   } as any,
-  logoutBtnText: { color: '#EF4444', fontWeight: '600', fontSize: 13 },
+  logoutBtnText: { color: colors.danger, fontWeight: '600', fontSize: 13 },
 
   section: { marginVertical: 14 },
   sectionHeader: {
@@ -646,8 +643,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 10,
   },
-  sectionTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: 'bold' },
-  seeAllText: { color: '#818CF8', fontSize: 13, fontWeight: '600' },
+  sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
+  seeAllText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
   seeAllHover: {
     transform: [{ translateX: 2 }],
     opacity: 0.85,
@@ -659,16 +656,16 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 16,
   },
-  emptyText: { color: '#64748B', fontSize: 12, paddingHorizontal: 16 },
+  emptyText: { color: colors.textSubtle, fontSize: 12, paddingHorizontal: 16 },
 
   guestGateContainer: {
     position: 'relative',
     marginHorizontal: 16,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.surfaceModal,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: colors.surface,
     minHeight: 210,
     justifyContent: 'center',
   },
@@ -681,7 +678,7 @@ const styles = StyleSheet.create({
   skeletonCard: {
     width: 170,
     height: 190,
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderRadius: 10,
     marginRight: 12,
     padding: 10,
@@ -689,21 +686,21 @@ const styles = StyleSheet.create({
   skeletonCover: {
     width: '100%',
     height: 110,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     borderRadius: 6,
     marginBottom: 10,
   },
   skeletonLineShort: {
     width: '70%',
     height: 12,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     borderRadius: 4,
     marginBottom: 6,
   },
   skeletonLineTiny: {
     width: '40%',
     height: 10,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     borderRadius: 4,
   },
   guestGateOverlay: {
@@ -711,13 +708,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
-    backgroundColor: 'rgba(9, 13, 22, 0.78)',
+    backgroundColor: colors.overlayGate,
   },
   gateIcon: { fontSize: 28, marginBottom: 6 },
-  gateTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: 'bold', marginBottom: 4, textAlign: 'center' },
-  gateSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 14, maxWidth: 360 },
+  gateTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold', marginBottom: 4, textAlign: 'center' },
+  gateSub: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 14, maxWidth: 360 },
   gateSignInBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 9,
     borderRadius: 8,
@@ -725,27 +722,27 @@ const styles = StyleSheet.create({
     transitionDuration: '150ms',
   } as any,
   gateSignInBtnHover: {
-    backgroundColor: '#4338CA',
+    backgroundColor: colors.primaryHover,
     transform: [{ scale: 1.05 }],
     boxShadow: '0 4px 14px rgba(99, 102, 241, 0.5)',
   } as any,
-  gateSignInBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
+  gateSignInBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
 
   emptyLibraryBox: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     marginHorizontal: 16,
     padding: 24,
     borderRadius: 10,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
   },
-  emptyLibraryTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
-  emptyLibrarySub: { color: '#94A3B8', fontSize: 12, textAlign: 'center' },
+  emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
+  emptyLibrarySub: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
 
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 8, 15, 0.75)',
+    backgroundColor: colors.overlayModal,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -753,11 +750,11 @@ const styles = StyleSheet.create({
   modalContent: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.surfaceModal,
     borderRadius: 14,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
   },
   modalHeaderRow: {
     flexDirection: 'row',
@@ -765,58 +762,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
   modalCloseBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   modalCloseBtnHover: {
-    backgroundColor: '#EF4444',
+    backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
   } as any,
-  modalCloseText: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold' },
+  modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  modalSectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
-  modalBodyText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
+  modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
+  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   statusPillHover: {
-    borderColor: '#818CF8',
-    backgroundColor: '#243247',
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
-  statusPillSelected: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
-  statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: '#FFF' },
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  statusPillTextSelected: { color: colors.white },
   guestStatusPrompt: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     padding: 12,
     borderRadius: 8,
     marginTop: 14,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   guestStatusPromptHover: {
-    backgroundColor: '#243247',
-    borderColor: '#6366F1',
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.primaryLight,
   } as any,
-  guestPromptText: { color: '#94A3B8', fontSize: 12 },
+  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

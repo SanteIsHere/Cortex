@@ -1,4 +1,4 @@
-// frontend/src/components/ChatModal.tsx
+
 import React, { useState, useRef } from 'react';
 import {
   View,
@@ -16,6 +16,7 @@ import {
   Image,
   Pressable,
 } from 'react-native';
+import { colors } from '../themes/colors';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -220,7 +221,6 @@ export default function ChatScreen({
 
     return (
       <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
-        {/* Assistant Avatar */}
         {!isUser && (
           <View style={styles.assistantAvatarCircle}>
             <View style={styles.assistantCoreDot} />
@@ -239,17 +239,17 @@ export default function ChatScreen({
                   <Image source={{ uri: item.recommendation.coverUrl }} style={styles.cardCoverThumb} />
                 ) : (
                   <View style={styles.cardCoverPlaceholder}>
-                    <Text style={styles.cardCoverIcon}>🎮</Text>
+                    <Text style={styles.cardCoverIcon}>\U0001f3ae</Text>
                   </View>
                 )}
                 <View style={styles.cardHeaderDetails}>
                   <Text style={styles.cardTitle}>{item.recommendation.title}</Text>
-                  <Text style={styles.cardRating}>★ {item.recommendation.rating} / 5</Text>
+                  <Text style={styles.cardRating}>\u2605 {item.recommendation.rating} / 5</Text>
                 </View>
               </View>
 
               <View style={styles.cardMetaRow}>
-                <Text style={styles.cardTag}>⏱ {item.recommendation.sessionLength}</Text>
+                <Text style={styles.cardTag}>\u23f1 {item.recommendation.sessionLength}</Text>
                 <Text style={styles.cardTag}>{item.recommendation.platforms.join(', ')}</Text>
               </View>
 
@@ -274,7 +274,7 @@ export default function ChatScreen({
                   onPress={() => handleSaveToggle(item.recommendation!)}
                 >
                   <Text style={styles.saveBtnText}>
-                    {savedGameIds.has(item.recommendation.gameId) ? '✓ Saved' : '+ Library'}
+                    {savedGameIds.has(item.recommendation.gameId) ? '\u2713 Saved' : '+ Library'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -282,7 +282,6 @@ export default function ChatScreen({
           )}
         </View>
 
-        {/* User Avatar */}
         {isUser && (
           <View style={styles.userAvatarCircle}>
             <Text style={styles.userInitial}>U</Text>
@@ -313,7 +312,6 @@ export default function ChatScreen({
                   </View>
                 </View>
 
-                {/* Standardized Hoverable Circular Close Button */}
                 <Pressable
                   style={({ hovered }: any) => [
                     styles.modalCloseBtn,
@@ -321,7 +319,7 @@ export default function ChatScreen({
                   ]}
                   onPress={onClose}
                 >
-                  <Text style={styles.modalCloseText}>✕</Text>
+                  <Text style={styles.modalCloseText}>\u2715</Text>
                 </Pressable>
               </View>
 
@@ -334,7 +332,7 @@ export default function ChatScreen({
                 contentContainerStyle={styles.messageList}
               />
 
-              {/* Quick Filter Chips with Hover Effects */}
+              {/* Quick Filter Chips */}
               <View style={styles.filterSection}>
                 <FlatList
                   horizontal
@@ -376,7 +374,7 @@ export default function ChatScreen({
                 <TextInput
                   style={styles.input}
                   placeholder="Ask Vector for games by playtime or mood..."
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor={colors.textSubtle}
                   value={inputText}
                   onChangeText={setInputText}
                   onSubmitEditing={() => handleSendMessage()}
@@ -390,7 +388,7 @@ export default function ChatScreen({
                   disabled={!inputText.trim() || isLoading}
                 >
                   {isLoading ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <ActivityIndicator color={colors.white} size="small" />
                   ) : (
                     <Text style={styles.sendButtonText}>Send</Text>
                   )}
@@ -418,7 +416,7 @@ export default function ChatScreen({
                           ]}
                           onPress={() => setSelectedGameForModal(null)}
                         >
-                          <Text style={styles.modalCloseText}>✕</Text>
+                          <Text style={styles.modalCloseText}>\u2715</Text>
                         </Pressable>
                       </View>
 
@@ -461,7 +459,7 @@ export default function ChatScreen({
 }
 
 const styles = StyleSheet.create({
-  screenWrapper: { flex: 1, backgroundColor: '#090D16' },
+  screenWrapper: { flex: 1, backgroundColor: colors.background },
   keyboardContainer: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
   header: {
     flexDirection: 'row',
@@ -470,20 +468,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: colors.surface,
   },
   headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headerTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '700' },
-  headerSub: { color: '#94A3B8', fontSize: 11 },
+  headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
+  headerSub: { color: colors.textMuted, fontSize: 11 },
 
-  /* Avatars */
   assistantAvatarCircle: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#312E81',
+    backgroundColor: colors.primarySubtle,
     borderWidth: 1.5,
-    borderColor: '#6366F1',
+    borderColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 8,
@@ -493,15 +490,15 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#38BDF8',
+    backgroundColor: colors.accentSky,
   },
   assistantAvatarCircleSmall: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#312E81',
+    backgroundColor: colors.primarySubtle,
     borderWidth: 1.5,
-    borderColor: '#6366F1',
+    borderColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -509,117 +506,113 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#38BDF8',
+    backgroundColor: colors.accentSky,
   },
   userAvatarCircle: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#334155',
+    backgroundColor: colors.border,
     borderWidth: 1.5,
-    borderColor: '#475569',
+    borderColor: colors.borderLight,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
     marginTop: 2,
   },
-  userInitial: { color: '#F8FAFC', fontSize: 13, fontWeight: 'bold' },
+  userInitial: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
 
-  /* Close Button Hover */
   modalCloseBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   modalCloseBtnHover: {
-    backgroundColor: '#EF4444',
+    backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
   } as any,
-  modalCloseText: { color: '#F8FAFC', fontSize: 14, fontWeight: 'bold' },
+  modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
 
-  /* Messages */
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
   assistantRow: { justifyContent: 'flex-start' },
   bubble: { maxWidth: '80%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
-  userBubble: { backgroundColor: '#4F46E5', borderBottomRightRadius: 2 },
-  assistantBubble: { backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#334155', borderBottomLeftRadius: 2 },
+  userBubble: { backgroundColor: colors.primary, borderBottomRightRadius: 2 },
+  assistantBubble: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderBottomLeftRadius: 2 },
   bubbleText: { fontSize: 13, lineHeight: 19 },
-  userBubbleText: { color: '#FFFFFF' },
-  assistantBubbleText: { color: '#F8FAFC' },
+  userBubbleText: { color: colors.white },
+  assistantBubbleText: { color: colors.textPrimary },
 
-  recommendationCard: { marginTop: 10, backgroundColor: '#0F172A', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#334155' },
+  recommendationCard: { marginTop: 10, backgroundColor: colors.surfaceModal, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: colors.border },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   cardCoverThumb: { width: 38, height: 38, borderRadius: 6, marginRight: 10 },
-  cardCoverPlaceholder: { width: 38, height: 38, borderRadius: 6, backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  cardCoverPlaceholder: { width: 38, height: 38, borderRadius: 6, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   cardCoverIcon: { fontSize: 20 },
   cardHeaderDetails: { flex: 1 },
-  cardTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
-  cardRating: { color: '#F59E0B', fontSize: 11, fontWeight: '600', marginTop: 2 },
+  cardTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  cardRating: { color: colors.warning, fontSize: 11, fontWeight: '600', marginTop: 2 },
   cardMetaRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  cardTag: { fontSize: 11, color: '#94A3B8', backgroundColor: '#1E293B', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  cardRationale: { color: '#CBD5E1', fontSize: 12, lineHeight: 16, marginBottom: 10 },
-  rationaleLabel: { fontWeight: '700', color: '#818CF8' },
+  cardTag: { fontSize: 11, color: colors.textMuted, backgroundColor: colors.surface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16, marginBottom: 10 },
+  rationaleLabel: { fontWeight: '700', color: colors.linkText },
   cardActions: { flexDirection: 'row', gap: 8 },
   cardBtn: { flex: 1, paddingVertical: 7, borderRadius: 6, alignItems: 'center' },
-  detailsBtn: { backgroundColor: '#334155' },
-  detailsBtnText: { color: '#F8FAFC', fontSize: 12, fontWeight: '600' },
-  saveBtn: { backgroundColor: '#059669' },
-  savedBtn: { backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#059669' },
-  saveBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  detailsBtn: { backgroundColor: colors.border },
+  detailsBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
+  saveBtn: { backgroundColor: colors.successHover },
+  savedBtn: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.successHover },
+  saveBtnText: { color: colors.white, fontSize: 12, fontWeight: '600' },
 
-  /* Filter Chips */
-  filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#1E293B' },
+  filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.surface },
   filterList: { paddingHorizontal: 16, gap: 8, paddingVertical: 4 },
   filterChip: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   filterChipHover: {
-    borderColor: '#818CF8',
+    borderColor: colors.linkText,
     transform: [{ translateY: -2 }],
   } as any,
-  filterChipActive: { backgroundColor: '#4F46E5', borderColor: '#6366F1' },
-  filterChipText: { color: '#94A3B8', fontSize: 11, fontWeight: '500' },
-  filterChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
+  filterChipText: { color: colors.textMuted, fontSize: 11, fontWeight: '500' },
+  filterChipTextActive: { color: colors.white, fontWeight: '700' },
 
-  /* Input Row */
   inputContainer: {
     flexDirection: 'row',
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 16,
-    backgroundColor: '#090D16',
+    backgroundColor: colors.background,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: colors.surface,
     gap: 8,
     alignItems: 'center',
   },
   input: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 9,
-    color: '#F8FAFC',
+    color: colors.textPrimary,
     fontSize: 13,
   },
   sendButton: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 20,
@@ -627,12 +620,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: 64,
   },
-  sendButtonDisabled: { backgroundColor: '#334155', opacity: 0.7 },
-  sendButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  sendButtonDisabled: { backgroundColor: colors.border, opacity: 0.7 },
+  sendButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
 
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: colors.overlayDim,
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
     paddingBottom: 90,
@@ -642,10 +635,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     height: '75%',
-    backgroundColor: '#090D16',
+    backgroundColor: colors.background,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: colors.surface,
     overflow: 'hidden',
     elevation: 10,
     shadowColor: '#000',
@@ -655,7 +648,7 @@ const styles = StyleSheet.create({
   },
   detailsModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: colors.overlayModal,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -664,10 +657,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '80%',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   modalHeaderRow: {
@@ -676,14 +669,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#334155',
+    borderBottomColor: colors.border,
   },
-  modalTitle: { fontSize: 16, fontWeight: '700', color: '#F8FAFC', flex: 1 },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary, flex: 1 },
   modalBody: { padding: 16 },
-  modalGenre: { fontSize: 12, color: '#94A3B8', marginBottom: 10 },
-  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: '#818CF8', textTransform: 'uppercase', marginTop: 10, marginBottom: 4 },
-  modalPlatformsText: { color: '#CBD5E1', fontSize: 12, marginBottom: 8 },
-  modalRationaleBox: { backgroundColor: '#0F172A', padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#818CF8', marginBottom: 10 },
-  modalRationaleText: { color: '#CBD5E1', fontSize: 12, lineHeight: 18 },
-  modalDescText: { color: '#94A3B8', fontSize: 12, lineHeight: 17, marginBottom: 14 },
+  modalGenre: { fontSize: 12, color: colors.textMuted, marginBottom: 10 },
+  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: colors.linkText, textTransform: 'uppercase', marginTop: 10, marginBottom: 4 },
+  modalPlatformsText: { color: colors.textBody, fontSize: 12, marginBottom: 8 },
+  modalRationaleBox: { backgroundColor: colors.surfaceModal, padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: colors.linkText, marginBottom: 10 },
+  modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
+  modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
 });

@@ -2,68 +2,74 @@
 to reduce repetition
 */
 
-import { useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text
-} from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { colors } from '../themes/colors';
 
-/** Interface for the Badge -
- * Properties and actions are set
- * by the parent component
- *
- */
-interface BadgeProps {
+export interface BadgeProps {
   badgeLabel?: string;
+  selected?: boolean;
+  onPress?: () => void;
 }
 
+export default function Badge({ badgeLabel, selected, onPress }: BadgeProps) {
+  const [internalSelected, setInternalSelected] = useState<boolean>(false);
+  const isSelected = selected !== undefined ? selected : internalSelected;
 
+  const handlePress = () => {
+    if (onPress) {
+      onPress();
+    } else {
+      setInternalSelected(!internalSelected);
+    }
+  };
 
-export default function Badge({badgeLabel}: BadgeProps ) {
-  /* State Variables and Handlers */
-  // Selected state and setter
-  const [isSelected, setIsSelected] = useState<boolean>(false);
-
-
-
-  /* Component Rendering (JSX) */
   return (
-    // Style changes according to badge state
-    <Pressable style={
-      ({hovered}: any) =>
-      [
+    <Pressable
+      style={({ hovered }: any) => [
         styles.default,
         hovered && styles.hovered,
-        isSelected && styles.selected
-      ]} onPress={() => setIsSelected(!isSelected)} >
-      <Text style={styles.defaultText}>{badgeLabel ? badgeLabel : "Badge"}</Text>
+        isSelected && styles.selected,
+      ]}
+      onPress={handlePress}
+    >
+      <Text style={[styles.defaultText, isSelected && styles.selectedText]}>
+        {badgeLabel || 'Badge'}
+      </Text>
     </Pressable>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   default: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
     cursor: 'pointer',
     transitionProperty: 'transform, border-color, background-color',
     transitionDuration: '150ms',
-    alignItems: "center",
-    width: "fit-content"
-  } as any, // Default style for a badge
-  defaultText: {color: colors.textMuted}, // Default Text color
+    alignItems: 'center',
+    width: 'fit-content',
+  } as any,
+  defaultText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   hovered: {
-        borderColor: colors.,
-        transform: [{ scale: "1.05" }],
-        backgroundColor: colors.surface,
-  } as any, // Style for a hovered badge
+    borderColor: colors.linkText,
+    transform: [{ scale: '1.05' }],
+    backgroundColor: colors.surfaceHover,
+  } as any,
   selected: {
-    backgroundColor:
-  } // Style for a selected/active badge
-})
+    backgroundColor: colors.primary,
+    borderColor: colors.primaryLight,
+  },
+  selectedText: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+});
