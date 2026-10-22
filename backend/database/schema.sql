@@ -83,6 +83,9 @@ CREATE TABLE games (
     developer VARCHAR(150) NULL,
     publisher VARCHAR(150) NULL,
     release_date DATE NULL,
+    metacritic TINYINT UNSIGNED NULL,
+    website VARCHAR(2048) NULL,
+    CONSTRAINT chk_games_metacritic CHECK (metacritic BETWEEN 0 AND 100),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     UNIQUE (api_source, external_api_id)
@@ -189,6 +192,7 @@ CREATE TABLE recommendations (
     game_id INT NOT NULL,
     rank_position INT NOT NULL,
     recommendation_reason TEXT NOT NULL,
+    INDEX idx_recommendations_user_created (user_id, created_at, recommendation_id),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     FOREIGN KEY (user_id)

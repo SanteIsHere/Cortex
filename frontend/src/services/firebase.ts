@@ -1,7 +1,14 @@
 // frontend/src/services/firebase.ts
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getAuth, Auth } from 'firebase/auth';
+import { getAuth, connectAuthEmulator, Auth } from 'firebase/auth';
 
+const localTest = process.env.EXPO_PUBLIC_FIREBASE_LOCAL_TEST === 'true';
+if (localTest && (process.env.NODE_ENV !== 'development' || process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID !== 'demo-gamefinder-local' ||
+    process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL !== 'http://127.0.0.1:9100' ||
+    process.env.EXPO_PUBLIC_API_URL !== 'http://127.0.0.1:5052/api')) {
+  throw new Error('Unsafe local Firebase frontend configuration.');
+}
+if (!localTest && process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL) throw new Error('Emulator requires explicit local opt-in.');
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
@@ -11,6 +18,8 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
 };
 
+if (localTest && (getApps().length || !firebaseConfig.apiKey)) throw new Error('Local Firebase requires a fresh app and explicit local API key.');
+
 let app: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 
@@ -19,7 +28,9 @@ if (firebaseConfig.apiKey && firebaseConfig.apiKey.length > 0) {
   try {
     app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
     authInstance = getAuth(app);
+    if (localTest) connectAuthEmulator(authInstance, 'http://127.0.0.1:9100');
   } catch (err) {
+    if (localTest) throw err;
     console.warn('[Firebase Init Warning] Failed to initialize Firebase client SDK:', err);
   }
 } else {

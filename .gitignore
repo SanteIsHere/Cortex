@@ -5,7 +5,15 @@ package-lock.json
 # Environment files
 .env
 .env.local
+.env.*
+!.env.example
 *.env
+*.pem
+*.key
+*.p12
+*service-account*.json
+*serviceAccount*.json
+.firebase/
 
 # Expo & Build Artifacts
 .expo/
@@ -24,3 +32,8 @@ npm-debug.log*
 .repomix*
 repomix*
 *.xml
+
+# Local dependency caches and disposable database-test credentials
+.npm-cache/
+.test-runtime-*/
+.test-config-*/

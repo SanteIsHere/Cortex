@@ -1,157 +1,73 @@
-// backend/src/routes/recommendations.ts
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
 import { searchGames, getGameDetails } from '../services/rawgService';
 import pool from '../config/dbConn';
-import { cacheGameByDemand } from '../services/cacheService';
 import { auth } from '../config/firebase';
-import { getOrCreateUser } from './auth';
-
+import { users } from '../services/users';
+import { DatabaseError } from '../database/errors';
+import { databaseFailure } from '../database/http';
+import { persistRecommendation } from '../services/recommendationPersistence';
 export const recommendationsRouter = Router();
-
-async function getOptionalUserId(req: Request): Promise<number | null> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) return null;
-  const token = authHeader.split(' ')[1];
-  try {
-    const decodedToken = await auth.verifyIdToken(token);
-    const user = await getOrCreateUser(decodedToken.uid, decodedToken.email);
-    return user.user_id;
-  } catch {
-    return null;
-  }
+async function optionalUser(req: Request): Promise<number | null> {
+  if (!req.headers.authorization) return null;
+  const header = req.headers.authorization;
+  if (!header.startsWith('Bearer ')) throw new DatabaseError(401, 'INVALID_TOKEN', 'Invalid authentication token.');
+  let decoded;
+  try { decoded = await auth.verifyIdToken(header.slice(7)); }
+  catch { throw new DatabaseError(401, 'INVALID_TOKEN', 'Invalid authentication token.'); }
+  return (await users.ensure(decoded.uid, decoded.email)).user.user_id;
 }
-
-const chatRequestSchema = z.object({
-  message: z.string().optional(),
-  prompt: z.string().optional(),
-  filter: z.string().nullable().optional(),
-}).refine((data) => (data.message && data.message.trim().length > 0) || (data.prompt && data.prompt.trim().length > 0), {
-  message: 'A non-empty message or prompt is required',
-});
-
+const chatRequest = z.object({ message: z.string().max(10000).optional(), prompt: z.string().max(10000).optional(), filter: z.string().max(200).nullish() })
+  .refine(value => Boolean((value.message || value.prompt)?.trim()));
 recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
-  const parseResult = chatRequestSchema.safeParse(req.body);
-  if (!parseResult.success) {
-    res.status(400).json({ error: parseResult.error.flatten() });
-    return;
-  }
-
-  const userQuery = (parseResult.data.message || parseResult.data.prompt)!.trim();
-  const filter = parseResult.data.filter || undefined;
-
+  const parsed = chatRequest.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'A non-empty message or prompt is required.' }); return; }
   try {
-    const geminiResult = await getGameRecommendation({ message: userQuery, filter });
-    let gameData: any = null;
-    let internalGameId: number | null = null;
-
-    if (geminiResult.gameTitle) {
+    const userId = await optionalUser(req);
+    const result = await getGameRecommendation({ message: (parsed.data.message || parsed.data.prompt)!.trim(), filter: parsed.data.filter || undefined });
+    let details: Awaited<ReturnType<typeof getGameDetails>> | null = null;
+    if (result.gameTitle) {
       try {
-        const rawgResults = await searchGames(geminiResult.gameTitle);
-        if (rawgResults.games && rawgResults.games.length > 0) {
-          const bestMatch = rawgResults.games[0];
-          gameData = await getGameDetails(bestMatch.external_api_id);
-          internalGameId = await cacheGameByDemand({
-            id: gameData.external_api_id,
-            name: gameData.title,
-            description_raw: gameData.description,
-            background_image: gameData.cover_image_url,
-            cover_image_url: gameData.cover_image_url,
-            released: gameData.release_date,
-            playtime: gameData.playtime,
-            genres: gameData.genre ? gameData.genre.split(', ').map((name: string) => ({ name })) : [],
-            platforms: gameData.platforms ? gameData.platforms.split(', ').map((name: string) => ({ platform: { name } })) : [],
-          });
-        }
-      } catch (rawgErr) {
-        console.warn('RAWG lookup/caching fallback:', rawgErr);
-      }
+        const matches = await searchGames(result.gameTitle);
+        if (matches.games[0]) details = await getGameDetails(matches.games[0].external_api_id);
+      } catch { /* The assistant reply remains useful even without catalog data. */ }
     }
-
-    const userId = await getOptionalUserId(req);
-    let recommendationId: number | null = null;
-    if (userId && internalGameId) {
-      try {
-        const [insertResult]: any = await pool.query(
-          `INSERT INTO recommendations (user_id, game_id, rank_position, recommendation_reason)
-           VALUES (?, ?, 1, ?)`,
-          [userId, internalGameId, geminiResult.matchRationale || 'Recommended based on your preferences.']
-        );
-        recommendationId = insertResult.insertId;
-      } catch (dbErr) {
-        console.error('Failed to persist recommendation into MySQL:', dbErr);
-      }
-    }
-
-    res.json({
-      reply: geminiResult.reply,
-      recommendation: geminiResult.gameTitle
-        ? {
-            recommendationId,
-            gameId: internalGameId || 101,
-            title: gameData?.title || geminiResult.gameTitle,
-            rating: gameData?.rating ?? 4.5,
-            coverUrl: gameData?.cover_image_url || undefined,
-            sessionLength: geminiResult.sessionLength || filter || '30 mins',
-            platforms: gameData?.platforms ? gameData.platforms.split(', ') : (geminiResult.platforms || ['PC']),
-            matchRationale: geminiResult.matchRationale || 'Recommended based on your preferences.',
-          }
-        : undefined,
+    const { gameId, recommendationId, persistence } = await persistRecommendation(pool, userId, details ? {
+      id: details.external_api_id, name: details.title, description_raw: details.description,
+      cover_image_url: details.cover_image_url, released: details.release_date, playtime: details.playtime,
+      age_rating: details.age_rating, developer: details.developers, publisher: details.publishers,
+      metacritic: details.metacritic, website: details.website,
+      genres: details.genre.split(', ').filter(Boolean).map(name => ({ name })),
+      platforms: details.platforms.split(', ').filter(Boolean).map(name => ({ platform: { name } })),
+    } : null, result.matchRationale || 'Recommended based on your preferences.', getGameDetails);
+    res.json({ reply: result.reply, persistence,
+      recommendation: result.gameTitle ? {
+        recommendationId, gameId, external_api_id: details?.external_api_id || null,
+        title: details?.title || result.gameTitle, rating: 4.5,
+        coverUrl: details?.cover_image_url || undefined,
+        description: details?.description, genre: details?.genre,
+        sessionLength: result.sessionLength || parsed.data.filter || '30 mins',
+        platforms: details?.platforms ? details.platforms.split(', ') : (result.platforms || ['PC']),
+        matchRationale: result.matchRationale || 'Recommended based on your preferences.',
+      } : undefined,
     });
   } catch (error) {
-    console.error('Recommendations route error:', error);
-    res.status(500).json({ reply: "I'm having trouble retrieving recommendations right now." });
+    if (error instanceof DatabaseError) databaseFailure(res, error);
+    else res.status(500).json({ error: 'Recommendation request failed.', reply: "I'm having trouble retrieving recommendations right now." });
   }
 });
-
-// GET /api/recommendations/recent
 recommendationsRouter.get('/recent', async (req: Request, res: Response) => {
-  const userId = await getOptionalUserId(req);
-  if (!userId) {
-    res.status(401).json({ error: 'Unauthorized' });
-    return;
-  }
-
   try {
-    const [rows]: any = await pool.query(
-      `SELECT r.recommendation_id, r.recommendation_reason, r.created_at,
-              g.game_id, g.external_api_id, g.title, g.cover_image_url,
-              GROUP_CONCAT(DISTINCT gen.name SEPARATOR ', ') AS genres,
-              GROUP_CONCAT(DISTINCT p.name SEPARATOR ', ') AS platforms
-       FROM recommendations r
-       JOIN games g ON r.game_id = g.game_id
-       LEFT JOIN game_genres gg ON g.game_id = gg.game_id
-       LEFT JOIN genres gen ON gg.genre_id = gen.genre_id
-       LEFT JOIN game_platforms gp ON g.game_id = gp.game_id
-       LEFT JOIN platforms p ON gp.platform_id = p.platform_id
-       WHERE r.user_id = ?
-       GROUP BY r.recommendation_id
-       ORDER BY r.created_at DESC
-       LIMIT 10`,
-      [userId]
-    );
-
-    // Auto-repair any recommendation whose cached game image was null
-    for (const item of rows) {
-      if (!item.cover_image_url && item.external_api_id) {
-        try {
-          const fresh = await getGameDetails(item.external_api_id);
-          if (fresh.cover_image_url) {
-            item.cover_image_url = fresh.cover_image_url;
-            await pool.query('UPDATE games SET cover_image_url = ? WHERE game_id = ?', [
-              fresh.cover_image_url,
-              item.game_id,
-            ]);
-          }
-        } catch (repairErr) {
-          console.warn(`Could not backfill recommendation image for game ${item.title}:`, repairErr);
-        }
-      }
-    }
-
+    const userId = await optionalUser(req);
+    if (!userId) { res.status(401).json({ error: 'Unauthorized' }); return; }
+    const [rows] = await pool.query(
+      `SELECT r.recommendation_id, r.user_id, r.rank_position, r.recommendation_reason, r.created_at, g.game_id, g.external_api_id, g.title, g.cover_image_url,
+       g.average_playtime_hours AS playtime, g.metacritic, g.website,
+       (SELECT GROUP_CONCAT(gen.name ORDER BY gen.name SEPARATOR ', ') FROM game_genres gg JOIN genres gen ON gen.genre_id = gg.genre_id WHERE gg.game_id = g.game_id) AS genres,
+       (SELECT GROUP_CONCAT(p.name ORDER BY p.name SEPARATOR ', ') FROM game_platforms gp JOIN platforms p ON p.platform_id = gp.platform_id WHERE gp.game_id = g.game_id) AS platforms
+       FROM recommendations r JOIN games g ON g.game_id = r.game_id
+       WHERE r.user_id = ? ORDER BY r.created_at DESC, r.recommendation_id DESC LIMIT 10`, [userId]);
     res.json({ recommendations: rows });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch recommendations' });
-  }
+  } catch (error) { databaseFailure(res, error); }
 });

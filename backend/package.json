@@ -6,7 +6,12 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "test": "tsx --test tests/unit.test.ts tests/frontend-contracts.test.ts",
+    "test:integration": "tsx --test tests/mysql.integration.test.ts",
+    "db:inspect": "tsx src/database/migrate.ts inspect",
+    "db:migrate": "tsx src/database/migrate.ts apply",
+    "db:baseline": "tsx src/database/migrate.ts baseline"
   },
   "dependencies": {
     "@google/genai": "^2.24.0",

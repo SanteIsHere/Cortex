@@ -1,4 +1,4 @@
-// types/schema.ts (5-Table Relational Schema & API Contracts)
+// Normalized 11-table schema entities and explicit hydrated API contracts.
 
 // ==========================================
 // 1. Domain Enums & Literal Types
@@ -33,9 +33,7 @@ export interface User {
 export interface UserPreferences {
     preference_id: number;
     user_id: number;
-    preferred_genres?: string | null;
-    preferred_platforms?: string | null;
-    preferred_difficulty?: DifficultyPreference;
+    preferred_difficulty: DifficultyPreference;
     available_time_minutes?: number | null;
     created_at: string;
     updated_at: string;
@@ -50,8 +48,8 @@ export interface GameCatalog {
     api_source: ApiCatalogSource;         // Source provider
     title: string;
     description?: string | null;
-    genres?: string | null;               // Comma-separated genres
-    platforms?: string | null;            // Comma-separated platforms
+    genres?: string | null; // Joined projection; not a games table column.               // Comma-separated genres
+    platforms?: string | null; // Joined projection; not a games table column.            // Comma-separated platforms
     cover_image_url?: string | null;
     difficulty?: GameDifficulty | null;
     average_playtime_hours?: number | null;
@@ -60,6 +58,8 @@ export interface GameCatalog {
     developer?: string | null;
     publisher?: string | null;
     release_date?: string | null;
+    metacritic?: number | null;
+    website?: string | null;
     created_at: string;
 }
 
@@ -102,20 +102,39 @@ export interface HealthCheckResponse {
 
 // User library item joined with game catalog details for screen rendering
 export interface UserLibraryItemResponse extends UserGameLibrary {
-    game: GameCatalog;
+    game_id: number;
+    external_api_id: string;
+    title: string;
+    genres?: string | null;
+    platforms?: string | null;
+    playtime?: number | null;
+    metacritic?: number | null;
+    website?: string | null;
 }
 
 // Recommendation joined with game details for recommendation cards
 export interface RecommendationResponse extends Recommendation {
-    game: GameCatalog;
+    game_id: number;
+    external_api_id: string;
+    title: string;
+    genres?: string | null;
+    platforms?: string | null;
+    playtime?: number | null;
+    metacritic?: number | null;
+    website?: string | null;
 }
 
 // Payload contract when submitting/updating a library entry
 export interface UpdateLibraryEntryPayload {
-    game_id: number;
+    game: import('../database/validation').GameInput;
     status?: LibraryStatus;
-    rating?: number | null;
-    sentiment?: UserSentiment;
-    review_text?: string | null;
-    is_review_public?: boolean;
 }
+
+export interface Genre { genre_id: number; name: string; }
+export interface Platform { platform_id: number; name: string; }
+export interface GameGenre { game_id: number; genre_id: number; }
+export interface GamePlatform { game_id: number; platform_id: number; }
+export interface UserPreferredGenre { user_id: number; genre_id: number; }
+export interface UserPlatform { user_id: number; platform_id: number; }
+export interface HydratedGame extends GameCatalog { genres?: string | null; platforms?: string | null; }
+export interface HydratedUserPreferences extends UserPreferences { preferred_genres: string[]; preferred_platforms: string[]; }

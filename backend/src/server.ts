@@ -9,6 +9,8 @@ import { searchGames, browseGames, getGameDetails } from './services/rawgService
 import pool from './config/dbConn';
 import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
+import { users } from './services/users';
+import { databaseFailure } from './database/http';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -119,11 +121,10 @@ app.get('/api/test-auth', authenticateUser, (req: AuthenticatedRequest, res: Res
 
 app.get('/api/test-db', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const firebaseId = req.user?.uid;
-    const [userRows]: any = await pool.query('SELECT role FROM users WHERE firebase_id = ?', [firebaseId]);
+    const user = await users.find(req.user!.uid);
 
     // User was not found or user is not an admin
-    if (userRows.length === 0 || userRows[0].role !== 'admin') {
+    if (!user || user.role !== 'admin') {
       res.status(403).json({ error: 'Forbidden: Admin access required.' });
       return;
     }
@@ -131,10 +132,10 @@ app.get('/api/test-db', authenticateUser, async (req: AuthenticatedRequest, res:
     const [rows] = await pool.query('SELECT 1 + 1 AS solution');
     res.json({ status: 'connected', result: rows });
   } catch (err: any) {
-    res.status(500).json({ status: 'error', message: err.message });
+    databaseFailure(res, err);
   }
 });
 
-app.listen(PORT, () => {
+app.listen({ port: Number(PORT), host: process.env.DATABASE_MODE === 'local-test' ? '127.0.0.1' : undefined }, () => {
   console.log(`Backend server running on http://localhost:${PORT}`);
 });
