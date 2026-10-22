@@ -1,4 +1,4 @@
-// frontend/src/utils/gameAdapter.ts
+
 import { CatalogGameCardItem } from '../types/schema';
 
 export function normalizeToGameCard(raw: any): CatalogGameCardItem {

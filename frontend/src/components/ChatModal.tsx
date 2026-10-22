@@ -244,12 +244,12 @@ export default function ChatScreen({
                 )}
                 <View style={styles.cardHeaderDetails}>
                   <Text style={styles.cardTitle}>{item.recommendation.title}</Text>
-                  <Text style={styles.cardRating}>\u2605 {item.recommendation.rating} / 5</Text>
+                  <Text style={styles.cardRating}>★ {item.recommendation.rating} / 5</Text>
                 </View>
               </View>
 
               <View style={styles.cardMetaRow}>
-                <Text style={styles.cardTag}>\u23f1 {item.recommendation.sessionLength}</Text>
+                <Text style={styles.cardTag}>⏱ {item.recommendation.sessionLength}</Text>
                 <Text style={styles.cardTag}>{item.recommendation.platforms.join(', ')}</Text>
               </View>
 
@@ -274,7 +274,7 @@ export default function ChatScreen({
                   onPress={() => handleSaveToggle(item.recommendation!)}
                 >
                   <Text style={styles.saveBtnText}>
-                    {savedGameIds.has(item.recommendation.gameId) ? '\u2713 Saved' : '+ Library'}
+                    {savedGameIds.has(item.recommendation.gameId) ? '✓ Saved' : '+ Library'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -319,7 +319,7 @@ export default function ChatScreen({
                   ]}
                   onPress={onClose}
                 >
-                  <Text style={styles.modalCloseText}>\u2715</Text>
+                  <Text style={styles.modalCloseText}>✕</Text>
                 </Pressable>
               </View>
 
@@ -416,7 +416,7 @@ export default function ChatScreen({
                           ]}
                           onPress={() => setSelectedGameForModal(null)}
                         >
-                          <Text style={styles.modalCloseText}>\u2715</Text>
+                          <Text style={styles.modalCloseText}>✕</Text>
                         </Pressable>
                       </View>
 

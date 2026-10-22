@@ -59,9 +59,9 @@ const GENRE_LIST = [
 
 const PLAYTIME_FILTERS = [
   { label: 'All Playtimes', value: '' },
-  { label: '\u23f1 Short (< 10h)', value: '1,10' },
-  { label: '\u23f1 Medium (10-30h)', value: '10,30' },
-  { label: '\u23f1 Long (30h+)', value: '30,100' },
+  { label: '⏱ Short (< 10h)', value: '1,10' },
+  { label: '⏱ Medium (10-30h)', value: '10,30' },
+  { label: '⏱ Long (30h+)', value: '30,100' },
 ];
 
 const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
@@ -350,7 +350,7 @@ export default function CatalogScreen({
                   onPress={() => toggleGenre(genre)}
                 >
                   <Text style={[styles.genreText, isSelected && styles.genreTextActive]}>
-                    {isSelected ? `\u2713 ${genre}` : genre}
+                    {isSelected ? `✓ ${genre}` : genre}
                   </Text>
                 </Pressable>
               );
@@ -364,7 +364,7 @@ export default function CatalogScreen({
             ]}
             onPress={onNavigateBack}
           >
-            <Text style={styles.backBtnText}>\u2039 Back</Text>
+            <Text style={styles.backBtnText}>‹ Back</Text>
           </Pressable>
         </View>
 
@@ -415,7 +415,7 @@ export default function CatalogScreen({
               }}
             >
               <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
-                {excludeAdult ? '\U0001f6e1\ufe0f SFW Only' : '\u26a0\ufe0f NSFW Included'}
+                {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Included'}
               </Text>
             </Pressable>
 
@@ -507,7 +507,7 @@ export default function CatalogScreen({
               disabled={!hasPrev || currentPage === 1}
               onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
             >
-              <Text style={styles.pageBtnText}>\u2039 Previous</Text>
+              <Text style={styles.pageBtnText}>‹ Previous</Text>
             </Pressable>
 
             <Text style={styles.pageIndicator}>Page {currentPage}</Text>
@@ -521,7 +521,7 @@ export default function CatalogScreen({
               disabled={!hasMore}
               onPress={() => setCurrentPage((p) => p + 1)}
             >
-              <Text style={styles.pageBtnText}>Next \u203a</Text>
+              <Text style={styles.pageBtnText}>Next ›</Text>
             </Pressable>
           </View>
         </View>
@@ -541,7 +541,7 @@ export default function CatalogScreen({
                   ]}
                   onPress={() => setSelectedGame(null)}
                 >
-                  <Text style={styles.modalCloseText}>\u2715</Text>
+                  <Text style={styles.modalCloseText}>✕</Text>
                 </Pressable>
               </View>
 
@@ -589,7 +589,7 @@ export default function CatalogScreen({
                             onPress={() => handleSaveToLibrary(opt.value)}
                           >
                             <Text style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}>
-                              {isSelected ? `\u2713 ${opt.label}` : opt.label}
+                              {isSelected ? `✓ ${opt.label}` : opt.label}
                             </Text>
                           </Pressable>
                         );

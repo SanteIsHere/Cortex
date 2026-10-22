@@ -90,7 +90,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
           <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>\u2039 Back to App</Text>
+            <Text style={styles.backBtnText}>‹ Back to App</Text>
           </TouchableOpacity>
 
           <View style={styles.headerRow}>

@@ -136,7 +136,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
         {/* Header Bar */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>\u2039 Back</Text>
+            <Text style={styles.backBtnText}>‹ Back</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>My Game Library</Text>
           <View style={{ width: 40 }} />
@@ -188,7 +188,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                   </View>
 
                   <Text style={styles.cardMeta} numberOfLines={1}>
-                    {item.genres || 'Action'} \u2022 {item.platforms || 'Multiplatform'}
+                    {item.genres || 'Action'} • {item.platforms || 'Multiplatform'}
                   </Text>
 
                   {item.description ? (
@@ -198,7 +198,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                   ) : null}
 
                   {item.playtime ? (
-                    <Text style={styles.cardPlaytime}>\u23f1 ~{item.playtime} hrs</Text>
+                    <Text style={styles.cardPlaytime}>⏱ ~{item.playtime} hrs</Text>
                   ) : null}
                 </View>
 
@@ -229,7 +229,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                 <View style={styles.modalHeader}>
                   <Text style={styles.modalTitle} numberOfLines={1}>{selectedGame.title}</Text>
                   <TouchableOpacity onPress={() => setSelectedGame(null)}>
-                    <Text style={styles.modalCloseText}>\u2715</Text>
+                    <Text style={styles.modalCloseText}>✕</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -262,7 +262,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                           onPress={() => handleUpdateStatus(selectedGame.game_id, opt.value)}
                         >
                           <Text style={[styles.statusPillText, isSelected && styles.statusPillTextActive]}>
-                            {isSelected ? `\u2713 ${opt.label}` : opt.label}
+                            {isSelected ? `✓ ${opt.label}` : opt.label}
                           </Text>
                         </TouchableOpacity>
                       );

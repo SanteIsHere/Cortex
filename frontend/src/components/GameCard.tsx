@@ -56,7 +56,7 @@ export default function GameCard({
     }
   };
 
-  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' \u2022 ') : 'General';
+  const primaryGenre = game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
   const primaryPlatform = game.platforms && game.platforms.length > 0 ? game.platforms[0] : 'Multiplatform';
 
   return (
@@ -76,7 +76,7 @@ export default function GameCard({
         />
       ) : (
         <View style={[styles.coverImage, compact && styles.compactCoverImage, styles.imagePlaceholder]}>
-          <Text style={styles.placeholderText}>\U0001f3ae No Image</Text>
+          <Text style={styles.placeholderText}>🎮 No Image</Text>
         </View>
       )}
 
@@ -88,7 +88,7 @@ export default function GameCard({
           </Text>
           {game.rating ? (
             <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>\u2605 {Number(game.rating).toFixed(1)}</Text>
+              <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
             </View>
           ) : null}
         </View>
@@ -102,12 +102,12 @@ export default function GameCard({
         <View style={styles.badgeRow}>
           {game.playtime ? (
             <View style={styles.sessionBadge}>
-              <Text style={styles.badgeLabel}>\u23f1 ~{game.playtime}h</Text>
+              <Text style={styles.badgeLabel}>⏱ ~{game.playtime}h</Text>
             </View>
           ) : null}
           <View style={styles.platformBadge}>
             <Text style={styles.badgeLabel} numberOfLines={1}>
-              \U0001f4bb {primaryPlatform}
+              💻 {primaryPlatform}
             </Text>
           </View>
         </View>

@@ -29,12 +29,12 @@ interface HomeScreenProps {
 }
 
 const GENRE_SECTIONS = [
-  { label: '\U0001f525 Top Action Games', slug: 'action' },
-  { label: '\u2694\ufe0f Top RPG Games', slug: 'role-playing-games-rpg' },
-  { label: '\U0001f5fa\ufe0f Top Adventure Games', slug: 'adventure' },
-  { label: '\U0001f3af Top Shooter Games', slug: 'shooter' },
-  { label: '\U0001f9e0 Top Strategy Games', slug: 'strategy' },
-  { label: '\u2728 Top Indie Games', slug: 'indie' },
+  { label: '🔥 Top Action Games', slug: 'action' },
+  { label: '⚔️ Top RPG Games', slug: 'role-playing-games-rpg' },
+  { label: '🗺️ Top Adventure Games', slug: 'adventure' },
+  { label: '🎯 Top Shooter Games', slug: 'shooter' },
+  { label: '🧠 Top Strategy Games', slug: 'strategy' },
+  { label: '✨ Top Indie Games', slug: 'indie' },
 ];
 
 const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
@@ -279,7 +279,7 @@ export default function HomeScreen({
                 ]}
                 onPress={onNavigateToAdmin}
               >
-                <Text style={styles.adminNavPillText}>\U0001f6e0\ufe0f Diagnostics</Text>
+                <Text style={styles.adminNavPillText}>🛠️ Diagnostics</Text>
               </Pressable>
             )}
 
@@ -290,7 +290,7 @@ export default function HomeScreen({
               ]}
               onPress={onNavigateToCatalog}
             >
-              <Text style={styles.catalogNavPillText}>Browse Catalog \u203a</Text>
+              <Text style={styles.catalogNavPillText}>Browse Catalog ›</Text>
             </Pressable>
 
             {authToken ? (
@@ -320,13 +320,13 @@ export default function HomeScreen({
         {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>\U0001f4da My Library</Text>
+            <Text style={styles.sectionTitle}>📚 My Library</Text>
             {authToken && (
               <Pressable
                 style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                 onPress={onNavigateToLibrary}
               >
-                <Text style={styles.seeAllText}>View all \u203a</Text>
+                <Text style={styles.seeAllText}>View all ›</Text>
               </Pressable>
             )}
           </View>
@@ -373,7 +373,7 @@ export default function HomeScreen({
               </View>
 
               <View style={styles.guestGateOverlay}>
-                <Text style={styles.gateIcon}>\U0001f512</Text>
+                <Text style={styles.gateIcon}>🔒</Text>
                 <Text style={styles.gateTitle}>Sign in to access your game library</Text>
                 <Text style={styles.gateSub}>
                   Save titles, organize your backlog, and track ratings across all your devices.
@@ -405,7 +405,7 @@ export default function HomeScreen({
                   style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                   onPress={onNavigateToCatalog}
                 >
-                  <Text style={styles.seeAllText}>Browse all \u203a</Text>
+                  <Text style={styles.seeAllText}>Browse all ›</Text>
                 </Pressable>
               </View>
 
@@ -462,7 +462,7 @@ export default function HomeScreen({
                   ]}
                   onPress={() => setSelectedGame(null)}
                 >
-                  <Text style={styles.modalCloseText}>\u2715</Text>
+                  <Text style={styles.modalCloseText}>✕</Text>
                 </Pressable>
               </View>
 
@@ -524,7 +524,7 @@ export default function HomeScreen({
                             <Text
                               style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}
                             >
-                              {isSelected ? `\u2713 ${opt.label}` : opt.label}
+                              {isSelected ? `✓ ${opt.label}` : opt.label}
                             </Text>
                           </Pressable>
                         );
@@ -543,7 +543,7 @@ export default function HomeScreen({
                     }}
                   >
                     <Text style={styles.guestPromptText}>
-                      \U0001f512 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
+                      🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
                     </Text>
                   </Pressable>
                 )}

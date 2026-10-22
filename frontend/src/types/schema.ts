@@ -1,4 +1,4 @@
-// frontend/src/types/schema.ts
+
 // Shared Data Models, 11-Table 3NF Database Entities, & API Payload Contracts
 
 // ==========================================

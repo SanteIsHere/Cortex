@@ -238,7 +238,7 @@ export default function AuthModal({
               ]}
               onPress={onClose}
             >
-              <Text style={styles.modalCloseText}>\u2715</Text>
+              <Text style={styles.modalCloseText}>✕</Text>
             </Pressable>
           </View>
 
@@ -289,7 +289,7 @@ export default function AuthModal({
           <Text style={styles.label}>Password</Text>
           <TextInput
             style={styles.input}
-            placeholder="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+            placeholder="••••••••••••"
             placeholderTextColor={colors.textSubtle}
             secureTextEntry
             autoCapitalize="none"
@@ -361,7 +361,7 @@ export default function AuthModal({
             {adminLoading ? (
               <ActivityIndicator color={colors.badgeText} size="small" />
             ) : (
-              <Text style={styles.adminBtnText}>\u2699\ufe0f Admin / Diagnostics Login</Text>
+              <Text style={styles.adminBtnText}>⚙️ Admin / Diagnostics Login</Text>
             )}
           </Pressable>
         </Pressable>
