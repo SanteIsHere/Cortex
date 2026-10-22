@@ -59,8 +59,8 @@ export default function ProfileScreen({ onNavBack }: ProfileScreenProps) {
         </View>
 
         { /* Button to trigger account deletion prompt */ }
-        <Pressable>
-          <Text>Delete Account?</Text>
+        <Pressable style={styles.deleteButton}>
+          <Text style={styles.deleteButtonTxt}>Delete Account?</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -87,11 +87,22 @@ const styles = StyleSheet.create(
     section: {
       padding: 10,
       color: colors.surface
-    }
-
+    },
     deleteButton: {
-
-
-    }
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      cursor: 'pointer',
+      transitionProperty: 'transform, border-color, background-color',
+      transitionDuration: '150ms',
+      alignItems: 'center',
+      width: 'fit-content',
+      backgroundColor: colors.dangerBg
+    },
+    deleteButtonTxt: {
+      color: colors.dangerText
+  }
 
   });
