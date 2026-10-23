@@ -26,9 +26,27 @@ app.use('/api/preferences', preferencesRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({
-    name: 'Video Game Recommendation API',
+    name: 'Cortex API',
     status: 'online',
     version: '1.0.0',
+    endpoints: {
+          system: ['GET /', 'GET /api/health'],
+          auth: ['POST /api/auth/sync', 'DELETE /api/auth/me'],
+          preferences: [
+            'GET /api/preferences',
+            'PUT /api/preferences',
+          ],
+          games: ['GET /api/games', 'GET /api/games/search', 'GET /api/games/:id'],
+          library: [
+            'GET /api/library',
+            'POST /api/library',
+            'DELETE /api/library/:gameId',
+          ],
+          recommendations: [
+            'POST /api/recommendations/chat',
+            'GET /api/recommendations/recent',
+          ],
+        }
   });
 });
 
