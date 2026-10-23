@@ -9,6 +9,9 @@ import { searchGames, browseGames, getGameDetails } from './services/rawgService
 import pool from './config/dbConn';
 import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
+import { preferencesRouter } from './routes/preferences';
+import { loadDifficultyData } from './services/difficultyService';
+
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -19,12 +22,31 @@ app.use(express.json());
 app.use('/api/auth', authRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/recommendations', recommendationsRouter);
+app.use('/api/preferences', preferencesRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({
-    name: 'Video Game Recommendation API',
+    name: 'Cortex API',
     status: 'online',
     version: '1.0.0',
+    endpoints: {
+          system: ['GET /', 'GET /api/health'],
+          auth: ['POST /api/auth/sync', 'DELETE /api/auth/me'],
+          preferences: [
+            'GET /api/preferences',
+            'PUT /api/preferences',
+          ],
+          games: ['GET /api/games', 'GET /api/games/search', 'GET /api/games/:id'],
+          library: [
+            'GET /api/library',
+            'POST /api/library',
+            'DELETE /api/library/:gameId',
+          ],
+          recommendations: [
+            'POST /api/recommendations/chat',
+            'GET /api/recommendations/recent',
+          ],
+        }
   });
 });
 
@@ -134,6 +156,9 @@ app.get('/api/test-db', authenticateUser, async (req: AuthenticatedRequest, res:
     res.status(500).json({ status: 'error', message: err.message });
   }
 });
+
+
+loadDifficultyData();
 
 app.listen(PORT, () => {
   console.log(`Backend server running on http://localhost:${PORT}`);
