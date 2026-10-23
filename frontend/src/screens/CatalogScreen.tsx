@@ -84,6 +84,8 @@ export default function CatalogScreen({
   const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
   const [officialOnly, setOfficialOnly] = useState<boolean>(true);
 
+  // Set of external_api_ids that the user has currently saved in library
+  const [savedInternalIds, setSavedInternalIds] = useState<Map<string, number>>(new Map());
   const [savedExternalIds, setSavedExternalIds] = useState<Set<string>>(new Set());
 
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -100,6 +102,7 @@ export default function CatalogScreen({
   const fetchUserLibraryIds = async () => {
     if (!authToken) {
       setSavedExternalIds(new Set());
+      setSavedInternalIds(new Map());
       return;
     }
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -110,10 +113,15 @@ export default function CatalogScreen({
       if (res.ok) {
         const data = await res.json();
         const ids = new Set<string>();
+        const internalIds = new Map<string, number>();
         (data.library || []).forEach((item: any) => {
-          if (item.external_api_id) ids.add(String(item.external_api_id));
+          if (item.external_api_id) {
+            ids.add(String(item.external_api_id));
+            internalIds.set(String(item.external_api_id), item.game_id);
+          }
         });
         setSavedExternalIds(ids);
+        setSavedInternalIds(internalIds);
       }
     } catch (err) {
       console.warn('Failed to fetch user library ids:', err);
@@ -212,11 +220,10 @@ export default function CatalogScreen({
     }
 
     if (!selectedGame) return;
-    setSavedStatus(status);
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      await fetch(`${baseUrl}/library`, {
+      const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -238,6 +245,10 @@ export default function CatalogScreen({
         }),
       });
 
+      if (!res.ok) throw new Error(`Library save failed (${res.status})`);
+      const saved = await res.json();
+      setSavedStatus(status);
+      setSavedInternalIds(prev => new Map(prev).set(String(selectedGame.external_api_id), saved.game_id));
       setSavedExternalIds((prev) => new Set(prev).add(String(selectedGame.external_api_id)));
     } catch (err) {
       console.warn('Failed to save to library:', err);
@@ -259,7 +270,10 @@ export default function CatalogScreen({
 
     try {
       if (!nextSavedState) {
-        const res = await fetch(`${baseUrl}/library/${extId}`, {
+        // DELETE always uses the internal games primary key.
+        const internalId = savedInternalIds.get(extId);
+        if (!internalId) return false;
+        const res = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${authToken}` },
         });
@@ -295,6 +309,8 @@ export default function CatalogScreen({
         });
 
         if (res.ok) {
+          const saved = await res.json();
+          setSavedInternalIds(prev => new Map(prev).set(extId, saved.game_id));
           setSavedExternalIds((prev) => new Set(prev).add(extId));
           return true;
         }

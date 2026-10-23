@@ -21,7 +21,8 @@ import { colors } from '../themes/colors';
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
 export interface GameRecommendation {
-  gameId: number;
+  gameId: number | null;
+  external_api_id: string | null;
   title: string;
   rating: number;
   sessionLength: string;
@@ -77,7 +78,8 @@ export default function ChatScreen({
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [savedGameIds, setSavedGameIds] = useState<Set<number>>(new Set());
+  const [savedGameIds, setSavedGameIds] = useState<Set<string>>(new Set());
+  const [savedInternalIds, setSavedInternalIds] = useState<Map<string, number>>(new Map());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
@@ -130,7 +132,8 @@ export default function ChatScreen({
         timestamp: new Date(),
         recommendation: data.recommendation
           ? {
-              gameId: data.recommendation.gameId ?? Math.floor(Math.random() * 10000),
+              gameId: data.recommendation.gameId ?? null,
+              external_api_id: data.recommendation.external_api_id ?? null,
               title: data.recommendation.title ?? 'Suggested Game',
               rating: data.recommendation.rating ?? 4.5,
               sessionLength: data.recommendation.sessionLength ?? (selectedFilter || 'Flexible'),
@@ -170,22 +173,27 @@ export default function ChatScreen({
       return;
     }
 
-    const isCurrentlySaved = savedGameIds.has(rec.gameId);
+    if (!rec.external_api_id) return;
+    const externalId = rec.external_api_id;
+    const isCurrentlySaved = savedGameIds.has(externalId);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
       if (isCurrentlySaved) {
-        await fetch(`${baseUrl}/library/${rec.gameId}`, {
+        const internalId = savedInternalIds.get(externalId) || rec.gameId;
+        if (!internalId) return;
+        const response = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${authToken}` },
         });
+        if (!response.ok) throw new Error(`Library removal failed (${response.status})`);
         setSavedGameIds((prev) => {
           const updated = new Set(prev);
-          updated.delete(rec.gameId);
+          updated.delete(externalId);
           return updated;
         });
       } else {
-        await fetch(`${baseUrl}/library`, {
+        const response = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -194,7 +202,7 @@ export default function ChatScreen({
           body: JSON.stringify({
             status: 'backlog',
             game: {
-              id: rec.gameId,
+              id: externalId,
               name: rec.title,
               description_raw: rec.description || rec.matchRationale,
               background_image: rec.coverUrl || null,
@@ -205,9 +213,12 @@ export default function ChatScreen({
           }),
         });
 
+        if (!response.ok) throw new Error(`Library save failed (${response.status})`);
+        const saved = await response.json();
+        setSavedInternalIds(prev => new Map(prev).set(externalId, saved.game_id));
         setSavedGameIds((prev) => {
           const updated = new Set(prev);
-          updated.add(rec.gameId);
+          updated.add(externalId);
           return updated;
         });
       }
@@ -269,12 +280,13 @@ export default function ChatScreen({
                 <TouchableOpacity
                   style={[
                     styles.cardBtn,
-                    savedGameIds.has(item.recommendation.gameId) ? styles.savedBtn : styles.saveBtn,
+                    savedGameIds.has(item.recommendation.external_api_id || '') ? styles.savedBtn : styles.saveBtn,
                   ]}
+                  disabled={!item.recommendation.external_api_id}
                   onPress={() => handleSaveToggle(item.recommendation!)}
                 >
                   <Text style={styles.saveBtnText}>
-                    {savedGameIds.has(item.recommendation.gameId) ? '✓ Saved' : '+ Library'}
+                    {savedGameIds.has(item.recommendation.external_api_id || '') ? '✓ Saved' : '+ Library'}
                   </Text>
                 </TouchableOpacity>
               </View>

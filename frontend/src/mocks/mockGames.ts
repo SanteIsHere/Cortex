@@ -16,6 +16,10 @@ import { GameCatalog } from "../types/schema"; // Import the base GameCatalog in
  * Adds the properties `rating` and `match_reason`
  */
 export interface CatalogDisplayGame extends GameCatalog {
+  genre: string;
+  platforms: string;
+  avg_session_minutes: number;
+  avg_completion_hours: number;
   rating?: number;
   match_reason?: string;
 }

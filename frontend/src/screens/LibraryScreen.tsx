@@ -83,16 +83,9 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
   }, [authToken]);
 
   const handleUpdateStatus = async (gameId: number, nextStatus: LibraryStatus) => {
-    setGames((prev) =>
-      prev.map((g) => (g.game_id === gameId ? { ...g, status: nextStatus } : g))
-    );
-    if (selectedGame && selectedGame.game_id === gameId) {
-      setSelectedGame({ ...selectedGame, status: nextStatus });
-    }
-
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      await fetch(`${baseUrl}/library`, {
+      const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -101,26 +94,30 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
         body: JSON.stringify({
           status: nextStatus,
           game: {
-            id: selectedGame?.external_api_id || gameId,
-            name: selectedGame?.title,
+            id: games.find(game => game.game_id === gameId)?.external_api_id,
+            name: games.find(game => game.game_id === gameId)?.title,
           },
         }),
       });
+      if (!res.ok) throw new Error(`Library update failed (${res.status})`);
+      await fetchLibrary();
+      if (selectedGame?.game_id === gameId) setSelectedGame({ ...selectedGame, status: nextStatus });
     } catch (err) {
       console.warn('Failed to update status:', err);
     }
   };
 
   const handleRemoveGame = async (gameId: number) => {
-    setGames((prev) => prev.filter((g) => g.game_id !== gameId));
-    setSelectedGame(null);
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      await fetch(`${baseUrl}/library/${gameId}`, {
+      const res = await fetch(`${baseUrl}/library/${gameId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       });
+      if (!res.ok) throw new Error(`Library removal failed (${res.status})`);
+      setGames(prev => prev.filter(game => game.game_id !== gameId));
+      setSelectedGame(null);
     } catch (err) {
       console.warn('Failed to remove from library:', err);
     }

@@ -143,11 +143,10 @@ export default function HomeScreen({
     }
 
     if (!selectedGame) return;
-    setSavedStatus(status);
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      await fetch(`${baseUrl}/library`, {
+      const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -173,15 +172,18 @@ export default function HomeScreen({
         }),
       });
 
+      if (!res.ok) throw new Error(`Library save failed (${res.status})`);
+      const saved = await res.json();
+      setSavedStatus(status);
       const extId = String(selectedGame.external_api_id || selectedGame.id);
       setUserLibraryGames((prev) => {
         const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
         if (exists) {
           return prev.map((g) =>
-            String(g.external_api_id || g.id) === extId ? { ...g, library_status: status } : g
+            String(g.external_api_id || g.id) === extId ? { ...g, game_id: saved.game_id, library_status: status } : g
           );
         }
-        return [...prev, { ...selectedGame, library_status: status }];
+        return [...prev, { ...selectedGame, game_id: saved.game_id, library_status: status }];
       });
     } catch (err) {
       console.warn('Failed to save to library:', err);
@@ -203,7 +205,9 @@ export default function HomeScreen({
 
     try {
       if (!nextSavedState) {
-        const res = await fetch(`${baseUrl}/library/${extId}`, {
+        const internalId = cardItem?.game_id || userLibraryGames.find(game => String(game.external_api_id) === extId)?.game_id;
+        if (!internalId) return false;
+        const res = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
           headers: {
             Authorization: `Bearer ${authToken}`,
@@ -239,11 +243,12 @@ export default function HomeScreen({
         });
 
         if (res.ok) {
+          const saved = await res.json();
           if (cardItem) {
             setUserLibraryGames((prev) => {
               const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
               if (!exists) {
-                return [...prev, { ...cardItem, library_status: 'backlog' }];
+                return [...prev, { ...cardItem, game_id: saved.game_id, library_status: 'backlog' }];
               }
               return prev;
             });

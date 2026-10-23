@@ -2,13 +2,65 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
-import { searchGames, getGameDetails } from '../services/rawgService';
+import { searchGames, browseGames, getGameDetails } from '../services/rawgService';
+import { buildDifficultyContext } from '../services/difficultyService';
+import {
+  getRawgGenreSlug,
+  detectGenreFromMessage,
+} from '../services/genreService';
 import pool from '../config/dbConn';
 import { cacheGameByDemand } from '../services/cacheService';
 import { auth } from '../config/firebase';
 import { getOrCreateUser } from './auth';
 
 export const recommendationsRouter = Router();
+async function getDifficultyContextForGenre(
+  genre: string | null | undefined,
+  preferredDifficulty: 'Easy' | 'Normal' | 'Hard' | 'Any'
+): Promise<string> {
+  const genreSlug = getRawgGenreSlug(genre);
+
+  if (!genreSlug || preferredDifficulty === 'Any') {
+    return '';
+  }
+
+  try {
+    const results = await browseGames(genreSlug, 1, 40);
+
+    return buildDifficultyContext(
+      results.games.map((game) => ({ title: game.title })),
+      preferredDifficulty
+    );
+  } catch (error) {
+    console.warn('Difficulty context lookup failed:', error);
+    return '';
+  }
+}
+
+async function getUserDifficultyPreference(
+  userId: number
+): Promise<'Easy' | 'Normal' | 'Hard' | 'Any'> {
+  const [rows]: any = await pool.query(
+    `SELECT preferred_difficulty
+     FROM user_preferences
+     WHERE user_id = ?
+     LIMIT 1`,
+    [userId]
+  );
+
+  const preference = rows[0]?.preferred_difficulty;
+
+  if (
+    preference === 'Easy' ||
+    preference === 'Normal' ||
+    preference === 'Hard'
+  ) {
+    return preference;
+  }
+
+  return 'Any';
+}
+
 
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
@@ -41,9 +93,30 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
   const userQuery = (parseResult.data.message || parseResult.data.prompt)!.trim();
   const filter = parseResult.data.filter || undefined;
 
-  try {
-    const geminiResult = await getGameRecommendation({ message: userQuery, filter });
-    let gameData: any = null;
+try {
+  const userId = await getOptionalUserId(req);
+  const preferredDifficulty = userId
+  ? await getUserDifficultyPreference(userId)
+  : 'Any';
+
+// Identify the genre directly from the player's message.
+const detectedGenre = detectGenreFromMessage(userQuery);
+
+// Retrieve available difficulty data for relevant RAWG games.
+const difficultyContext = await getDifficultyContextForGenre(
+  detectedGenre,
+  preferredDifficulty
+);
+
+// Give Vector the difficulty information before it recommends a game.
+const geminiResult = await getGameRecommendation({
+  message: userQuery,
+  filter,
+  preferredDifficulty,
+  difficultyContext,
+});
+  let gameData: any = null;
+
     let internalGameId: number | null = null;
 
     if (geminiResult.gameTitle) {
@@ -69,7 +142,6 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
       }
     }
 
-    const userId = await getOptionalUserId(req);
     let recommendationId: number | null = null;
     if (userId && internalGameId) {
       try {

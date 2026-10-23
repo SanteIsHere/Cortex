@@ -148,8 +148,24 @@ export interface CatalogGameCardItem {
   rating?: number | null;
 }
 
+// These endpoints return flat joined rows, not a nested game object.
 export interface UserLibraryItemResponse extends UserGameLibrary {
-  game: CatalogGameCardItem | HydratedGame;
+  external_api_id: string;
+  title: string;
+  cover_image_url?: string | null;
+  genres?: string | null;
+  platforms?: string | null;
+  playtime?: number | null;
+  metacritic?: number | null;
+  website?: string | null;
 }
-
-export interface RecommendationResponse
+export interface RecommendationResponse extends Recommendation {
+  external_api_id: string;
+  title: string;
+  cover_image_url?: string | null;
+  genres?: string | null;
+  platforms?: string | null;
+  playtime?: number | null;
+  metacritic?: number | null;
+  website?: string | null;
+}
