@@ -1,4 +1,4 @@
-
+// frontend/src/components/ChatModal.tsx
 import React, { useState, useRef } from 'react';
 import {
   View,
@@ -250,7 +250,7 @@ export default function ChatScreen({
                   <Image source={{ uri: item.recommendation.coverUrl }} style={styles.cardCoverThumb} />
                 ) : (
                   <View style={styles.cardCoverPlaceholder}>
-                    <Text style={styles.cardCoverIcon}>\U0001f3ae</Text>
+                    <Text style={styles.cardCoverIcon}>🎮</Text>
                   </View>
                 )}
                 <View style={styles.cardHeaderDetails}>

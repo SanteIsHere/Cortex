@@ -1,12 +1,4 @@
-/*
-The entry point for the application.
-Responsible for:
-
-1. Managing Screen state - determine what the active screen is and render it conditionally.
-2. Manage user state - handle authentication for screen components that require it
-*/
-
-
+// frontend/App.tsx
 import React, { useState } from 'react';
 import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
@@ -14,9 +6,11 @@ import LibraryScreen from './src/screens/LibraryScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
+import ProfileScreen from './src/screens/ProfileScreen';
 import AuthModal from './src/components/AuthModal';
-import { colors } from './src/themes/colors'
-export type ScreenType = 'home' | 'library' | 'catalog' | 'status';
+import { colors } from './src/themes/colors';
+
+export type ScreenType = 'home' | 'library' | 'catalog' | 'status' | 'profile';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
@@ -30,7 +24,12 @@ export default function App() {
     setIsAuthModalOpen(true);
   };
 
-  const verifyUserRole = async (token: string): Promise<'user' | 'admin'> => {
+  const handleLoginSuccess = async (token: string, name?: string) => {
+    setAuthToken(token);
+    if (name && name.trim()) {
+      setUserName(name.trim());
+    }
+
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     try {
       const res = await fetch(`${baseUrl}/auth/role`, {
@@ -38,22 +37,12 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        return data.role === 'admin' ? 'admin' : 'user';
+        setUserRole(data.role === 'admin' ? 'admin' : 'user');
       }
-      return 'user';
     } catch {
-      return 'user';
-    }
-  };
-
-  const handleLoginSuccess = async (token: string, name?: string) => {
-    setAuthToken(token);
-    if (name && name.trim()) {
-      setUserName(name.trim());
+      setUserRole('user');
     }
 
-    const role = await verifyUserRole(token);
-    setUserRole(role);
     setIsAuthModalOpen(false);
   };
 
@@ -64,39 +53,15 @@ export default function App() {
     setCurrentScreen('home');
   };
 
-  // Called when authenticated user clicks "Admin Login" in AuthModal or the Diagnostics pill
   const handleNavigateToAdmin = () => {
-    if (!authToken) {
-      Alert.alert(
-        'Admin Login Required',
-        'Please enter your admin credentials in the email and password fields above.'
-      );
-      return;
-    }
-
-    if (userRole !== 'admin') {
+    if (!authToken || userRole !== 'admin') {
       Alert.alert(
         'Access Denied',
         'You do not have administrative privileges to view the system diagnostics panel.'
       );
       return;
     }
-
-    setIsAuthModalOpen(false);
     setCurrentScreen('status');
-  };
-
-  // Direct authentication check triggered by AuthModal's Admin button
-  const handleAdminDirectAuth = async (token: string, displayName: string): Promise<boolean> => {
-    const role = await verifyUserRole(token);
-    if (role === 'admin') {
-      setAuthToken(token);
-      setUserName(displayName);
-      setUserRole('admin');
-      setCurrentScreen('status');
-      return true;
-    }
-    return false;
   };
 
   const handleToggleLibrary = async (
@@ -180,6 +145,7 @@ export default function App() {
           }}
           onNavigateToLogin={handleOpenLogin}
           onNavigateToAdmin={handleNavigateToAdmin}
+          onNavigateToProfile={() => setCurrentScreen('profile')}
           onLogout={handleLogout}
         />
       )}
@@ -199,9 +165,9 @@ export default function App() {
         authToken={authToken}
         onRequireAuth={handleOpenLogin}
         onViewGameDetails={(_game: GameRecommendation) => {}}
-        onToggleLibrary={(gameId, nextSavedState, status, gameObj) => {
-          handleToggleLibrary(gameId, nextSavedState, status, gameObj);
-        }}
+        onToggleLibrary={(gameId, nextSavedState, status, gameObj) =>
+          handleToggleLibrary(gameId, nextSavedState, status, gameObj)
+        }
       />
 
       {/* 4. Master Catalog Screen */}
@@ -222,16 +188,24 @@ export default function App() {
         />
       )}
 
-      {/* Global Authentication Modal with Admin Verification Gate */}
+      {/* 6. Profile & Settings Screen */}
+      {currentScreen === 'profile' && (
+        <ProfileScreen
+          authToken={authToken}
+          onNavBack={() => setCurrentScreen('home')}
+          onNavigateHome={() => setCurrentScreen('home')}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {/* Global Authentication Modal */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
-        onAdminLogin={handleNavigateToAdmin}
-        onAdminDirectAuth={handleAdminDirectAuth}
       />
 
-      {/* Floating Action Button (FAB) - Hidden on Admin Diagnostics */}
+      {/* Floating Action Button (FAB) */}
       {currentScreen !== 'status' && (
         <Pressable
           style={({ hovered }: any) => [

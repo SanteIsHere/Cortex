@@ -1,4 +1,4 @@
-
+// frontend/src/screens/LibraryScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -108,7 +108,6 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
   };
 
   const handleRemoveGame = async (gameId: number) => {
-
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const res = await fetch(`${baseUrl}/library/${gameId}`, {
@@ -174,7 +173,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                   <Image source={{ uri: item.cover_image_url }} style={styles.cardCover} resizeMode="cover" />
                 ) : (
                   <View style={[styles.cardCover, styles.placeholder]}>
-                    <Text style={{ fontSize: 24 }}>\U0001f3ae</Text>
+                    <Text style={{ fontSize: 24 }}>🎮</Text>
                   </View>
                 )}
 
@@ -205,7 +204,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                     <Text style={styles.manageBtnText}>Edit</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.trashBtn} onPress={() => handleRemoveGame(item.game_id)}>
-                    <Text style={styles.trashBtnText}>\U0001f5d1</Text>
+                    <Text style={styles.trashBtnText}>🗑</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -270,7 +269,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                     style={styles.deleteBtn}
                     onPress={() => handleRemoveGame(selectedGame.game_id)}
                   >
-                    <Text style={styles.deleteBtnText}>\U0001f5d1 Remove from Library</Text>
+                    <Text style={styles.deleteBtnText}>🗑 Remove from Library</Text>
                   </TouchableOpacity>
                 </ScrollView>
               </View>

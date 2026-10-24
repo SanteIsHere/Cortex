@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -25,6 +24,7 @@ interface HomeScreenProps {
   onNavigateToLibrary: () => void;
   onNavigateToLogin: () => void;
   onNavigateToAdmin?: () => void;
+  onNavigateToProfile?: () => void;
   onLogout: () => void;
 }
 
@@ -52,6 +52,7 @@ export default function HomeScreen({
   onNavigateToLibrary,
   onNavigateToLogin,
   onNavigateToAdmin,
+  onNavigateToProfile,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
@@ -59,6 +60,7 @@ export default function HomeScreen({
   const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
 
+  // Modal State
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
@@ -66,6 +68,7 @@ export default function HomeScreen({
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
+    // 1. Fetch genre sections
     GENRE_SECTIONS.forEach(async (genre) => {
       setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
       try {
@@ -87,6 +90,7 @@ export default function HomeScreen({
       }
     });
 
+    // 2. Fetch User Library if signed in
     if (authToken) {
       setLoadingLibrary(true);
       fetch(`${baseUrl}/library`, {
@@ -276,6 +280,7 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActionGroup}>
+            {/* Admin Diagnostic Panel Access Pill */}
             {isAdmin && onNavigateToAdmin && (
               <Pressable
                 style={({ hovered }: any) => [
@@ -299,15 +304,35 @@ export default function HomeScreen({
             </Pressable>
 
             {authToken ? (
-              <Pressable
-                style={({ hovered }: any) => [
-                  styles.logoutBtn,
-                  hovered && styles.logoutBtnHover,
-                ]}
-                onPress={onLogout}
-              >
-                <Text style={styles.logoutBtnText}>Log Out</Text>
-              </Pressable>
+              <>
+                {/* Profile Button (Conditionally Rendered for Authenticated Users) */}
+                {onNavigateToProfile && (
+                  <Pressable
+                    style={({ hovered }: any) => [
+                      styles.profileBtn,
+                      hovered && styles.profileBtnHover,
+                    ]}
+                    onPress={onNavigateToProfile}
+                  >
+                    <View style={styles.avatarCircle}>
+                      <Text style={styles.avatarText}>
+                        {(userName && userName.trim() ? userName[0] : 'U').toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={styles.profileBtnText}>Profile</Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  style={({ hovered }: any) => [
+                    styles.logoutBtn,
+                    hovered && styles.logoutBtnHover,
+                  ]}
+                  onPress={onLogout}
+                >
+                  <Text style={styles.logoutBtnText}>Log Out</Text>
+                </Pressable>
+              </>
             ) : (
               <Pressable
                 style={({ hovered }: any) => [
@@ -610,6 +635,43 @@ const styles = StyleSheet.create({
     boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
   } as any,
   catalogNavPillText: { color: colors.accentSky, fontWeight: '600', fontSize: 12 },
+
+  profileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  profileBtnHover: {
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.linkText,
+    transform: [{ translateY: -1 }],
+  } as any,
+  avatarCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  profileBtnText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
 
   loginBtn: {
     backgroundColor: colors.primary,
