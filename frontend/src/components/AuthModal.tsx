@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import {
   Modal,
@@ -67,9 +66,12 @@ export default function AuthModal({
         if (syncData.user?.first_name) {
           finalDisplayName = `${syncData.user.first_name} ${syncData.user.last_name || ''}`.trim();
         }
+      } else {
+        const errText = await syncRes.text().catch(() => '');
+        console.warn(`[AuthModal] Sync to MySQL returned status ${syncRes.status}:`, errText);
       }
     } catch (syncErr) {
-      console.warn('MySQL profile sync warning:', syncErr);
+      console.warn('[AuthModal] Failed to reach backend sync endpoint:', syncErr);
     }
 
     onLoginSuccess(token, finalDisplayName);
