@@ -1,6 +1,6 @@
 // frontend/App.tsx
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
+import { View, StyleSheet, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
@@ -50,6 +50,7 @@ export default function App() {
     setAuthToken(null);
     setUserName('Gamer');
     setUserRole('user');
+    setIsChatOpen(false);
     setCurrentScreen('home');
   };
 
@@ -61,7 +62,13 @@ export default function App() {
       );
       return;
     }
+    setIsChatOpen(false);
     setCurrentScreen('status');
+  };
+
+  const handleNavigateToProfile = () => {
+    setIsChatOpen(false);
+    setCurrentScreen('profile');
   };
 
   const handleToggleLibrary = async (
@@ -145,7 +152,7 @@ export default function App() {
           }}
           onNavigateToLogin={handleOpenLogin}
           onNavigateToAdmin={handleNavigateToAdmin}
-          onNavigateToProfile={() => setCurrentScreen('profile')}
+          onNavigateToProfile={handleNavigateToProfile}
           onLogout={handleLogout}
         />
       )}
@@ -188,7 +195,7 @@ export default function App() {
         />
       )}
 
-      {/* 6. Profile & Settings Screen */}
+      {/* 6. Profile & Settings Screen (No FAB or Chat Overlay) */}
       {currentScreen === 'profile' && (
         <ProfileScreen
           authToken={authToken}
@@ -205,17 +212,20 @@ export default function App() {
         onLoginSuccess={handleLoginSuccess}
       />
 
-      {/* Floating Action Button (FAB) */}
-      {currentScreen !== 'status' && (
+      {/* Floating Action Button (FAB) with Vector Logo Emblem: Hidden on Admin and Profile screens */}
+      {currentScreen !== 'status' && currentScreen !== 'profile' && (
         <Pressable
           style={({ hovered }: any) => [
             styles.chatFab,
             hovered && styles.chatFabHover,
           ]}
           onPress={() => setIsChatOpen(true)}
-          accessibilityLabel="Open recommendation assistant"
+          accessibilityLabel="Open Vector recommendation assistant"
         >
-          <Text style={styles.chatFabIcon}>💬</Text>
+          {/* Branded Vector Emblem */}
+          <View style={styles.vectorAvatarCircle}>
+            <View style={styles.vectorCoreDot} />
+          </View>
         </Pressable>
       )}
     </View>
@@ -236,14 +246,14 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
+    shadowOpacity: 0.35,
+    shadowRadius: 5,
     zIndex: 999,
     cursor: 'pointer',
     transitionProperty: 'transform, box-shadow, background-color',
@@ -251,11 +261,28 @@ const styles = StyleSheet.create({
     transitionTimingFunction: 'ease-out',
   } as any,
   chatFabHover: {
-    transform: [{ scale: 1.1 }, { translateY: -2 }],
-    backgroundColor: colors.primary,
+    transform: [{ scale: 1.08 }, { translateY: -2 }],
+    backgroundColor: colors.primaryHover,
     boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
   } as any,
-  chatFabIcon: {
-    fontSize: 24,
-  },
+
+  /* Vector Assistant Emblem Tokens */
+  vectorAvatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primarySubtle,
+    borderWidth: 2,
+    borderColor: colors.accentSky,
+    justifyContent: 'center',
+    alignItems: 'center',
+    boxShadow: '0 0 10px rgba(56, 189, 248, 0.4)',
+  } as any,
+  vectorCoreDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.accentSky,
+    boxShadow: '0 0 6px #38BDF8',
+  } as any,
 });
