@@ -3,16 +3,28 @@ to reduce repetition
 */
 
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, ViewStyle, TextStyle } from 'react-native';
 import { colors } from '../themes/colors';
 
+export type BadgeType = 'standard' | 'danger';
+
 export interface BadgeProps {
+  badgeType?: BadgeType;
   badgeLabel?: string;
   selected?: boolean;
   onPress?: () => void;
+  style?: ViewStyle;
+  textStyle?: TextStyle;
 }
 
-export default function Badge({ badgeLabel, selected, onPress }: BadgeProps) {
+export default function Badge({
+  badgeLabel = 'Badge',
+  selected,
+  onPress,
+  badgeType = 'standard',
+  style,
+  textStyle,
+}: BadgeProps) {
   const [internalSelected, setInternalSelected] = useState<boolean>(false);
   const isSelected = selected !== undefined ? selected : internalSelected;
 
@@ -20,55 +32,96 @@ export default function Badge({ badgeLabel, selected, onPress }: BadgeProps) {
     if (onPress) {
       onPress();
     } else {
-      setInternalSelected(!internalSelected);
+      setInternalSelected((prev) => !prev);
     }
   };
+
+  const isDanger = badgeType === 'danger';
 
   return (
     <Pressable
       style={({ hovered }: any) => [
-        styles.default,
-        hovered && styles.hovered,
-        isSelected && styles.selected,
+        styles.base,
+        isDanger ? styles.dangerBase : styles.standardBase,
+        hovered && (isDanger ? styles.dangerHovered : styles.standardHovered),
+        isSelected && (isDanger ? styles.dangerSelected : styles.standardSelected),
+        style,
       ]}
       onPress={handlePress}
     >
-      <Text style={[styles.defaultText, isSelected && styles.selectedText]}>
-        {badgeLabel || 'Badge'}
+      <Text
+        style={[
+          styles.baseText,
+          isDanger ? styles.dangerText : styles.standardText,
+          isSelected && (isDanger ? styles.dangerSelectedText : styles.standardSelectedText),
+          textStyle,
+        ]}
+      >
+        {isSelected ? `✓ ${badgeLabel}` : badgeLabel}
       </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  default: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+  base: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionProperty: 'transform, border-color, background-color',
-    transitionDuration: '150ms',
     alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, background-color, box-shadow',
+    transitionDuration: '150ms',
     width: 'fit-content',
   } as any,
-  defaultText: {
-    color: colors.textMuted,
+  baseText: {
     fontSize: 12,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
-  hovered: {
+
+  // Standard Variant (Indigo / Slate)
+  standardBase: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  standardText: {
+    color: colors.textMuted,
+  },
+  standardHovered: {
     borderColor: colors.linkText,
-    transform: [{ scale: '1.05' }],
     backgroundColor: colors.surfaceHover,
+    transform: [{ translateY: -1 }],
   } as any,
-  selected: {
+  standardSelected: {
     backgroundColor: colors.primary,
     borderColor: colors.primaryLight,
   },
-  selectedText: {
+  standardSelectedText: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+
+  // Danger Variant (Red / Destructive)
+  dangerBase: {
+    backgroundColor: colors.dangerBg,
+    borderColor: colors.border,
+  },
+  dangerText: {
+    color: colors.dangerText,
+  },
+  dangerHovered: {
+    borderColor: colors.dangerBorderHover,
+    backgroundColor: colors.dangerBgHover,
+    transform: [{ translateY: -1 }],
+  } as any,
+  dangerSelected: {
+    backgroundColor: colors.danger,
+    borderColor: colors.dangerBorderHover,
+  },
+  dangerSelectedText: {
     color: colors.white,
     fontWeight: '700',
   },

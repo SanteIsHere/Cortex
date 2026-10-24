@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, Image, ActivityIndicator, Pressable } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
@@ -39,8 +38,10 @@ export default function GameCard({
 
     try {
       if (onToggleLibrary) {
+        // Resolve raw ID cleanly
+        const rawId = game.external_api_id || game.id || game.game_id;
         const result = await onToggleLibrary(
-          game.game_id || game.external_api_id || game.id,
+          rawId,
           nextSavedState,
           game
         );
