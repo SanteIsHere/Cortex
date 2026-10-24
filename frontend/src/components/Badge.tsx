@@ -3,28 +3,16 @@ to reduce repetition
 */
 
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, ViewStyle, TextStyle } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { colors } from '../themes/colors';
 
-export type BadgeType = 'standard' | 'danger';
-
 export interface BadgeProps {
-  badgeType?: BadgeType;
   badgeLabel?: string;
   selected?: boolean;
   onPress?: () => void;
-  style?: ViewStyle;
-  textStyle?: TextStyle;
 }
 
-export default function Badge({
-  badgeLabel = 'Badge',
-  selected,
-  onPress,
-  badgeType = 'standard',
-  style,
-  textStyle,
-}: BadgeProps) {
+export default function Badge({ badgeLabel, selected, onPress }: BadgeProps) {
   const [internalSelected, setInternalSelected] = useState<boolean>(false);
   const isSelected = selected !== undefined ? selected : internalSelected;
 
@@ -32,96 +20,55 @@ export default function Badge({
     if (onPress) {
       onPress();
     } else {
-      setInternalSelected((prev) => !prev);
+      setInternalSelected(!internalSelected);
     }
   };
-
-  const isDanger = badgeType === 'danger';
 
   return (
     <Pressable
       style={({ hovered }: any) => [
-        styles.base,
-        isDanger ? styles.dangerBase : styles.standardBase,
-        hovered && (isDanger ? styles.dangerHovered : styles.standardHovered),
-        isSelected && (isDanger ? styles.dangerSelected : styles.standardSelected),
-        style,
+        styles.default,
+        hovered && styles.hovered,
+        isSelected && styles.selected,
       ]}
       onPress={handlePress}
     >
-      <Text
-        style={[
-          styles.baseText,
-          isDanger ? styles.dangerText : styles.standardText,
-          isSelected && (isDanger ? styles.dangerSelectedText : styles.standardSelectedText),
-          textStyle,
-        ]}
-      >
-        {isSelected ? `✓ ${badgeLabel}` : badgeLabel}
+      <Text style={[styles.defaultText, isSelected && styles.selectedText]}>
+        {badgeLabel || 'Badge'}
       </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  base: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
+  default: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderColor: colors.border,
     cursor: 'pointer',
-    transitionProperty: 'transform, border-color, background-color, box-shadow',
+    transitionProperty: 'transform, border-color, background-color',
     transitionDuration: '150ms',
+    alignItems: 'center',
     width: 'fit-content',
   } as any,
-  baseText: {
+  defaultText: {
+    color: colors.textMuted,
     fontSize: 12,
     fontWeight: '600',
-    letterSpacing: 0.2,
   },
-
-  // Standard Variant (Indigo / Slate)
-  standardBase: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-  },
-  standardText: {
-    color: colors.textMuted,
-  },
-  standardHovered: {
+  hovered: {
     borderColor: colors.linkText,
+    transform: [{ scale: '1.05' }],
     backgroundColor: colors.surfaceHover,
-    transform: [{ translateY: -1 }],
   } as any,
-  standardSelected: {
+  selected: {
     backgroundColor: colors.primary,
     borderColor: colors.primaryLight,
   },
-  standardSelectedText: {
-    color: colors.white,
-    fontWeight: '700',
-  },
-
-  // Danger Variant (Red / Destructive)
-  dangerBase: {
-    backgroundColor: colors.dangerBg,
-    borderColor: colors.border,
-  },
-  dangerText: {
-    color: colors.dangerText,
-  },
-  dangerHovered: {
-    borderColor: colors.dangerBorderHover,
-    backgroundColor: colors.dangerBgHover,
-    transform: [{ translateY: -1 }],
-  } as any,
-  dangerSelected: {
-    backgroundColor: colors.danger,
-    borderColor: colors.dangerBorderHover,
-  },
-  dangerSelectedText: {
+  selectedText: {
     color: colors.white,
     fontWeight: '700',
   },

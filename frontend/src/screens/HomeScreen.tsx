@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -24,7 +25,6 @@ interface HomeScreenProps {
   onNavigateToLibrary: () => void;
   onNavigateToLogin: () => void;
   onNavigateToAdmin?: () => void;
-  onNavigateToProfile?: () => void;
   onLogout: () => void;
 }
 
@@ -44,26 +44,6 @@ const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
   { label: 'Dropped', value: 'dropped' },
 ];
 
-function sanitizeNumericId(val: string | number): string {
-  const str = String(val).replace(/^[^\d]+/, '').trim();
-  const match = str.match(/\d+/);
-  return match ? match[0] : '101';
-}
-
-function formatPlatformsPayload(platforms: string[] = []) {
-  if (!Array.isArray(platforms) || platforms.length === 0) {
-    return [{ platform: { name: 'PC' } }];
-  }
-  return platforms.map((name) => ({ platform: { name: String(name).trim() || 'PC' } }));
-}
-
-function formatGenresPayload(genres: string[] = []) {
-  if (!Array.isArray(genres) || genres.length === 0) {
-    return [{ name: 'Action' }];
-  }
-  return genres.map((name) => ({ name: String(name).trim() || 'Action' }));
-}
-
 export default function HomeScreen({
   authToken,
   userName = 'Gamer',
@@ -72,7 +52,6 @@ export default function HomeScreen({
   onNavigateToLibrary,
   onNavigateToLogin,
   onNavigateToAdmin,
-  onNavigateToProfile,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
@@ -167,49 +146,41 @@ export default function HomeScreen({
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const rawExtId = selectedGame.external_api_id || selectedGame.id;
-      const numericId = sanitizeNumericId(rawExtId);
-
-      const payload = {
-        status,
-        game: {
-          id: numericId,
-          name: selectedGame.title,
-          description_raw: selectedGame.description || null,
-          background_image: selectedGame.cover_image_url || null,
-          cover_image_url: selectedGame.cover_image_url || null,
-          released: selectedGame.release_date || null,
-          playtime: selectedGame.playtime ? Number(selectedGame.playtime) : null,
-          genres: formatGenresPayload(selectedGame.genres),
-          platforms: formatPlatformsPayload(selectedGame.platforms),
-        },
-      };
-
       const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          status,
+          game: {
+            id: selectedGame.external_api_id || selectedGame.id,
+            name: selectedGame.title,
+            description_raw: selectedGame.description,
+            background_image: selectedGame.cover_image_url,
+            cover_image_url: selectedGame.cover_image_url,
+            released: selectedGame.release_date,
+            playtime: selectedGame.playtime,
+            genres: Array.isArray(selectedGame.genres)
+              ? selectedGame.genres.map((name: string) => ({ name }))
+              : [{ name: 'Action' }],
+            platforms: Array.isArray(selectedGame.platforms)
+              ? selectedGame.platforms.map((name: string) => ({ platform: { name } }))
+              : [{ platform: { name: 'PC' } }],
+          },
+        }),
       });
 
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        console.error('[Library Save Error Payload]:', errJson);
-        throw new Error(`Library save failed (${res.status})`);
-      }
-
+      if (!res.ok) throw new Error(`Library save failed (${res.status})`);
       const saved = await res.json();
       setSavedStatus(status);
-      const extId = String(rawExtId);
+      const extId = String(selectedGame.external_api_id || selectedGame.id);
       setUserLibraryGames((prev) => {
         const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
         if (exists) {
           return prev.map((g) =>
-            String(g.external_api_id || g.id) === extId
-              ? { ...g, game_id: saved.game_id, library_status: status }
-              : g
+            String(g.external_api_id || g.id) === extId ? { ...g, game_id: saved.game_id, library_status: status } : g
           );
         }
         return [...prev, { ...selectedGame, game_id: saved.game_id, library_status: status }];
@@ -230,14 +201,11 @@ export default function HomeScreen({
     }
 
     const extId = String(cardItem?.external_api_id || gameId);
-    const numericId = sanitizeNumericId(extId);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
       if (!nextSavedState) {
-        const internalId =
-          cardItem?.game_id ||
-          userLibraryGames.find((game) => String(game.external_api_id) === extId)?.game_id;
+        const internalId = cardItem?.game_id || userLibraryGames.find(game => String(game.external_api_id) === extId)?.game_id;
         if (!internalId) return false;
         const res = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
@@ -253,46 +221,41 @@ export default function HomeScreen({
         }
         return false;
       } else {
-        const payload = {
-          status: 'backlog',
-          game: {
-            id: numericId,
-            name: cardItem?.title || 'Game Entry',
-            background_image: cardItem?.cover_image_url || null,
-            cover_image_url: cardItem?.cover_image_url || null,
-            released: cardItem?.release_date || null,
-            playtime: cardItem?.playtime ? Number(cardItem.playtime) : null,
-            genres: formatGenresPayload(cardItem?.genres),
-            platforms: formatPlatformsPayload(cardItem?.platforms),
-          },
-        };
-
         const res = await fetch(`${baseUrl}/library`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${authToken}`,
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            status: 'backlog',
+            game: {
+              id: extId,
+              name: cardItem?.title || 'Game Entry',
+              background_image: cardItem?.cover_image_url || null,
+              cover_image_url: cardItem?.cover_image_url || null,
+              released: cardItem?.release_date || null,
+              playtime: cardItem?.playtime || null,
+              genres: (cardItem?.genres || []).map((name) => ({ name })),
+              platforms: (cardItem?.platforms || []).map((name) => ({ platform: { name } })),
+            },
+          }),
         });
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          console.error('[Library Save Error Payload]:', errData);
-          return false;
+        if (res.ok) {
+          const saved = await res.json();
+          if (cardItem) {
+            setUserLibraryGames((prev) => {
+              const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
+              if (!exists) {
+                return [...prev, { ...cardItem, game_id: saved.game_id, library_status: 'backlog' }];
+              }
+              return prev;
+            });
+          }
+          return true;
         }
-
-        const saved = await res.json();
-        if (cardItem) {
-          setUserLibraryGames((prev) => {
-            const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
-            if (!exists) {
-              return [...prev, { ...cardItem, game_id: saved.game_id, library_status: 'backlog' }];
-            }
-            return prev;
-          });
-        }
-        return true;
+        return false;
       }
     } catch (err) {
       console.error('Failed to update library state:', err);
@@ -336,34 +299,15 @@ export default function HomeScreen({
             </Pressable>
 
             {authToken ? (
-              <>
-                {onNavigateToProfile && (
-                  <Pressable
-                    style={({ hovered }: any) => [
-                      styles.profileBtn,
-                      hovered && styles.profileBtnHover,
-                    ]}
-                    onPress={onNavigateToProfile}
-                  >
-                    <View style={styles.avatarCircle}>
-                      <Text style={styles.avatarText}>
-                        {(userName && userName.trim() ? userName[0] : 'U').toUpperCase()}
-                      </Text>
-                    </View>
-                    <Text style={styles.profileBtnText}>Profile</Text>
-                  </Pressable>
-                )}
-
-                <Pressable
-                  style={({ hovered }: any) => [
-                    styles.logoutBtn,
-                    hovered && styles.logoutBtnHover,
-                  ]}
-                  onPress={onLogout}
-                >
-                  <Text style={styles.logoutBtnText}>Log Out</Text>
-                </Pressable>
-              </>
+              <Pressable
+                style={({ hovered }: any) => [
+                  styles.logoutBtn,
+                  hovered && styles.logoutBtnHover,
+                ]}
+                onPress={onLogout}
+              >
+                <Text style={styles.logoutBtnText}>Log Out</Text>
+              </Pressable>
             ) : (
               <Pressable
                 style={({ hovered }: any) => [
@@ -667,43 +611,6 @@ const styles = StyleSheet.create({
   } as any,
   catalogNavPillText: { color: colors.accentSky, fontWeight: '600', fontSize: 12 },
 
-  profileBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  profileBtnHover: {
-    backgroundColor: colors.surfaceHover,
-    borderColor: colors.linkText,
-    transform: [{ translateY: -1 }],
-  } as any,
-  avatarCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    color: colors.white,
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  profileBtnText: {
-    color: colors.textPrimary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
   loginBtn: {
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
@@ -738,74 +645,105 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     marginBottom: 10,
   },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary },
-  seeAllText: { fontSize: 13, color: colors.linkText, fontWeight: '600' },
-  seeAllHover: { transform: [{ translateX: 2 }] } as any,
-  carouselList: { paddingHorizontal: 20 },
-  emptyText: { color: colors.textMuted, fontSize: 13, marginHorizontal: 20 },
+  sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
+  seeAllText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
+  seeAllHover: {
+    transform: [{ translateX: 2 }],
+    opacity: 0.85,
+    cursor: 'pointer',
+  } as any,
 
-  emptyLibraryBox: {
-    marginHorizontal: 20,
-    padding: 24,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
+  carouselList: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 16,
   },
-  emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700', marginBottom: 6 },
-  emptyLibrarySub: { color: colors.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 18 },
+  emptyText: { color: colors.textSubtle, fontSize: 12, paddingHorizontal: 16 },
 
   guestGateContainer: {
-    marginHorizontal: 20,
+    position: 'relative',
+    marginHorizontal: 16,
     borderRadius: 12,
     overflow: 'hidden',
-    position: 'relative',
+    backgroundColor: colors.surfaceModal,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.surface,
+    minHeight: 210,
+    justifyContent: 'center',
   },
   blurredCardsRow: {
     flexDirection: 'row',
-    padding: 16,
-    gap: 12,
+    padding: 12,
     opacity: 0.15,
+    filter: 'blur(5px)',
+  } as any,
+  skeletonCard: {
+    width: 170,
+    height: 190,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    marginRight: 12,
+    padding: 10,
   },
-  skeletonCard: { width: 175, backgroundColor: colors.surface, borderRadius: 12, padding: 10 },
-  skeletonCover: { width: '100%', height: 110, backgroundColor: colors.border, borderRadius: 8, marginBottom: 8 },
-  skeletonLineShort: { width: '70%', height: 12, backgroundColor: colors.border, borderRadius: 4, marginBottom: 6 },
-  skeletonLineTiny: { width: '40%', height: 10, backgroundColor: colors.border, borderRadius: 4 },
-
+  skeletonCover: {
+    width: '100%',
+    height: 110,
+    backgroundColor: colors.border,
+    borderRadius: 6,
+    marginBottom: 10,
+  },
+  skeletonLineShort: {
+    width: '70%',
+    height: 12,
+    backgroundColor: colors.border,
+    borderRadius: 4,
+    marginBottom: 6,
+  },
+  skeletonLineTiny: {
+    width: '40%',
+    height: 10,
+    backgroundColor: colors.border,
+    borderRadius: 4,
+  },
   guestGateOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.overlayGate,
+    ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    backgroundColor: colors.overlayGate,
   },
-  gateIcon: { fontSize: 32, marginBottom: 8 },
+  gateIcon: { fontSize: 28, marginBottom: 6 },
   gateTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold', marginBottom: 4, textAlign: 'center' },
-  gateSub: { color: colors.textMuted, fontSize: 12, textAlign: 'center', maxWidth: 380, marginBottom: 14, lineHeight: 16 },
+  gateSub: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 14, maxWidth: 360 },
   gateSignInBtn: {
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: 8,
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   gateSignInBtnHover: {
     backgroundColor: colors.primaryHover,
-    transform: [{ translateY: -1 }],
-    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+    transform: [{ scale: 1.05 }],
+    boxShadow: '0 4px 14px rgba(99, 102, 241, 0.5)',
   } as any,
   gateSignInBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
+
+  emptyLibraryBox: {
+    backgroundColor: colors.surface,
+    marginHorizontal: 16,
+    padding: 24,
+    borderRadius: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
+  emptyLibrarySub: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
 
   modalBackdrop: {
     flex: 1,
@@ -816,12 +754,12 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '100%',
-    maxWidth: 520,
+    maxWidth: 440,
     backgroundColor: colors.surfaceModal,
-    borderRadius: 16,
+    borderRadius: 14,
+    padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 20,
   },
   modalHeaderRow: {
     flexDirection: 'row',
@@ -829,7 +767,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  modalTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
   modalCloseBtn: {
     width: 32,
     height: 32,
@@ -844,12 +782,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
   } as any,
-  modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
-  modalCover: { width: '100%', height: 200, borderRadius: 8, marginBottom: 12 },
-  sectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 2 },
+  modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
+  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
-
-  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: {
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
@@ -858,22 +795,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     cursor: 'pointer',
+    transitionDuration: '150ms',
   } as any,
-  statusPillHover: { borderColor: colors.linkText },
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
+  statusPillHover: {
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
+    transform: [{ translateY: -1 }],
+  } as any,
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
   statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white, fontWeight: '700' },
-
+  statusPillTextSelected: { color: colors.white },
   guestStatusPrompt: {
-    marginTop: 14,
     backgroundColor: colors.surface,
-    padding: 10,
+    padding: 12,
     borderRadius: 8,
+    marginTop: 14,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
-    alignItems: 'center',
     cursor: 'pointer',
+    transitionDuration: '150ms',
   } as any,
-  guestStatusPromptHover: { borderColor: colors.linkText },
+  guestStatusPromptHover: {
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.primaryLight,
+  } as any,
   guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });
