@@ -1,5 +1,5 @@
 // frontend/src/components/ChatModal.tsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -22,7 +22,7 @@ export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
 export interface GameRecommendation {
   gameId: number | null;
-  external_api_id: string | null;
+  external_api_id?: string | null;
   title: string;
   rating: number;
   sessionLength: string;
@@ -84,6 +84,42 @@ export default function ChatScreen({
 
   const flatListRef = useRef<FlatList>(null);
 
+  // Sync existing saved games from the user's library when modal mounts
+  useEffect(() => {
+    if (!authToken || !visible) return;
+
+    const fetchUserLibrary = async () => {
+      try {
+        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const res = await fetch(`${baseUrl}/library`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const lib: any[] = data.library || [];
+          const extSet = new Set<string>();
+          const idMap = new Map<string, number>();
+          for (const g of lib) {
+            if (g.external_api_id) {
+              extSet.add(String(g.external_api_id));
+              idMap.set(String(g.external_api_id), g.game_id);
+            }
+            if (g.game_id) {
+              extSet.add(String(g.game_id));
+              idMap.set(String(g.game_id), g.game_id);
+            }
+          }
+          setSavedGameIds(extSet);
+          setSavedInternalIds(idMap);
+        }
+      } catch (err) {
+        console.warn('[ChatModal] Could not fetch user library:', err);
+      }
+    };
+
+    fetchUserLibrary();
+  }, [authToken, visible]);
+
   const handleSendMessage = async (textToSend?: string) => {
     const query = (textToSend || inputText).trim();
     if (!query || isLoading) return;
@@ -133,7 +169,7 @@ export default function ChatScreen({
         recommendation: data.recommendation
           ? {
               gameId: data.recommendation.gameId ?? null,
-              external_api_id: data.recommendation.external_api_id ?? null,
+              external_api_id: data.recommendation.external_api_id ?? (data.recommendation.gameId ? String(data.recommendation.gameId) : null),
               title: data.recommendation.title ?? 'Suggested Game',
               rating: data.recommendation.rating ?? 4.5,
               sessionLength: data.recommendation.sessionLength ?? (selectedFilter || 'Flexible'),
@@ -151,7 +187,7 @@ export default function ChatScreen({
 
       setMessages((prev) => [...prev, aiMessage]);
     } catch (err: any) {
-      console.error('[ChatScreen] Error:', err);
+      console.error('[ChatModal] Error:', err);
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
@@ -173,14 +209,18 @@ export default function ChatScreen({
       return;
     }
 
-    if (!rec.external_api_id) return;
-    const externalId = rec.external_api_id;
-    const isCurrentlySaved = savedGameIds.has(externalId);
+    const gameIdentifier = rec.external_api_id || (rec.gameId ? String(rec.gameId) : null);
+    if (!gameIdentifier) {
+      console.warn('[ChatModal] Game has no identifier to save.');
+      return;
+    }
+
+    const isCurrentlySaved = savedGameIds.has(gameIdentifier);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
       if (isCurrentlySaved) {
-        const internalId = savedInternalIds.get(externalId) || rec.gameId;
+        const internalId = savedInternalIds.get(gameIdentifier) || rec.gameId;
         if (!internalId) return;
         const response = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
@@ -189,7 +229,7 @@ export default function ChatScreen({
         if (!response.ok) throw new Error(`Library removal failed (${response.status})`);
         setSavedGameIds((prev) => {
           const updated = new Set(prev);
-          updated.delete(externalId);
+          updated.delete(gameIdentifier);
           return updated;
         });
       } else {
@@ -202,33 +242,40 @@ export default function ChatScreen({
           body: JSON.stringify({
             status: 'backlog',
             game: {
-              id: externalId,
+              id: gameIdentifier,
               name: rec.title,
               description_raw: rec.description || rec.matchRationale,
               background_image: rec.coverUrl || null,
               cover_image_url: rec.coverUrl || null,
               genres: rec.genre ? [{ name: rec.genre }] : [{ name: 'Action' }],
-              platforms: rec.platforms.map((p) => ({ platform: { name: p } })),
+              platforms: (rec.platforms || ['PC']).map((p) => ({ platform: { name: p } })),
             },
           }),
         });
 
         if (!response.ok) throw new Error(`Library save failed (${response.status})`);
         const saved = await response.json();
-        setSavedInternalIds(prev => new Map(prev).set(externalId, saved.game_id));
+        const createdId = saved.game_id || rec.gameId;
+        if (createdId) {
+          setSavedInternalIds((prev) => new Map(prev).set(gameIdentifier, createdId));
+        }
         setSavedGameIds((prev) => {
           const updated = new Set(prev);
-          updated.add(externalId);
+          updated.add(gameIdentifier);
           return updated;
         });
       }
     } catch (err) {
-      console.error('[ChatScreen] Failed to save/remove game:', err);
+      console.error('[ChatModal] Failed to save/remove game:', err);
     }
   };
 
   const renderMessageItem = ({ item }: { item: ChatMessage }) => {
     const isUser = item.sender === 'user';
+    const recKey =
+      item.recommendation?.external_api_id ||
+      (item.recommendation?.gameId ? String(item.recommendation.gameId) : '');
+    const isSaved = Boolean(recKey && savedGameIds.has(recKey));
 
     return (
       <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
@@ -278,16 +325,10 @@ export default function ChatScreen({
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[
-                    styles.cardBtn,
-                    savedGameIds.has(item.recommendation.external_api_id || '') ? styles.savedBtn : styles.saveBtn,
-                  ]}
-                  disabled={!item.recommendation.external_api_id}
+                  style={[styles.cardBtn, isSaved ? styles.savedBtn : styles.saveBtn]}
                   onPress={() => handleSaveToggle(item.recommendation!)}
                 >
-                  <Text style={styles.saveBtnText}>
-                    {savedGameIds.has(item.recommendation.external_api_id || '') ? '✓ Saved' : '+ Library'}
-                  </Text>
+                  <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
                 </TouchableOpacity>
               </View>
             </View>

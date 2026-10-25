@@ -124,7 +124,7 @@ export default function ProfileScreen({
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
-      // 1. Fetch dynamic platforms and genres from MySQL database tables
+      // 1. Fetch dynamic platforms and genres master tables
       const [platRes, genreRes] = await Promise.all([
         fetch(`${baseUrl}/metadata/platforms`).catch(() => null),
         fetch(`${baseUrl}/metadata/genres`).catch(() => null),
@@ -152,7 +152,7 @@ export default function ProfileScreen({
         setLastName(names.slice(1).join(' ') || 'User');
       }
 
-      // 3. Fetch User Preferences from Backend
+      // 3. Fetch Full User Preferences from Backend
       if (authToken) {
         const prefRes = await fetch(`${baseUrl}/preferences`, {
           headers: { Authorization: `Bearer ${authToken}` },
@@ -161,6 +161,12 @@ export default function ProfileScreen({
           const prefData = await prefRes.json();
           if (prefData.preferredDifficulty) {
             setPreferredDifficulty(prefData.preferredDifficulty);
+          }
+          if (Array.isArray(prefData.platforms)) {
+            setSelectedPlatforms(prefData.platforms);
+          }
+          if (Array.isArray(prefData.genres)) {
+            setSelectedGenres(prefData.genres);
           }
         }
       }
@@ -199,11 +205,15 @@ export default function ProfileScreen({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${authToken}`,
           },
-          body: JSON.stringify({ preferredDifficulty }),
+          body: JSON.stringify({
+            preferredDifficulty,
+            platforms: selectedPlatforms,
+            genres: selectedGenres,
+          }),
         });
 
         if (!prefRes.ok) {
-          throw new Error('Failed to save preferred difficulty');
+          throw new Error('Failed to save gaming preferences');
         }
       }
 

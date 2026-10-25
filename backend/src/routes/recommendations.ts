@@ -14,6 +14,7 @@ import { auth } from '../config/firebase';
 import { getOrCreateUser } from './auth';
 
 export const recommendationsRouter = Router();
+
 async function getDifficultyContextForGenre(
   genre: string | null | undefined,
   preferredDifficulty: 'Easy' | 'Normal' | 'Hard' | 'Any'
@@ -37,30 +38,43 @@ async function getDifficultyContextForGenre(
   }
 }
 
-async function getUserDifficultyPreference(
-  userId: number
-): Promise<'Easy' | 'Normal' | 'Hard' | 'Any'> {
-  const [rows]: any = await pool.query(
-    `SELECT preferred_difficulty
+async function getUserFullPreferences(userId: number) {
+  const [prefRows]: any = await pool.query(
+    `SELECT preferred_difficulty, available_time_minutes
      FROM user_preferences
      WHERE user_id = ?
      LIMIT 1`,
     [userId]
   );
 
-  const preference = rows[0]?.preferred_difficulty;
+  const [platRows]: any = await pool.query(
+    `SELECT p.name
+     FROM user_platforms up
+     JOIN platforms p ON up.platform_id = p.platform_id
+     WHERE up.user_id = ?`,
+    [userId]
+  );
 
-  if (
-    preference === 'Easy' ||
-    preference === 'Normal' ||
-    preference === 'Hard'
-  ) {
-    return preference;
-  }
+  const [genreRows]: any = await pool.query(
+    `SELECT g.name
+     FROM user_preferred_genres upg
+     JOIN genres g ON upg.genre_id = g.genre_id
+     WHERE upg.user_id = ?`,
+    [userId]
+  );
 
-  return 'Any';
+  const preferredDifficulty: 'Easy' | 'Normal' | 'Hard' | 'Any' =
+    ['Easy', 'Normal', 'Hard'].includes(prefRows[0]?.preferred_difficulty)
+      ? prefRows[0].preferred_difficulty
+      : 'Any';
+
+  return {
+    preferredDifficulty,
+    availableTimeMinutes: prefRows[0]?.available_time_minutes ?? null,
+    userPlatforms: platRows.map((r: any) => r.name as string),
+    favoriteGenres: genreRows.map((r: any) => r.name as string),
+  };
 }
-
 
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
@@ -93,30 +107,37 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
   const userQuery = (parseResult.data.message || parseResult.data.prompt)!.trim();
   const filter = parseResult.data.filter || undefined;
 
-try {
-  const userId = await getOptionalUserId(req);
-  const preferredDifficulty = userId
-  ? await getUserDifficultyPreference(userId)
-  : 'Any';
+  try {
+    const userId = await getOptionalUserId(req);
+    const prefs = userId ? await getUserFullPreferences(userId) : null;
+    const preferredDifficulty = prefs?.preferredDifficulty ?? 'Any';
+    const userPlatforms = prefs?.userPlatforms?.length ? prefs.userPlatforms : undefined;
+    const favoriteGenres = prefs?.favoriteGenres?.length ? prefs.favoriteGenres : undefined;
 
-// Identify the genre directly from the player's message.
-const detectedGenre = detectGenreFromMessage(userQuery);
+    // Use active chip filter or fall back to user's saved time budget from MySQL
+    const effectiveFilter =
+      filter || (prefs?.availableTimeMinutes ? `< ${prefs.availableTimeMinutes} Mins` : undefined);
 
-// Retrieve available difficulty data for relevant RAWG games.
-const difficultyContext = await getDifficultyContextForGenre(
-  detectedGenre,
-  preferredDifficulty
-);
+    // Identify genre directly from message or fall back to the user's favorite genres
+    const detectedGenre = detectGenreFromMessage(userQuery) || favoriteGenres?.[0] || null;
 
-// Give Vector the difficulty information before it recommends a game.
-const geminiResult = await getGameRecommendation({
-  message: userQuery,
-  filter,
-  preferredDifficulty,
-  difficultyContext,
-});
-  let gameData: any = null;
+    // Retrieve available difficulty data for relevant RAWG games
+    const difficultyContext = await getDifficultyContextForGenre(
+      detectedGenre,
+      preferredDifficulty
+    );
 
+    // Give Vector the user preferences & difficulty information
+    const geminiResult = await getGameRecommendation({
+      message: userQuery,
+      filter: effectiveFilter,
+      userPlatforms,
+      favoriteGenres,
+      preferredDifficulty,
+      difficultyContext,
+    });
+
+    let gameData: any = null;
     let internalGameId: number | null = null;
 
     if (geminiResult.gameTitle) {
@@ -162,10 +183,15 @@ const geminiResult = await getGameRecommendation({
         ? {
             recommendationId,
             gameId: internalGameId || 101,
+            external_api_id: gameData?.external_api_id
+              ? String(gameData.external_api_id)
+              : (internalGameId ? String(internalGameId) : undefined),
             title: gameData?.title || geminiResult.gameTitle,
+            description: gameData?.description || undefined,
+            genre: gameData?.genre || undefined,
             rating: gameData?.rating ?? 4.5,
             coverUrl: gameData?.cover_image_url || undefined,
-            sessionLength: geminiResult.sessionLength || filter || '30 mins',
+            sessionLength: geminiResult.sessionLength || effectiveFilter || '30 mins',
             platforms: gameData?.platforms ? gameData.platforms.split(', ') : (geminiResult.platforms || ['PC']),
             matchRationale: geminiResult.matchRationale || 'Recommended based on your preferences.',
           }
