@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+// frontend/src/components/AuthModal.tsx
+import React, { useState, useRef } from 'react';
 import {
   Modal,
   View,
@@ -44,6 +45,10 @@ export default function AuthModal({
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const lastNameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+
   const syncAndComplete = async (token: string, fName: string, lName: string) => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     let finalDisplayName = `${fName} ${lName}`.trim() || 'Gamer';
@@ -66,9 +71,6 @@ export default function AuthModal({
         if (syncData.user?.first_name) {
           finalDisplayName = `${syncData.user.first_name} ${syncData.user.last_name || ''}`.trim();
         }
-      } else {
-        const errText = await syncRes.text().catch(() => '');
-        console.warn(`[AuthModal] Sync to MySQL returned status ${syncRes.status}:`, errText);
       }
     } catch (syncErr) {
       console.warn('[AuthModal] Failed to reach backend sync endpoint:', syncErr);
@@ -79,6 +81,8 @@ export default function AuthModal({
   };
 
   const handleSubmit = async () => {
+    if (loading || googleLoading || adminLoading) return;
+
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
     const trimmedFirst = firstName.trim();
@@ -262,16 +266,21 @@ export default function AuthModal({
                   placeholderTextColor={colors.textSubtle}
                   value={firstName}
                   onChangeText={setFirstName}
+                  returnKeyType="next"
+                  onSubmitEditing={() => lastNameRef.current?.focus()}
                 />
               </View>
               <View style={styles.nameField}>
                 <Text style={styles.label}>Last Name</Text>
                 <TextInput
+                  ref={lastNameRef}
                   style={styles.input}
                   placeholder="Doe"
                   placeholderTextColor={colors.textSubtle}
                   value={lastName}
                   onChangeText={setLastName}
+                  returnKeyType="next"
+                  onSubmitEditing={() => emailRef.current?.focus()}
                 />
               </View>
             </View>
@@ -279,6 +288,7 @@ export default function AuthModal({
 
           <Text style={styles.label}>Email</Text>
           <TextInput
+            ref={emailRef}
             style={styles.input}
             placeholder="user@example.com"
             placeholderTextColor={colors.textSubtle}
@@ -286,10 +296,19 @@ export default function AuthModal({
             keyboardType="email-address"
             value={email}
             onChangeText={setEmail}
+            returnKeyType={password.trim().length > 0 ? 'go' : 'next'}
+            onSubmitEditing={() => {
+              if (password.trim().length > 0) {
+                handleSubmit();
+              } else {
+                passwordRef.current?.focus();
+              }
+            }}
           />
 
           <Text style={styles.label}>Password</Text>
           <TextInput
+            ref={passwordRef}
             style={styles.input}
             placeholder="••••••••••••"
             placeholderTextColor={colors.textSubtle}
@@ -297,6 +316,8 @@ export default function AuthModal({
             autoCapitalize="none"
             value={password}
             onChangeText={setPassword}
+            returnKeyType="go"
+            onSubmitEditing={handleSubmit}
           />
 
           <Pressable

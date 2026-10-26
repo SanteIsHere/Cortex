@@ -17,6 +17,7 @@ import {
   Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import { getDifficultyBadge } from './GameCard';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -31,6 +32,7 @@ export interface GameRecommendation {
   description?: string;
   genre?: string;
   coverUrl?: string;
+  difficulty?: string | null;
 }
 
 export interface ChatMessage {
@@ -59,6 +61,13 @@ export interface ChatScreenProps {
 
 const QUICK_FILTERS = ['< 30 Mins', '< 45 Mins', 'Roguelike', 'Casual', 'Steam Deck'];
 
+const createWelcomeMessage = (): ChatMessage => ({
+  id: `welcome-${Date.now()}`,
+  sender: 'assistant',
+  text: "Hello! I'm Vector, your Cortex recommendation assistant. What kind of game are you looking for today?",
+  timestamp: new Date(),
+});
+
 export default function ChatScreen({
   authToken,
   onClose,
@@ -66,25 +75,18 @@ export default function ChatScreen({
   onRequireAuth,
   initialConstraint,
 }: ChatScreenProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-msg',
-      sender: 'assistant',
-      text: "Hello! I'm Vector, your Cortex recommendation assistant. How much time do you have to play today?",
-      timestamp: new Date(),
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([createWelcomeMessage()]);
 
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [savedGameIds, setSavedGameIds] = useState<Set<string>>(new Set());
   const [savedInternalIds, setSavedInternalIds] = useState<Map<string, number>>(new Map());
+  const [savingGameIds, setSavingGameIds] = useState<Set<string>>(new Set());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
 
-  // Sync existing saved games from the user's library when modal mounts
   useEffect(() => {
     if (!authToken || !visible) return;
 
@@ -119,6 +121,12 @@ export default function ChatScreen({
 
     fetchUserLibrary();
   }, [authToken, visible]);
+
+  const handleClearChat = () => {
+    setMessages([createWelcomeMessage()]);
+    setInputText('');
+    setSelectedFilter(null);
+  };
 
   const handleSendMessage = async (textToSend?: string) => {
     const query = (textToSend || inputText).trim();
@@ -164,12 +172,14 @@ export default function ChatScreen({
       const aiMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
-        text: data.reply || 'Here is a recommendation that fits your schedule:',
+        text: data.reply || 'Here is a recommendation tailored for you:',
         timestamp: new Date(),
         recommendation: data.recommendation
           ? {
               gameId: data.recommendation.gameId ?? null,
-              external_api_id: data.recommendation.external_api_id ?? (data.recommendation.gameId ? String(data.recommendation.gameId) : null),
+              external_api_id:
+                data.recommendation.external_api_id ??
+                (data.recommendation.gameId ? String(data.recommendation.gameId) : null),
               title: data.recommendation.title ?? 'Suggested Game',
               rating: data.recommendation.rating ?? 4.5,
               sessionLength: data.recommendation.sessionLength ?? (selectedFilter || 'Flexible'),
@@ -181,6 +191,7 @@ export default function ChatScreen({
               description: data.recommendation.description,
               genre: data.recommendation.genre,
               coverUrl: data.recommendation.coverUrl,
+              difficulty: data.recommendation.difficulty || 'Medium',
             }
           : undefined,
       };
@@ -204,17 +215,20 @@ export default function ChatScreen({
   };
 
   const handleSaveToggle = async (rec: GameRecommendation) => {
-    if (!authToken) {
-      if (onRequireAuth) onRequireAuth();
-      return;
-    }
-
     const gameIdentifier = rec.external_api_id || (rec.gameId ? String(rec.gameId) : null);
     if (!gameIdentifier) {
       console.warn('[ChatModal] Game has no identifier to save.');
       return;
     }
 
+    if (!authToken) {
+      if (onRequireAuth) onRequireAuth();
+      return;
+    }
+
+    if (savingGameIds.has(gameIdentifier)) return;
+
+    setSavingGameIds((prev) => new Set(prev).add(gameIdentifier));
     const isCurrentlySaved = savedGameIds.has(gameIdentifier);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
@@ -247,6 +261,7 @@ export default function ChatScreen({
               description_raw: rec.description || rec.matchRationale,
               background_image: rec.coverUrl || null,
               cover_image_url: rec.coverUrl || null,
+              difficulty: rec.difficulty || 'Medium',
               genres: rec.genre ? [{ name: rec.genre }] : [{ name: 'Action' }],
               platforms: (rec.platforms || ['PC']).map((p) => ({ platform: { name: p } })),
             },
@@ -267,6 +282,12 @@ export default function ChatScreen({
       }
     } catch (err) {
       console.error('[ChatModal] Failed to save/remove game:', err);
+    } finally {
+      setSavingGameIds((prev) => {
+        const updated = new Set(prev);
+        updated.delete(gameIdentifier);
+        return updated;
+      });
     }
   };
 
@@ -276,6 +297,10 @@ export default function ChatScreen({
       item.recommendation?.external_api_id ||
       (item.recommendation?.gameId ? String(item.recommendation.gameId) : '');
     const isSaved = Boolean(recKey && savedGameIds.has(recKey));
+    const isSaving = Boolean(recKey && savingGameIds.has(recKey));
+    const difficultyBadge = item.recommendation?.difficulty
+      ? getDifficultyBadge(item.recommendation.difficulty)
+      : null;
 
     return (
       <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
@@ -292,27 +317,41 @@ export default function ChatScreen({
 
           {item.recommendation && (
             <View style={styles.recommendationCard}>
+              {/* Full Game Banner */}
+              {item.recommendation.coverUrl ? (
+                <Image
+                  source={{ uri: item.recommendation.coverUrl }}
+                  style={styles.cardBanner}
+                  resizeMode="cover"
+                />
+              ) : null}
+
               <View style={styles.cardHeader}>
-                {item.recommendation.coverUrl ? (
-                  <Image source={{ uri: item.recommendation.coverUrl }} style={styles.cardCoverThumb} />
-                ) : (
-                  <View style={styles.cardCoverPlaceholder}>
-                    <Text style={styles.cardCoverIcon}>🎮</Text>
-                  </View>
-                )}
-                <View style={styles.cardHeaderDetails}>
-                  <Text style={styles.cardTitle}>{item.recommendation.title}</Text>
-                  <Text style={styles.cardRating}>★ {item.recommendation.rating} / 5</Text>
-                </View>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {item.recommendation.title}
+                </Text>
+                <Text style={styles.cardRating}>
+                  ★ {Number(item.recommendation.rating).toFixed(1)} / 5
+                </Text>
               </View>
 
               <View style={styles.cardMetaRow}>
                 <Text style={styles.cardTag}>⏱ {item.recommendation.sessionLength}</Text>
+
+                {/* Difficulty Tag on AI Chat Recommendation Card */}
+                {difficultyBadge && (
+                  <View style={[styles.cardTag, difficultyBadge.style]}>
+                    <Text style={[styles.cardTagText, difficultyBadge.textStyle]}>
+                      {difficultyBadge.icon} {difficultyBadge.label}
+                    </Text>
+                  </View>
+                )}
+
                 <Text style={styles.cardTag}>{item.recommendation.platforms.join(', ')}</Text>
               </View>
 
               <Text style={styles.cardRationale}>
-                <Text style={styles.rationaleLabel}>Why it fits: </Text>
+                <Text style={styles.rationaleLabel}>Why this is a good fit: </Text>
                 {item.recommendation.matchRationale}
               </Text>
 
@@ -325,10 +364,19 @@ export default function ChatScreen({
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.cardBtn, isSaved ? styles.savedBtn : styles.saveBtn]}
+                  style={[
+                    styles.cardBtn,
+                    isSaved ? styles.savedBtn : styles.saveBtn,
+                    isSaving && styles.cardBtnPending,
+                  ]}
+                  disabled={isSaving}
                   onPress={() => handleSaveToggle(item.recommendation!)}
                 >
-                  <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
+                  {isSaving ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -365,15 +413,21 @@ export default function ChatScreen({
                   </View>
                 </View>
 
-                <Pressable
-                  style={({ hovered }: any) => [
-                    styles.modalCloseBtn,
-                    hovered && styles.modalCloseBtnHover,
-                  ]}
-                  onPress={onClose}
-                >
-                  <Text style={styles.modalCloseText}>✕</Text>
-                </Pressable>
+                <View style={styles.headerActions}>
+                  <Pressable
+                    style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
+                    onPress={handleClearChat}
+                  >
+                    <Text style={styles.clearBtnText}>Clear</Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
+                    onPress={onClose}
+                  >
+                    <Text style={styles.modalCloseText}>✕</Text>
+                  </Pressable>
+                </View>
               </View>
 
               {/* Chat Thread */}
@@ -408,12 +462,7 @@ export default function ChatScreen({
                           if (next) handleSendMessage(`Looking for something: ${next}`);
                         }}
                       >
-                        <Text
-                          style={[
-                            styles.filterChipText,
-                            isSelected && styles.filterChipTextActive,
-                          ]}
-                        >
+                        <Text style={[styles.filterChipText, isSelected && styles.filterChipTextActive]}>
                           {item}
                         </Text>
                       </Pressable>
@@ -461,12 +510,11 @@ export default function ChatScreen({
                   {selectedGameForModal && (
                     <>
                       <View style={styles.modalHeaderRow}>
-                        <Text style={styles.modalTitle}>{selectedGameForModal.title}</Text>
+                        <Text style={styles.modalTitle} numberOfLines={1}>
+                          {selectedGameForModal.title}
+                        </Text>
                         <Pressable
-                          style={({ hovered }: any) => [
-                            styles.modalCloseBtn,
-                            hovered && styles.modalCloseBtnHover,
-                          ]}
+                          style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
                           onPress={() => setSelectedGameForModal(null)}
                         >
                           <Text style={styles.modalCloseText}>✕</Text>
@@ -474,8 +522,27 @@ export default function ChatScreen({
                       </View>
 
                       <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+                        {selectedGameForModal.coverUrl ? (
+                          <Image
+                            source={{ uri: selectedGameForModal.coverUrl }}
+                            style={styles.modalBanner}
+                            resizeMode="cover"
+                          />
+                        ) : null}
+
                         {selectedGameForModal.genre && (
                           <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
+                        )}
+
+                        {/* Difficulty Section */}
+                        {selectedGameForModal.difficulty && (
+                          <>
+                            <Text style={styles.modalSectionLabel}>Difficulty</Text>
+                            <Text style={styles.modalMetaText}>
+                              {getDifficultyBadge(selectedGameForModal.difficulty).icon}{' '}
+                              {getDifficultyBadge(selectedGameForModal.difficulty).label}
+                            </Text>
+                          </>
                         )}
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
@@ -483,7 +550,9 @@ export default function ChatScreen({
                           {selectedGameForModal.platforms.join(', ')}
                         </Text>
 
-                        <Text style={styles.modalSectionLabel}>Why It Fits Your Schedule</Text>
+                        <Text style={styles.modalSectionLabel}>
+                          Why this game is a good fit for you
+                        </Text>
                         <View style={styles.modalRationaleBox}>
                           <Text style={styles.modalRationaleText}>
                             {selectedGameForModal.matchRationale}
@@ -526,6 +595,29 @@ const styles = StyleSheet.create({
   headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
   headerSub: { color: colors.textMuted, fontSize: 11 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+
+  clearBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  clearBtnHover: {
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.linkText,
+  } as any,
+  clearBtnText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
 
   assistantAvatarCircle: {
     width: 32,
@@ -595,27 +687,75 @@ const styles = StyleSheet.create({
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
   assistantRow: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '80%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  bubble: { maxWidth: '85%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
   userBubble: { backgroundColor: colors.primary, borderBottomRightRadius: 2 },
-  assistantBubble: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderBottomLeftRadius: 2 },
+  assistantBubble: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderBottomLeftRadius: 2,
+  },
   bubbleText: { fontSize: 13, lineHeight: 19 },
   userBubbleText: { color: colors.white },
   assistantBubbleText: { color: colors.textPrimary },
 
-  recommendationCard: { marginTop: 10, backgroundColor: colors.surfaceModal, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: colors.border },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  cardCoverThumb: { width: 38, height: 38, borderRadius: 6, marginRight: 10 },
-  cardCoverPlaceholder: { width: 38, height: 38, borderRadius: 6, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  cardCoverIcon: { fontSize: 20 },
-  cardHeaderDetails: { flex: 1 },
-  cardTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
-  cardRating: { color: colors.warning, fontSize: 11, fontWeight: '600', marginTop: 2 },
-  cardMetaRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  cardTag: { fontSize: 11, color: colors.textMuted, backgroundColor: colors.surface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  recommendationCard: {
+    marginTop: 10,
+    backgroundColor: colors.surfaceModal,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  cardBanner: {
+    width: '100%',
+    height: 125,
+    borderRadius: 8,
+    marginBottom: 10,
+    backgroundColor: colors.surface,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  cardTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700', flex: 1, marginRight: 6 },
+  cardRating: { color: colors.warning, fontSize: 11, fontWeight: '700' },
+  cardMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8, alignItems: 'center' },
+  cardTag: {
+    fontSize: 11,
+    color: colors.textMuted,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cardTagText: { fontSize: 10, fontWeight: '700' },
+
+  diffBadgeEasy: { borderColor: colors.successBackground },
+  diffBadgeMedium: { borderColor: '#78350F' },
+  diffBadgeHard: { borderColor: colors.dangerBg },
+
+  diffTextEasy: { color: colors.success },
+  diffTextMedium: { color: colors.warning },
+  diffTextHard: { color: colors.dangerText },
+
   cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16, marginBottom: 10 },
   rationaleLabel: { fontWeight: '700', color: colors.linkText },
   cardActions: { flexDirection: 'row', gap: 8 },
-  cardBtn: { flex: 1, paddingVertical: 7, borderRadius: 6, alignItems: 'center' },
+  cardBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 32,
+  },
+  cardBtnPending: { opacity: 0.8 },
   detailsBtn: { backgroundColor: colors.border },
   detailsBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
   saveBtn: { backgroundColor: colors.successHover },
@@ -708,8 +848,8 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 400,
-    maxHeight: '80%',
+    maxWidth: 440,
+    maxHeight: '85%',
     backgroundColor: colors.surface,
     borderRadius: 16,
     borderWidth: 1,
@@ -724,12 +864,33 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  modalTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary, flex: 1 },
+  modalTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary, flex: 1, marginRight: 8 },
   modalBody: { padding: 16 },
+  modalBanner: {
+    width: '100%',
+    height: 160,
+    borderRadius: 8,
+    marginBottom: 12,
+    backgroundColor: colors.surfaceModal,
+  },
   modalGenre: { fontSize: 12, color: colors.textMuted, marginBottom: 10 },
-  modalSectionLabel: { fontSize: 11, fontWeight: '700', color: colors.linkText, textTransform: 'uppercase', marginTop: 10, marginBottom: 4 },
+  modalSectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.linkText,
+    textTransform: 'uppercase',
+    marginTop: 10,
+    marginBottom: 4,
+  },
   modalPlatformsText: { color: colors.textBody, fontSize: 12, marginBottom: 8 },
-  modalRationaleBox: { backgroundColor: colors.surfaceModal, padding: 10, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: colors.linkText, marginBottom: 10 },
+  modalRationaleBox: {
+    backgroundColor: colors.surfaceModal,
+    padding: 12,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.linkText,
+    marginBottom: 10,
+  },
   modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
   modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
 });

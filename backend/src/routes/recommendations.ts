@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
 import { searchGames, browseGames, getGameDetails } from '../services/rawgService';
-import { buildDifficultyContext } from '../services/difficultyService';
+import { buildDifficultyContext, getGameDifficulty } from '../services/difficultyService';
 import {
   getRawgGenreSlug,
   detectGenreFromMessage,
@@ -177,6 +177,23 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
       }
     }
 
+    // Resolve difficulty label for the recommended game
+    let recDifficulty = 'Medium';
+    const candidateTitle = gameData?.title || geminiResult.gameTitle;
+    if (candidateTitle) {
+      const diffData = getGameDifficulty(candidateTitle);
+      if (diffData) {
+        const easy = diffData.simple + diffData.easy;
+        const normal = diffData.justRight;
+        const hard = diffData.tough + diffData.unforgiving;
+        if (hard > normal && hard > easy) recDifficulty = 'Hard';
+        else if (easy > normal && easy > hard) recDifficulty = 'Easy';
+        else recDifficulty = 'Medium';
+      } else if (preferredDifficulty && preferredDifficulty !== 'Any') {
+        recDifficulty = preferredDifficulty === 'Normal' ? 'Medium' : preferredDifficulty;
+      }
+    }
+
     res.json({
       reply: geminiResult.reply,
       recommendation: geminiResult.gameTitle
@@ -194,6 +211,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
             sessionLength: geminiResult.sessionLength || effectiveFilter || '30 mins',
             platforms: gameData?.platforms ? gameData.platforms.split(', ') : (geminiResult.platforms || ['PC']),
             matchRationale: geminiResult.matchRationale || 'Recommended based on your preferences.',
+            difficulty: recDifficulty,
           }
         : undefined,
     });
@@ -214,7 +232,7 @@ recommendationsRouter.get('/recent', async (req: Request, res: Response) => {
   try {
     const [rows]: any = await pool.query(
       `SELECT r.recommendation_id, r.recommendation_reason, r.created_at,
-              g.game_id, g.external_api_id, g.title, g.cover_image_url,
+              g.game_id, g.external_api_id, g.title, g.cover_image_url, g.difficulty,
               GROUP_CONCAT(DISTINCT gen.name SEPARATOR ', ') AS genres,
               GROUP_CONCAT(DISTINCT p.name SEPARATOR ', ') AS platforms
        FROM recommendations r
