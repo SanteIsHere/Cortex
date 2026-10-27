@@ -11,7 +11,6 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     };
   }
 
-  // Parse genres whether they arrive as an array of objects, array of strings, or comma-separated string
   let parsedGenres: string[] = [];
   if (Array.isArray(raw.genres)) {
     parsedGenres = raw.genres
@@ -23,7 +22,6 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     parsedGenres = raw.genres.split(',').map((s: string) => s.trim()).filter(Boolean);
   }
 
-  // Parse platforms similarly
   let parsedPlatforms: string[] = [];
   if (Array.isArray(raw.platforms)) {
     parsedPlatforms = raw.platforms
@@ -41,6 +39,7 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     game_id: raw.game_id,
     external_api_id: String(raw.external_api_id || raw.id || ''),
     title: raw.title || raw.name || 'Untitled Game',
+    description: raw.description || raw.description_raw || null,
     cover_image_url: raw.cover_image_url || raw.background_image || null,
     genres: parsedGenres,
     platforms: parsedPlatforms,

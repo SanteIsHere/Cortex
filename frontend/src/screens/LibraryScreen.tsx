@@ -1,3 +1,4 @@
+// frontend/src/screens/LibraryScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -11,6 +12,7 @@ import {
   Modal,
   ScrollView,
 } from 'react-native';
+import { colors } from '../themes/colors';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -106,7 +108,6 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
   };
 
   const handleRemoveGame = async (gameId: number) => {
-
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const res = await fetch(`${baseUrl}/library/${gameId}`, {
@@ -159,7 +160,7 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
 
         {/* Content List */}
         {isLoading ? (
-          <ActivityIndicator size="large" color="#4F46E5" style={{ marginTop: 40 }} />
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
         ) : (
           <FlatList
             data={filteredGames}
@@ -186,7 +187,6 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                     {item.genres || 'Action'} • {item.platforms || 'Multiplatform'}
                   </Text>
 
-                  {/* Synopsis snippet */}
                   {item.description ? (
                     <Text style={styles.cardSynopsis} numberOfLines={2}>
                       {item.description}
@@ -282,56 +282,56 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#090D16', alignItems: 'center' },
-  container: { flex: 1, width: '100%', maxWidth: 760, backgroundColor: '#090D16' },
+  safeArea: { flex: 1, backgroundColor: colors.background, alignItems: 'center' },
+  container: { flex: 1, width: '100%', maxWidth: 760, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
   backBtn: { padding: 4 },
-  backBtnText: { color: '#818CF8', fontSize: 16, fontWeight: '600' },
-  headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#F8FAFC' },
+  backBtnText: { color: colors.linkText, fontSize: 16, fontWeight: '600' },
+  headerTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary },
   tabBar: { paddingHorizontal: 12, paddingBottom: 10 },
   tabScroll: { gap: 8 },
-  tabChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#334155' },
-  tabChipActive: { backgroundColor: '#4F46E5', borderColor: '#6366F1' },
-  tabChipText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
-  tabChipTextActive: { color: '#FFF' },
+  tabChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  tabChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
+  tabChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  tabChipTextActive: { color: colors.white },
   listContent: { padding: 16, gap: 12 },
   libraryCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.surface,
     borderRadius: 10,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: colors.border,
   },
-  cardCover: { width: 85, height: 110, borderRadius: 6, backgroundColor: '#0F172A' },
+  cardCover: { width: 85, height: 110, borderRadius: 6, backgroundColor: colors.surfaceModal },
   placeholder: { justifyContent: 'center', alignItems: 'center' },
   cardDetails: { flex: 1, marginHorizontal: 12, justifyContent: 'center' },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: 'bold', flex: 1 },
-  cardStatus: { color: '#10B981', fontSize: 10, fontWeight: 'bold', marginLeft: 8 },
-  cardMeta: { color: '#94A3B8', fontSize: 11, marginTop: 2 },
-  cardSynopsis: { color: '#CBD5E1', fontSize: 11, lineHeight: 15, marginTop: 4 },
-  cardPlaytime: { color: '#38BDF8', fontSize: 10, fontWeight: '600', marginTop: 4 },
+  cardTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', flex: 1 },
+  cardStatus: { color: colors.success, fontSize: 10, fontWeight: 'bold', marginLeft: 8 },
+  cardMeta: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  cardSynopsis: { color: colors.textBody, fontSize: 11, lineHeight: 15, marginTop: 4 },
+  cardPlaytime: { color: colors.accentSky, fontSize: 10, fontWeight: '600', marginTop: 4 },
   cardActionsRow: { flexDirection: 'column', gap: 6, justifyContent: 'center' },
-  manageBtn: { backgroundColor: '#334155', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  manageBtnText: { color: '#F8FAFC', fontSize: 11, fontWeight: '600' },
-  trashBtn: { backgroundColor: '#7F1D1D', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  trashBtnText: { color: '#FCA5A5', fontSize: 11 },
-  emptyText: { color: '#64748B', textAlign: 'center', marginTop: 40 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(5, 8, 15, 0.75)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalCard: { width: '100%', maxWidth: 420, backgroundColor: '#0F172A', borderRadius: 14, padding: 18, borderWidth: 1, borderColor: '#334155' },
+  manageBtn: { backgroundColor: colors.border, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
+  manageBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
+  trashBtn: { backgroundColor: colors.dangerBg, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
+  trashBtnText: { color: colors.dangerText, fontSize: 11 },
+  emptyText: { color: colors.textSubtle, textAlign: 'center', marginTop: 40 },
+  modalBackdrop: { flex: 1, backgroundColor: colors.overlayModal, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalCard: { width: '100%', maxWidth: 420, backgroundColor: colors.surfaceModal, borderRadius: 14, padding: 18, borderWidth: 1, borderColor: colors.border },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: '#94A3B8', fontSize: 18, fontWeight: 'bold' },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalCloseText: { color: colors.textMuted, fontSize: 18, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  sectionLabel: { color: '#818CF8', fontSize: 12, fontWeight: 'bold', marginTop: 8, marginBottom: 4 },
-  metaText: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
+  sectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 8, marginBottom: 4 },
+  metaText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
   pillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  statusPill: { backgroundColor: '#1E293B', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#334155' },
-  statusPillActive: { backgroundColor: '#4F46E5', borderColor: '#818CF8' },
-  statusPillText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
-  statusPillTextActive: { color: '#FFF' },
-  deleteBtn: { marginTop: 18, backgroundColor: '#7F1D1D', paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
-  deleteBtnText: { color: '#FCA5A5', fontWeight: 'bold', fontSize: 13 },
+  statusPill: { backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
+  statusPillActive: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  statusPillTextActive: { color: colors.white },
+  deleteBtn: { marginTop: 18, backgroundColor: colors.dangerBg, paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
+  deleteBtnText: { color: colors.dangerText, fontWeight: 'bold', fontSize: 13 },
 });

@@ -10,7 +10,7 @@ export const pool = mysql.createPool({
   port: Number(process.env.DATABASE_PORT) || 3306,
   user: process.env.DATABASE_USER || 'root',
   password: process.env.DATABASE_PASSWORD || '',
-  database: process.env.DATABASE_NAME || 'videogame_rec_db',
+  database: process.env.DATABASE_NAME || 'cortex_db',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,

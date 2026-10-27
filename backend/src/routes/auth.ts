@@ -8,9 +8,9 @@ export type { UserRecord } from '../services/userService';
 export const authRouter = Router();
 
 /**
- * Compatibility helper: Wraps Joseph's users service to ensure
- * a canonical MySQL user record exists for the given Firebase UID.
- * Used by preferencesRouter and recommendationsRouter.
+ * Helper to ensure a MySQL user record exists for a Firebase UID.
+ * Auto-provisions the user if absent so downstream preference and recommendation
+ * queries never fail with a 404.
  */
 export async function getOrCreateUser(
   uid: string,
@@ -18,35 +18,42 @@ export async function getOrCreateUser(
   firstName?: string | null,
   lastName?: string | null
 ) {
+  const resolvedEmail = email || `${uid}@auth.local`;
   return (
-    await users.ensure(uid, email, {
+    await users.ensure(uid, resolvedEmail, {
       ...(firstName ? { first_name: firstName } : {}),
       ...(lastName ? { last_name: lastName } : {}),
     })
   ).user;
 }
 
-// GET /api/auth/role - Returns role ('user' | 'admin')
+// GET /api/auth/role - Returns role ('user' | 'admin'), auto-creating user if missing
 authRouter.get('/role', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { user } = await users.ensure(req.user!.uid, req.user!.email);
+    const email = req.user?.email || `${req.user!.uid}@auth.local`;
+    const { user } = await users.ensure(req.user!.uid, email);
     res.json({ role: user.role });
   } catch (error) {
+    console.error('[Auth Role Error]:', error);
     databaseFailure(res, error);
   }
 });
 
 // POST /api/auth/sync - Synchronizes user profile with explicit first and last names
 authRouter.post('/sync', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user?.email) {
-    res.status(400).json({ error: 'Missing user identity from token' });
+  const uid = req.user?.uid;
+  if (!uid) {
+    res.status(401).json({ error: 'Unauthorized: Missing user identity' });
     return;
   }
 
+  const email = req.user?.email || `${uid}@auth.local`;
+
   try {
-    const { user, created } = await users.sync(req.user.uid, req.user.email, req.body);
+    const { user, created } = await users.sync(uid, email, req.body);
     res.status(created ? 201 : 200).json({ status: created ? 'created' : 'existing', user });
   } catch (error) {
+    console.error('[Auth Sync Error]:', error);
     databaseFailure(res, error);
   }
 });
@@ -67,6 +74,7 @@ authRouter.delete('/me', authenticateUser, async (req: AuthenticatedRequest, res
       deleted_user_id: user.user_id,
     });
   } catch (error) {
+    console.error('[Auth Delete Error]:', error);
     databaseFailure(res, error);
   }
 });

@@ -1,4 +1,6 @@
 // backend/src/services/rawgService.ts
+import { getGameDifficulty } from './difficultyService';
+
 interface RawgNamedItem {
   id?: number;
   name?: string | null;
@@ -25,6 +27,7 @@ interface RawgGame {
   esrb_rating?: { id?: number; name: string; slug?: string } | null;
   ratings_count?: number;
   reviews_count?: number;
+  added?: number;
   metacritic?: number | null;
   playtime?: number | null;
 }
@@ -46,6 +49,7 @@ export interface CatalogGame {
   release_date: string | null;
   playtime: number;
   age_rating?: string | null;
+  difficulty?: string | null;
 }
 
 export interface CatalogResponse {
@@ -85,16 +89,36 @@ const NSFW_TERMS = [
   'porn', 'sexual-content', 'nudity', 'mature'
 ];
 
-// Expanded fan game / amateur / homebrew indicators
+// Expanded fan game, ROM hack, clone, amateur and homebrew indicators
 const FAN_TERMS = [
-  'fan made', 'fangame', 'fan-game', 'unofficial', 'homebrew',
-  'demake', 'tribute', 'hack', 'clone', 'remake by', 'edition by',
-  'fan port', 'flashback', 'revival', 'reborn', 'engine test',
-  'open-source', 'engine', 'itch.io', 'game maker', 'rpgmaker', 'mugan', 'mugen'
+  'fan made', 'fangame', 'fan-game', 'fan game', 'fanmade', 'unofficial',
+  'homebrew', 'demake', 'tribute', 'hack', 'rom hack', 'romhack',
+  'clone', 'remake by', 'edition by', 'fan port', 'fanport', 'flashback',
+  'revival', 'reborn', 'engine test', 'open-source', 'open source',
+  'itch.io', 'itchio', 'game maker', 'gamemaker', 'rpgmaker', 'rpg maker',
+  'mugan', 'mugen', 'scratch', 'pico-8', 'standalone mod', 'total conversion',
+  'tc mod', 'mod pack', 'modpack', 'prototype', 'tech demo', 'fan project',
+  'unauthorized', 'bootleg'
 ];
 
-// Protected first-party console franchise names
-const NINTENDO_FRANCHISES = ['mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby', 'donkey kong', 'smash bros'];
+// Protected console-only franchise keywords that are never released officially on standalone PC
+const NINTENDO_EXCLUSIVE_FRANCHISES = [
+  'mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby',
+  'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
+];
+
+function resolveDifficultyFromTitle(title: string): string {
+  const diffData = getGameDifficulty(title);
+  if (diffData) {
+    const easy = diffData.simple + diffData.easy;
+    const normal = diffData.justRight;
+    const hard = diffData.tough + diffData.unforgiving;
+    if (hard > normal && hard > easy) return 'Hard';
+    if (easy > normal && easy > hard) return 'Easy';
+    return 'Medium';
+  }
+  return 'Medium';
+}
 
 const getCatalogPage = async (
   filter: Record<string, string>,
@@ -114,6 +138,7 @@ const getCatalogPage = async (
   }
   if (options.officialOnly) {
     params.set('exclude_additions', 'true');
+    params.set('exclude_parents', 'true');
   }
 
   const response = await fetch(`${RAWG_BASE_URL}/games?${params}`);
@@ -127,6 +152,7 @@ const getCatalogPage = async (
   if (Array.isArray(results)) {
     results = results.filter((game) => {
       const lowerTitle = (game.name || '').toLowerCase();
+      const lowerSlug = (game.slug || '').toLowerCase();
       const tags = (game.tags || []).map((t) => (t?.slug || t?.name || '').toLowerCase());
       const genres = (game.genres || []).map((g) => (g?.slug || g?.name || '').toLowerCase());
       const platformNames = (game.platforms || [])
@@ -135,7 +161,7 @@ const getCatalogPage = async (
 
       // 1. Adult Content Filter
       if (options.excludeAdult) {
-        const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw));
+        const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasAdultTag = tags.some((t) => NSFW_TERMS.some((kw) => t.includes(kw)));
         const isAdultRated = (game.esrb_rating?.name || '').toLowerCase().includes('adults only');
         if (hasAdultName || hasAdultTag || isAdultRated) return false;
@@ -143,30 +169,41 @@ const getCatalogPage = async (
 
       // 2. Strict Official Releases Filter
       if (options.officialOnly) {
-        // A. Title & Tag Blacklist Check
-        const isFanTitle = FAN_TERMS.some((kw) => lowerTitle.includes(kw));
+        // A. Title, Slug, & Tag Keyword Blacklist
+        const isFanTitleOrSlug = FAN_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasFanTag = tags.some((t) => FAN_TERMS.some((kw) => t.includes(kw)));
-        if (isFanTitle || hasFanTag) return false;
+        if (isFanTitleOrSlug || hasFanTag) return false;
 
-        // B. Nintendo IP on PC only (Instant flag for unofficial fangames like "Super Mario Flashback")
-        const isNintendoIP = NINTENDO_FRANCHISES.some((ip) => lowerTitle.includes(ip));
-        const isOnlyOnPC = platformNames.includes('pc') && !platformNames.includes('nintendo') && !platformNames.includes('game boy') && !platformNames.includes('nes') && !platformNames.includes('snes');
-        if (isNintendoIP && isOnlyOnPC) return false;
+        // B. First-Party Console Franchise Anomaly (PC-only Nintendo clone detection)
+        const isNintendoIP = NINTENDO_EXCLUSIVE_FRANCHISES.some((ip) => lowerTitle.includes(ip));
+        const hasNintendoConsole = platformNames.includes('nintendo') ||
+          platformNames.includes('switch') ||
+          platformNames.includes('wii') ||
+          platformNames.includes('game boy') ||
+          platformNames.includes('ds') ||
+          platformNames.includes('nes') ||
+          platformNames.includes('snes');
 
-        // C. Commercial Verification Threshold:
-        // Established commercial games have rating counts, Metacritic ratings, or official ESRB certificates.
-        // Itch.io and amateur hobbyist submissions almost always have 0 ratings or no ESRB/Metacritic presence.
+        if (isNintendoIP && !hasNintendoConsole) return false;
+
+        // C. Commercial Verification Threshold
         const ratingsCount = game.ratings_count || 0;
         const reviewsCount = game.reviews_count || 0;
+        const addedCount = game.added || 0;
         const hasOfficialCert = Boolean(game.esrb_rating) || Boolean(game.metacritic);
 
-        // Discard entries with no community engagement or official rating
-        if (!hasOfficialCert && ratingsCount < 3 && reviewsCount === 0) {
+        // Discard entries with no official cert and zero/negligible community interaction
+        if (!hasOfficialCert && ratingsCount < 10 && addedCount < 20) {
           return false;
         }
 
-        // Filter out zero-engagement indie projects
-        if (genres.includes('indie') && ratingsCount < 10 && !hasOfficialCert) {
+        // Absolute zero engagement hobbyist uploads
+        if (!hasOfficialCert && ratingsCount === 0 && reviewsCount === 0) {
+          return false;
+        }
+
+        // Filter unvetted indie projects without official certs or verified player base
+        if (genres.includes('indie') && !hasOfficialCert && (ratingsCount < 15 || addedCount < 30)) {
           return false;
         }
       }
@@ -200,6 +237,7 @@ const getCatalogPage = async (
       release_date: game.released,
       playtime: game.playtime || 0,
       age_rating: game.esrb_rating?.name ?? null,
+      difficulty: resolveDifficultyFromTitle(game.name),
     })),
     pagination: {
       page,
@@ -253,6 +291,7 @@ export const getGameDetails = async (gameId: string) => {
     throw new Error(`RAWG API request failed with status ${response.status}`);
   }
   const game = (await response.json()) as any;
+
   return {
     external_api_id: game.id.toString(),
     api_source: 'rawg',
@@ -270,5 +309,6 @@ export const getGameDetails = async (gameId: string) => {
     age_rating: game.esrb_rating?.name ?? null,
     metacritic: game.metacritic,
     website: game.website,
+    difficulty: resolveDifficultyFromTitle(game.name),
   };
 };

@@ -1,4 +1,4 @@
-# Video Game Recommendation System
+# Cortex
 
 An AI-driven video game recommendation mobile and web application built with React Native (Expo), Node.js (Express), Google Gemini API, and MySQL.
 
@@ -6,19 +6,23 @@ An AI-driven video game recommendation mobile and web application built with Rea
 
 ## Prerequisites
 
-* Node.js: >= 20.x
-* npm: >= 10.x
-* MySQL: 8.0 (Local instance or Cloud SQL proxy)
+- Node.js: >= 20.x
+- npm: >= 10.x
+- MySQL: 8.0 (Local instance or Cloud SQL proxy)
 
 ---
 
 ## Local Setup & Quickstart
 
 ### 1. Clone the Repository
-git clone [https://github.com/](https://github.com/)<your-org>/VideoGameRecApp-CSC400.git
-cd VideoGameRecApp-CSC400
+
+```shell
+git clone https://github.com/SanteIsHere/Cortex.git
+cd Cortex
+```
 
 ### 2. Backend Setup
+
 1. Navigate to the backend directory and install dependencies:
    cd backend
    npm install
@@ -33,6 +37,7 @@ cd VideoGameRecApp-CSC400
    (The server boots on http://localhost:5000 with hot-reloading active.)
 
 ### 3. Frontend Setup
+
 1. In a new terminal window, navigate to the frontend directory and install dependencies:
    cd frontend
    npm install

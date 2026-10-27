@@ -1,14 +1,16 @@
 // frontend/App.tsx
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, Pressable, Alert } from 'react-native';
+import { View, StyleSheet, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import CatalogScreen from './src/screens/CatalogScreen';
 import AdminStatusScreen from './src/screens/AdminStatusScreen';
+import ProfileScreen from './src/screens/ProfileScreen';
 import AuthModal from './src/components/AuthModal';
+import { colors } from './src/themes/colors';
 
-export type ScreenType = 'home' | 'library' | 'catalog' | 'status';
+export type ScreenType = 'home' | 'library' | 'catalog' | 'status' | 'profile';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
@@ -22,7 +24,12 @@ export default function App() {
     setIsAuthModalOpen(true);
   };
 
-  const verifyUserRole = async (token: string): Promise<'user' | 'admin'> => {
+  const handleLoginSuccess = async (token: string, name?: string) => {
+    setAuthToken(token);
+    if (name && name.trim()) {
+      setUserName(name.trim());
+    }
+
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     try {
       const res = await fetch(`${baseUrl}/auth/role`, {
@@ -30,22 +37,12 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        return data.role === 'admin' ? 'admin' : 'user';
+        setUserRole(data.role === 'admin' ? 'admin' : 'user');
       }
-      return 'user';
     } catch {
-      return 'user';
-    }
-  };
-
-  const handleLoginSuccess = async (token: string, name?: string) => {
-    setAuthToken(token);
-    if (name && name.trim()) {
-      setUserName(name.trim());
+      setUserRole('user');
     }
 
-    const role = await verifyUserRole(token);
-    setUserRole(role);
     setIsAuthModalOpen(false);
   };
 
@@ -53,42 +50,25 @@ export default function App() {
     setAuthToken(null);
     setUserName('Gamer');
     setUserRole('user');
+    setIsChatOpen(false);
     setCurrentScreen('home');
   };
 
-  // Called when authenticated user clicks "Admin Login" in AuthModal or the Diagnostics pill
   const handleNavigateToAdmin = () => {
-    if (!authToken) {
-      Alert.alert(
-        'Admin Login Required',
-        'Please enter your admin credentials in the email and password fields above.'
-      );
-      return;
-    }
-
-    if (userRole !== 'admin') {
+    if (!authToken || userRole !== 'admin') {
       Alert.alert(
         'Access Denied',
         'You do not have administrative privileges to view the system diagnostics panel.'
       );
       return;
     }
-
-    setIsAuthModalOpen(false);
+    setIsChatOpen(false);
     setCurrentScreen('status');
   };
 
-  // Direct authentication check triggered by AuthModal's Admin button
-  const handleAdminDirectAuth = async (token: string, displayName: string): Promise<boolean> => {
-    const role = await verifyUserRole(token);
-    if (role === 'admin') {
-      setAuthToken(token);
-      setUserName(displayName);
-      setUserRole('admin');
-      setCurrentScreen('status');
-      return true;
-    }
-    return false;
+  const handleNavigateToProfile = () => {
+    setIsChatOpen(false);
+    setCurrentScreen('profile');
   };
 
   const handleToggleLibrary = async (
@@ -172,6 +152,7 @@ export default function App() {
           }}
           onNavigateToLogin={handleOpenLogin}
           onNavigateToAdmin={handleNavigateToAdmin}
+          onNavigateToProfile={handleNavigateToProfile}
           onLogout={handleLogout}
         />
       )}
@@ -191,9 +172,9 @@ export default function App() {
         authToken={authToken}
         onRequireAuth={handleOpenLogin}
         onViewGameDetails={(_game: GameRecommendation) => {}}
-        onToggleLibrary={(gameId, nextSavedState, status, gameObj) => {
-          handleToggleLibrary(gameId, nextSavedState, status, gameObj);
-        }}
+        onToggleLibrary={(gameId, nextSavedState, status, gameObj) =>
+          handleToggleLibrary(gameId, nextSavedState, status, gameObj)
+        }
       />
 
       {/* 4. Master Catalog Screen */}
@@ -214,26 +195,37 @@ export default function App() {
         />
       )}
 
-      {/* Global Authentication Modal with Admin Verification Gate */}
+      {/* 6. Profile & Settings Screen (No FAB or Chat Overlay) */}
+      {currentScreen === 'profile' && (
+        <ProfileScreen
+          authToken={authToken}
+          onNavBack={() => setCurrentScreen('home')}
+          onNavigateHome={() => setCurrentScreen('home')}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {/* Global Authentication Modal */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
-        onAdminLogin={handleNavigateToAdmin}
-        onAdminDirectAuth={handleAdminDirectAuth}
       />
 
-      {/* Floating Action Button (FAB) - Hidden on Admin Diagnostics */}
-      {currentScreen !== 'status' && (
+      {/* Floating Action Button (FAB) with Vector Logo Emblem: Hidden on Admin and Profile screens */}
+      {currentScreen !== 'status' && currentScreen !== 'profile' && (
         <Pressable
           style={({ hovered }: any) => [
             styles.chatFab,
             hovered && styles.chatFabHover,
           ]}
           onPress={() => setIsChatOpen(true)}
-          accessibilityLabel="Open recommendation assistant"
+          accessibilityLabel="Open Vector recommendation assistant"
         >
-          <Text style={styles.chatFabIcon}>💬</Text>
+          {/* Branded Vector Emblem */}
+          <View style={styles.vectorAvatarCircle}>
+            <View style={styles.vectorCoreDot} />
+          </View>
         </Pressable>
       )}
     </View>
@@ -245,7 +237,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#090D16',
+    backgroundColor: colors.background,
   },
   chatFab: {
     position: 'absolute',
@@ -254,14 +246,14 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#6366F1',
+    backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
+    shadowOpacity: 0.35,
+    shadowRadius: 5,
     zIndex: 999,
     cursor: 'pointer',
     transitionProperty: 'transform, box-shadow, background-color',
@@ -269,11 +261,28 @@ const styles = StyleSheet.create({
     transitionTimingFunction: 'ease-out',
   } as any,
   chatFabHover: {
-    transform: [{ scale: 1.1 }, { translateY: -2 }],
-    backgroundColor: '#4F46E5',
+    transform: [{ scale: 1.08 }, { translateY: -2 }],
+    backgroundColor: colors.primaryHover,
     boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
   } as any,
-  chatFabIcon: {
-    fontSize: 24,
-  },
+
+  /* Vector Assistant Emblem Tokens */
+  vectorAvatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primarySubtle,
+    borderWidth: 2,
+    borderColor: colors.accentSky,
+    justifyContent: 'center',
+    alignItems: 'center',
+    boxShadow: '0 0 10px rgba(56, 189, 248, 0.4)',
+  } as any,
+  vectorCoreDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.accentSky,
+    boxShadow: '0 0 6px #38BDF8',
+  } as any,
 });

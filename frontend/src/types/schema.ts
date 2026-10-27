@@ -1,4 +1,4 @@
-// frontend/src/types/schema.ts
+
 // Shared Data Models, 11-Table 3NF Database Entities, & API Payload Contracts
 
 // ==========================================
@@ -135,6 +135,7 @@ export interface CatalogGameCardItem {
   game_id?: number;
   external_api_id?: string;
   title: string;
+  description?: string;
   cover_image_url?: string | null;
   genres: string[];
   platforms: string[];
