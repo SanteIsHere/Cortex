@@ -461,22 +461,23 @@ const styles = StyleSheet.create({
   },
 
   // Difficulty Badges
-  difficultyBadge: {
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  diffBadgeEasy: { borderColor: colors.successBackground },
-  diffBadgeMedium: { borderColor: '#78350F' },
-  diffBadgeHard: { borderColor: colors.dangerBg },
+    difficultyBadge: {
+      backgroundColor: colors.surfaceModal,
+      borderWidth: 1,
+      paddingVertical: 2,
+      paddingHorizontal: 6,
+      borderRadius: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    diffBadgeEasy: { borderColor: colors.successBackground },
+    diffBadgeMedium: { borderColor: '#78350F' },
+    diffBadgeHard: { borderColor: colors.dangerBg },
 
-  diffTextEasy: { color: colors.success },
-  diffTextMedium: { color: colors.warning },
-  diffTextHard: { color: colors.dangerText },
+    // Updated high-contrast legible foreground colors on dark cards
+    diffTextEasy: { color: '#4ADE80' },
+    diffTextMedium: { color: '#FDE047' },
+    diffTextHard: { color: '#FCA5A5' },
 
   badgeLabel: {
     color: colors.accentSky,

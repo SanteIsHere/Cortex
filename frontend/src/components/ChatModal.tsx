@@ -535,15 +535,19 @@ export default function ChatScreen({
                         )}
 
                         {/* Difficulty Section */}
-                        {selectedGameForModal.difficulty && (
-                          <>
-                            <Text style={styles.modalSectionLabel}>Difficulty</Text>
-                            <Text style={styles.modalMetaText}>
-                              {getDifficultyBadge(selectedGameForModal.difficulty).icon}{' '}
-                              {getDifficultyBadge(selectedGameForModal.difficulty).label}
-                            </Text>
-                          </>
-                        )}
+                        {selectedGameForModal.difficulty && (() => {
+                          const diffBadge = getDifficultyBadge(selectedGameForModal.difficulty);
+                          return (
+                            <>
+                              <Text style={styles.modalSectionLabel}>Difficulty</Text>
+                              <View style={[styles.modalDiffBadge, diffBadge.style]}>
+                                <Text style={[styles.modalDiffText, diffBadge.textStyle]}>
+                                  {diffBadge.icon} {diffBadge.label}
+                                </Text>
+                              </View>
+                            </>
+                          );
+                        })()}
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
                         <Text style={styles.modalPlatformsText}>
@@ -892,5 +896,20 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
-  modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
+
+  modalDiffBadge: {
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginTop: 4,
+  },
+  modalDiffText: {
+    fontSize: 13,
+    fontWeight: '700',
+  }, modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
 });
