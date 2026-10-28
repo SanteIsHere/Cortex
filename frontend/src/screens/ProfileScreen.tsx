@@ -1,12 +1,4 @@
-/*
-Profile Screen is only available
-to authenticated users.
-
-Allows the user to manage their preferences
-and provides the option to delete their
-account
-*/
-
+// frontend/src/screens/ProfileScreen.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
   SafeAreaView,
@@ -40,6 +32,8 @@ interface ProfileScreenProps {
 
 const DEFAULT_PLATFORMS = [
   'PC',
+  'Steam Deck',
+  'Linux',
   'PlayStation 5',
   'PlayStation 4',
   'Xbox Series X',
@@ -124,7 +118,7 @@ export default function ProfileScreen({
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
-      // 1. Fetch dynamic platforms and genres master tables
+      // 1. Fetch dynamic platforms and genres master tables from MySQL
       const [platRes, genreRes] = await Promise.all([
         fetch(`${baseUrl}/metadata/platforms`).catch(() => null),
         fetch(`${baseUrl}/metadata/genres`).catch(() => null),
@@ -133,14 +127,18 @@ export default function ProfileScreen({
       if (platRes && platRes.ok) {
         const platData = await platRes.json();
         if (Array.isArray(platData.platforms) && platData.platforms.length > 0) {
-          setAvailablePlatforms(platData.platforms);
+          // Merge SQL platforms with default options (deduplicated)
+          const merged = Array.from(new Set([...DEFAULT_PLATFORMS, ...platData.platforms]));
+          setAvailablePlatforms(merged);
         }
       }
 
       if (genreRes && genreRes.ok) {
         const genreData = await genreRes.json();
         if (Array.isArray(genreData.genres) && genreData.genres.length > 0) {
-          setAvailableGenres(genreData.genres);
+          // Merge SQL genres with default options (deduplicated)
+          const merged = Array.from(new Set([...DEFAULT_GENRES, ...genreData.genres]));
+          setAvailableGenres(merged);
         }
       }
 
@@ -392,7 +390,7 @@ export default function ProfileScreen({
             Vector personalizes discovery and playtime filters using these selections.
           </Text>
 
-          {/* Platforms (Dynamic from SQL) */}
+          {/* Platforms (Dynamic from SQL + Base Presets) */}
           <View style={styles.section}>
             <Text style={styles.headingTwo}>My Platforms</Text>
             <View style={styles.badgeWrapGroup}>
@@ -407,7 +405,7 @@ export default function ProfileScreen({
             </View>
           </View>
 
-          {/* Genres (Dynamic from SQL) */}
+          {/* Genres (Dynamic from SQL + Base Presets) */}
           <View style={styles.section}>
             <Text style={styles.headingTwo}>My Genres</Text>
             <View style={styles.badgeWrapGroup}>

@@ -28,6 +28,11 @@ export function getPlatformBadgeInfo(platformName: string): { icon: string; labe
   const p = platformName.trim();
   const lower = p.toLowerCase();
 
+  // Steam Deck
+  if (lower.includes('steam deck') || lower.includes('steamdeck')) {
+    return { icon: '🕹️', label: 'Steam Deck' };
+  }
+
   // PlayStation family
   if (lower.includes('playstation 5') || lower === 'ps5') return { icon: '🎮', label: 'PS5' };
   if (lower.includes('playstation 4') || lower === 'ps4') return { icon: '🎮', label: 'PS4' };
@@ -51,10 +56,10 @@ export function getPlatformBadgeInfo(platformName: string): { icon: string; labe
   if (lower.includes('game boy') || lower.includes('gba')) return { icon: '🕹️', label: 'GBA' };
   if (lower.includes('nintendo')) return { icon: '🕹️', label: 'Nintendo' };
 
-  // Desktop
+  // Desktop OS
+  if (lower === 'linux') return { icon: '🐧', label: 'Linux' };
   if (lower === 'pc' || lower.includes('windows')) return { icon: '💻', label: 'PC' };
   if (lower.includes('mac') || lower === 'macos') return { icon: '🍎', label: 'macOS' };
-  if (lower.includes('linux')) return { icon: '🐧', label: 'Linux' };
 
   // Mobile / Web
   if (lower === 'ios' || lower.includes('iphone') || lower.includes('ipad')) return { icon: '📱', label: 'iOS' };
