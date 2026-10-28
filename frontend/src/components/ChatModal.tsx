@@ -23,6 +23,7 @@ export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
 export interface GameRecommendation {
   gameId: number | null;
+  rankPosition?: number;
   external_api_id?: string | null;
   title: string;
   rating: number;
@@ -40,7 +41,7 @@ export interface ChatMessage {
   sender: 'user' | 'assistant';
   text: string;
   timestamp: Date;
-  recommendation?: GameRecommendation;
+  recommendations?: GameRecommendation[];
 }
 
 export interface ChatScreenProps {
@@ -50,12 +51,6 @@ export interface ChatScreenProps {
   onRequireAuth?: () => void;
   onClose?: () => void;
   onViewGameDetails?: (game: GameRecommendation) => void;
-  onToggleLibrary?: (
-    gameId: number,
-    nextSavedState: boolean,
-    status: LibraryStatus,
-    gameObj?: any
-  ) => Promise<boolean | void> | boolean | void;
   initialConstraint?: string;
 }
 
@@ -76,7 +71,6 @@ export default function ChatScreen({
   initialConstraint,
 }: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([createWelcomeMessage()]);
-
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -147,12 +141,8 @@ export default function ChatScreen({
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const endpoint = `${baseUrl}/recommendations/chat`;
 
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (authToken) {
-        headers['Authorization'] = `Bearer ${authToken}`;
-      }
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -164,45 +154,46 @@ export default function ChatScreen({
       });
 
       if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`);
+        throw new Error('SERVER_COMMUNICATION_ERROR');
       }
 
       const data = await response.json();
+      const rawRecs: any[] = Array.isArray(data.recommendations)
+        ? data.recommendations
+        : data.recommendation
+        ? [data.recommendation]
+        : [];
+
+      const parsedRecs: GameRecommendation[] = rawRecs.map((r: any, idx: number) => ({
+        gameId: r.gameId ?? null,
+        rankPosition: r.rankPosition ?? idx + 1,
+        external_api_id: r.external_api_id ?? (r.gameId ? String(r.gameId) : null),
+        title: r.title ?? 'Suggested Game',
+        rating: r.rating ?? 4.5,
+        sessionLength: r.sessionLength ?? (selectedFilter || 'Flexible'),
+        platforms: Array.isArray(r.platforms) ? r.platforms : ['PC'],
+        matchRationale: r.matchRationale ?? 'Selected based on your preferences.',
+        description: r.description,
+        genre: r.genre,
+        coverUrl: r.coverUrl,
+        difficulty: r.difficulty || 'Medium',
+      }));
 
       const aiMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
-        text: data.reply || 'Here is a recommendation tailored for you:',
+        text: data.reply || 'Here are ranked recommendations tailored for you:',
         timestamp: new Date(),
-        recommendation: data.recommendation
-          ? {
-              gameId: data.recommendation.gameId ?? null,
-              external_api_id:
-                data.recommendation.external_api_id ??
-                (data.recommendation.gameId ? String(data.recommendation.gameId) : null),
-              title: data.recommendation.title ?? 'Suggested Game',
-              rating: data.recommendation.rating ?? 4.5,
-              sessionLength: data.recommendation.sessionLength ?? (selectedFilter || 'Flexible'),
-              platforms: Array.isArray(data.recommendation.platforms)
-                ? data.recommendation.platforms
-                : ['PC'],
-              matchRationale:
-                data.recommendation.matchRationale ?? 'Selected based on your preferences.',
-              description: data.recommendation.description,
-              genre: data.recommendation.genre,
-              coverUrl: data.recommendation.coverUrl,
-              difficulty: data.recommendation.difficulty || 'Medium',
-            }
-          : undefined,
+        recommendations: parsedRecs.length > 0 ? parsedRecs : undefined,
       };
 
       setMessages((prev) => [...prev, aiMessage]);
-    } catch (err: any) {
-      console.error('[ChatModal] Error:', err);
+    } catch {
+      // User-friendly fallback when Vector fails or is unreachable
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
-        text: `Unable to retrieve recommendation (${err.message}).`,
+        text: "Vector's encountering some issues, please try again later.",
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMessage]);
@@ -216,10 +207,7 @@ export default function ChatScreen({
 
   const handleSaveToggle = async (rec: GameRecommendation) => {
     const gameIdentifier = rec.external_api_id || (rec.gameId ? String(rec.gameId) : null);
-    if (!gameIdentifier) {
-      console.warn('[ChatModal] Game has no identifier to save.');
-      return;
-    }
+    if (!gameIdentifier) return;
 
     if (!authToken) {
       if (onRequireAuth) onRequireAuth();
@@ -281,7 +269,7 @@ export default function ChatScreen({
         });
       }
     } catch (err) {
-      console.error('[ChatModal] Failed to save/remove game:', err);
+      console.error('[ChatModal] Failed to toggle library game:', err);
     } finally {
       setSavingGameIds((prev) => {
         const updated = new Set(prev);
@@ -291,16 +279,75 @@ export default function ChatScreen({
     }
   };
 
-  const renderMessageItem = ({ item }: { item: ChatMessage }) => {
-    const isUser = item.sender === 'user';
-    const recKey =
-      item.recommendation?.external_api_id ||
-      (item.recommendation?.gameId ? String(item.recommendation.gameId) : '');
+  const renderSingleRecCard = (rec: GameRecommendation) => {
+    const recKey = rec.external_api_id || (rec.gameId ? String(rec.gameId) : '');
     const isSaved = Boolean(recKey && savedGameIds.has(recKey));
     const isSaving = Boolean(recKey && savingGameIds.has(recKey));
-    const difficultyBadge = item.recommendation?.difficulty
-      ? getDifficultyBadge(item.recommendation.difficulty)
-      : null;
+    const difficultyBadge = rec.difficulty ? getDifficultyBadge(rec.difficulty) : null;
+
+    return (
+      <View key={`${rec.title}-${rec.rankPosition}`} style={styles.recommendationCard}>
+        {rec.coverUrl ? (
+          <Image source={{ uri: rec.coverUrl }} style={styles.cardBanner} resizeMode="cover" />
+        ) : null}
+
+        <View style={styles.cardHeader}>
+          <View style={styles.rankBadge}>
+            <Text style={styles.rankBadgeText}>#{rec.rankPosition ?? 1}</Text>
+          </View>
+          <Text style={styles.cardTitle} numberOfLines={1}>{rec.title}</Text>
+          <Text style={styles.cardRating}>★ {Number(rec.rating).toFixed(1)} / 5</Text>
+        </View>
+
+        <View style={styles.cardMetaRow}>
+          <Text style={styles.cardTag}>⏱ {rec.sessionLength}</Text>
+
+          {difficultyBadge && (
+            <View style={[styles.cardTag, difficultyBadge.style]}>
+              <Text style={[styles.cardTagText, difficultyBadge.textStyle]}>
+                {difficultyBadge.icon} {difficultyBadge.label}
+              </Text>
+            </View>
+          )}
+
+          <Text style={styles.cardTag}>{rec.platforms.join(', ')}</Text>
+        </View>
+
+        <Text style={styles.cardRationale}>
+          <Text style={styles.rationaleLabel}>Why this is a good fit: </Text>
+          {rec.matchRationale}
+        </Text>
+
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={[styles.cardBtn, styles.detailsBtn]}
+            onPress={() => setSelectedGameForModal(rec)}
+          >
+            <Text style={styles.detailsBtnText}>View Details</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.cardBtn,
+              isSaved ? styles.savedBtn : styles.saveBtn,
+              isSaving && styles.cardBtnPending,
+            ]}
+            disabled={isSaving}
+            onPress={() => handleSaveToggle(rec)}
+          >
+            {isSaving ? (
+              <ActivityIndicator size="small" color={colors.white} />
+            ) : (
+              <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
+
+  const renderMessageItem = ({ item }: { item: ChatMessage }) => {
+    const isUser = item.sender === 'user';
 
     return (
       <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
@@ -315,72 +362,7 @@ export default function ChatScreen({
             {item.text}
           </Text>
 
-          {item.recommendation && (
-            <View style={styles.recommendationCard}>
-              {/* Full Game Banner */}
-              {item.recommendation.coverUrl ? (
-                <Image
-                  source={{ uri: item.recommendation.coverUrl }}
-                  style={styles.cardBanner}
-                  resizeMode="cover"
-                />
-              ) : null}
-
-              <View style={styles.cardHeader}>
-                <Text style={styles.cardTitle} numberOfLines={1}>
-                  {item.recommendation.title}
-                </Text>
-                <Text style={styles.cardRating}>
-                  ★ {Number(item.recommendation.rating).toFixed(1)} / 5
-                </Text>
-              </View>
-
-              <View style={styles.cardMetaRow}>
-                <Text style={styles.cardTag}>⏱ {item.recommendation.sessionLength}</Text>
-
-                {/* Difficulty Tag on AI Chat Recommendation Card */}
-                {difficultyBadge && (
-                  <View style={[styles.cardTag, difficultyBadge.style]}>
-                    <Text style={[styles.cardTagText, difficultyBadge.textStyle]}>
-                      {difficultyBadge.icon} {difficultyBadge.label}
-                    </Text>
-                  </View>
-                )}
-
-                <Text style={styles.cardTag}>{item.recommendation.platforms.join(', ')}</Text>
-              </View>
-
-              <Text style={styles.cardRationale}>
-                <Text style={styles.rationaleLabel}>Why this is a good fit: </Text>
-                {item.recommendation.matchRationale}
-              </Text>
-
-              <View style={styles.cardActions}>
-                <TouchableOpacity
-                  style={[styles.cardBtn, styles.detailsBtn]}
-                  onPress={() => setSelectedGameForModal(item.recommendation!)}
-                >
-                  <Text style={styles.detailsBtnText}>View Details</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.cardBtn,
-                    isSaved ? styles.savedBtn : styles.saveBtn,
-                    isSaving && styles.cardBtnPending,
-                  ]}
-                  disabled={isSaving}
-                  onPress={() => handleSaveToggle(item.recommendation!)}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color={colors.white} />
-                  ) : (
-                    <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
+          {item.recommendations?.map((rec) => renderSingleRecCard(rec))}
         </View>
 
         {isUser && (
@@ -401,7 +383,6 @@ export default function ChatScreen({
               style={styles.keyboardContainer}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-              {/* Header */}
               <View style={styles.header}>
                 <View style={styles.headerTitleGroup}>
                   <View style={styles.assistantAvatarCircleSmall}>
@@ -430,7 +411,6 @@ export default function ChatScreen({
                 </View>
               </View>
 
-              {/* Chat Thread */}
               <FlatList
                 ref={flatListRef}
                 data={messages}
@@ -439,7 +419,6 @@ export default function ChatScreen({
                 contentContainerStyle={styles.messageList}
               />
 
-              {/* Quick Filter Chips */}
               <View style={styles.filterSection}>
                 <FlatList
                   horizontal
@@ -471,7 +450,6 @@ export default function ChatScreen({
                 />
               </View>
 
-              {/* Input Row */}
               <View style={styles.inputContainer}>
                 <TextInput
                   style={styles.input}
@@ -534,20 +512,15 @@ export default function ChatScreen({
                           <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
                         )}
 
-                        {/* Difficulty Section */}
-                        {selectedGameForModal.difficulty && (() => {
-                          const diffBadge = getDifficultyBadge(selectedGameForModal.difficulty);
-                          return (
-                            <>
-                              <Text style={styles.modalSectionLabel}>Difficulty</Text>
-                              <View style={[styles.modalDiffBadge, diffBadge.style]}>
-                                <Text style={[styles.modalDiffText, diffBadge.textStyle]}>
-                                  {diffBadge.icon} {diffBadge.label}
-                                </Text>
-                              </View>
-                            </>
-                          );
-                        })()}
+                        {selectedGameForModal.difficulty && (
+                          <>
+                            <Text style={styles.modalSectionLabel}>Difficulty</Text>
+                            <Text style={styles.modalMetaText}>
+                              {getDifficultyBadge(selectedGameForModal.difficulty).icon}{' '}
+                              {getDifficultyBadge(selectedGameForModal.difficulty).label}
+                            </Text>
+                          </>
+                        )}
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
                         <Text style={styles.modalPlatformsText}>
@@ -585,8 +558,33 @@ export default function ChatScreen({
 }
 
 const styles = StyleSheet.create({
+modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'transparent', // Don't dim the full screen so underlying content remains visible
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    paddingRight: 24,
+    paddingBottom: 90, // Positions the chat window right above the bottom-right FAB icon
+  },
+  floatingChatPopup: {
+    width: 440,
+    maxWidth: '92%',
+    height: 600,
+    maxHeight: '80%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    // Add elevated shadow for bottom-right popover appearance
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    elevation: 10,
+  },
   screenWrapper: { flex: 1, backgroundColor: colors.background },
-  keyboardContainer: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  keyboardContainer: { flex: 1, width: '100%' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -600,7 +598,6 @@ const styles = StyleSheet.create({
   headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
   headerSub: { color: colors.textMuted, fontSize: 11 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-
   clearBtn: {
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -608,21 +605,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  clearBtnHover: {
-    backgroundColor: colors.surfaceHover,
-    borderColor: colors.linkText,
-  } as any,
-  clearBtnText: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
   },
-
+  clearBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  clearBtnText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   assistantAvatarCircle: {
     width: 32,
     height: 32,
@@ -635,12 +620,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
     marginTop: 2,
   },
-  assistantCoreDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: colors.accentSky,
-  },
+  assistantCoreDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accentSky },
   assistantAvatarCircleSmall: {
     width: 28,
     height: 28,
@@ -651,12 +631,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  assistantCoreDotSmall: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.accentSky,
-  },
+  assistantCoreDotSmall: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentSky },
   userAvatarCircle: {
     width: 32,
     height: 32,
@@ -670,7 +645,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   userInitial: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-
   modalCloseBtn: {
     width: 32,
     height: 32,
@@ -678,15 +652,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  modalCloseBtnHover: {
-    backgroundColor: colors.danger,
-    transform: [{ scale: 1.15 }],
-  } as any,
+  },
+  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] },
   modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
-
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
@@ -702,7 +670,6 @@ const styles = StyleSheet.create({
   bubbleText: { fontSize: 13, lineHeight: 19 },
   userBubbleText: { color: colors.white },
   assistantBubbleText: { color: colors.textPrimary },
-
   recommendationCard: {
     marginTop: 10,
     backgroundColor: colors.surfaceModal,
@@ -712,19 +679,16 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     overflow: 'hidden',
   },
-  cardBanner: {
-    width: '100%',
-    height: 125,
-    borderRadius: 8,
-    marginBottom: 10,
-    backgroundColor: colors.surface,
+  cardBanner: { width: '100%', height: 125, borderRadius: 8, marginBottom: 10, backgroundColor: colors.surface },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
+  rankBadge: {
+    backgroundColor: colors.primary,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginRight: 8,
   },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
+  rankBadgeText: { color: colors.white, fontSize: 11, fontWeight: '800' },
   cardTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700', flex: 1, marginRight: 6 },
   cardRating: { color: colors.warning, fontSize: 11, fontWeight: '700' },
   cardMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8, alignItems: 'center' },
@@ -739,35 +703,18 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardTagText: { fontSize: 10, fontWeight: '700' },
-
-  diffBadgeEasy: { borderColor: colors.successBackground },
-  diffBadgeMedium: { borderColor: '#78350F' },
-  diffBadgeHard: { borderColor: colors.dangerBg },
-
-  diffTextEasy: { color: colors.success },
-  diffTextMedium: { color: colors.warning },
-  diffTextHard: { color: colors.dangerText },
-
   cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16, marginBottom: 10 },
   rationaleLabel: { fontWeight: '700', color: colors.linkText },
   cardActions: { flexDirection: 'row', gap: 8 },
-  cardBtn: {
-    flex: 1,
-    paddingVertical: 7,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 32,
-  },
-  cardBtnPending: { opacity: 0.8 },
+  cardBtn: { flex: 1, paddingVertical: 7, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  cardBtnPending: { opacity: 0.7 },
   detailsBtn: { backgroundColor: colors.border },
   detailsBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
-  saveBtn: { backgroundColor: colors.successHover },
-  savedBtn: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.successHover },
+  saveBtn: { backgroundColor: colors.primary },
+  savedBtn: { backgroundColor: colors.successBackground, borderWidth: 1, borderColor: colors.success },
   saveBtnText: { color: colors.white, fontSize: 12, fontWeight: '600' },
-
   filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.surface },
-  filterList: { paddingHorizontal: 16, gap: 8, paddingVertical: 4 },
+  filterList: { paddingHorizontal: 16, gap: 8 },
   filterChip: {
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
@@ -775,17 +722,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  filterChipHover: {
-    borderColor: colors.linkText,
-    transform: [{ translateY: -2 }],
-  } as any,
+  },
+  filterChipHover: { borderColor: colors.linkText, backgroundColor: colors.surfaceHover },
   filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
-  filterChipText: { color: colors.textMuted, fontSize: 11, fontWeight: '500' },
+  filterChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '500' },
   filterChipTextActive: { color: colors.white, fontWeight: '700' },
-
   inputContainer: {
     flexDirection: 'row',
     paddingHorizontal: 16,
@@ -804,45 +745,21 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 20,
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 10,
     color: colors.textPrimary,
     fontSize: 13,
   },
   sendButton: {
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
     minWidth: 64,
   },
-  sendButtonDisabled: { backgroundColor: colors.border, opacity: 0.7 },
+  sendButtonDisabled: { backgroundColor: colors.surface, opacity: 0.6 },
   sendButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
-
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlayDim,
-    justifyContent: 'flex-end',
-    alignItems: 'flex-end',
-    paddingBottom: 90,
-    paddingRight: 24,
-  },
-  floatingChatPopup: {
-    width: '100%',
-    maxWidth: 420,
-    height: '75%',
-    backgroundColor: colors.background,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.surface,
-    overflow: 'hidden',
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-  },
   detailsModalOverlay: {
     flex: 1,
     backgroundColor: colors.overlayModal,
@@ -852,64 +769,35 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 440,
-    maxHeight: '85%',
-    backgroundColor: colors.surface,
+    maxWidth: 420,
+    maxHeight: '80%',
+    backgroundColor: colors.surfaceModal,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    overflow: 'hidden',
+    padding: 20,
   },
   modalHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary, flex: 1, marginRight: 8 },
-  modalBody: { padding: 16 },
-  modalBanner: {
-    width: '100%',
-    height: 160,
-    borderRadius: 8,
     marginBottom: 12,
-    backgroundColor: colors.surfaceModal,
   },
-  modalGenre: { fontSize: 12, color: colors.textMuted, marginBottom: 10 },
-  modalSectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.linkText,
-    textTransform: 'uppercase',
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  modalPlatformsText: { color: colors.textBody, fontSize: 12, marginBottom: 8 },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalBody: { maxHeight: 420 },
+  modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalGenre: { color: colors.textMuted, fontSize: 13, marginBottom: 10 },
+  modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
+  modalMetaText: { color: colors.textBody, fontSize: 13 },
+  modalPlatformsText: { color: colors.textBody, fontSize: 13 },
   modalRationaleBox: {
-    backgroundColor: colors.surfaceModal,
-    padding: 12,
-    borderRadius: 8,
+    backgroundColor: colors.surface,
     borderLeftWidth: 3,
-    borderLeftColor: colors.linkText,
-    marginBottom: 10,
-  },
-  modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
-
-  modalDiffBadge: {
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
+    borderLeftColor: colors.primary,
+    padding: 10,
+    borderRadius: 4,
     marginTop: 4,
   },
-  modalDiffText: {
-    fontSize: 13,
-    fontWeight: '700',
-  }, modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
+  modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
+  modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 4 },
 });

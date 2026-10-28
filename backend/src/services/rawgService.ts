@@ -107,19 +107,26 @@ const NINTENDO_EXCLUSIVE_FRANCHISES = [
   'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
 ];
 
-function resolveDifficultyFromTitle(title: string): string {
+export function resolveDifficultyFromTitle(title: string): string {
   const diffData = getGameDifficulty(title);
-  if (diffData) {
-    const easy = diffData.simple + diffData.easy;
-    const normal = diffData.justRight;
-    const hard = diffData.tough + diffData.unforgiving;
-    if (hard > normal && hard > easy) return 'Hard';
-    if (easy > normal && easy > hard) return 'Easy';
-    return 'Medium';
+  if (!diffData) return 'Medium';
+
+  const easy = diffData.simple + diffData.easy;
+  const normal = diffData.justRight;
+  const hard = diffData.tough + diffData.unforgiving;
+
+  // Games where tough + unforgiving is substantial (> 35%) or exceeds normal
+  if (hard >= 35 || (hard > normal && hard > easy)) {
+    return 'Hard';
   }
+
+  // Games where simple + easy is dominant (> 35%) or exceeds normal
+  if (easy >= 35 || (easy > normal && easy > hard)) {
+    return 'Easy';
+  }
+
   return 'Medium';
 }
-
 const getCatalogPage = async (
   filter: Record<string, string>,
   page: number,

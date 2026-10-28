@@ -286,7 +286,7 @@ export default function CatalogScreen({
           {loading ? (
             <View style={styles.loadingBox}>
               <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.loadingText}>Curating titles from RAWG...</Text>
+              <Text style={styles.loadingText}>Fetching more games...</Text>
             </View>
           ) : (
             <FlatList
