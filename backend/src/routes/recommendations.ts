@@ -86,6 +86,7 @@ const chatRequestSchema = z.object({
   message: z.string().optional(),
   prompt: z.string().optional(),
   filter: z.string().nullable().optional(),
+  ignoreUserPreferences: z.boolean().optional().default(false), // <-- Incognito / Guest Mode flag
 }).refine((data) => (data.message && data.message.trim().length > 0) || (data.prompt && data.prompt.trim().length > 0), {
   message: 'A non-empty message or prompt is required',
 });
@@ -99,10 +100,13 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
 
   const userQuery = (parseResult.data.message || parseResult.data.prompt)!.trim();
   const filter = parseResult.data.filter || undefined;
+  const ignoreUserPreferences = parseResult.data.ignoreUserPreferences;
 
   try {
-    const userId = await getOptionalUserId(req);
+    // If Incognito Mode is toggled on, skip querying user's saved DB preferences
+    const userId = !ignoreUserPreferences ? await getOptionalUserId(req) : null;
     const prefs = userId ? await getUserFullPreferences(userId) : null;
+
     const preferredDifficulty = prefs?.preferredDifficulty ?? 'Any';
     const userPlatforms = prefs?.userPlatforms?.length ? prefs.userPlatforms : undefined;
     const favoriteGenres = prefs?.favoriteGenres?.length ? prefs.favoriteGenres : undefined;

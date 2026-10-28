@@ -7,7 +7,6 @@ import {
   Image,
   ActivityIndicator,
   Pressable,
-  TouchableOpacity,
 } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
 import { colors } from '../themes/colors';
@@ -101,138 +100,110 @@ function formatStatus(status?: string | null): string | null {
   if (lower === 'playing') return 'Playing';
   if (lower === 'completed') return 'Completed';
   if (lower === 'dropped') return 'Dropped';
-  if (lower === 'bookmarked') return 'Bookmarked';
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-function getStatusTheme(status: string) {
-  switch (status) {
-    case 'Playing':
-      return { badge: styles.statusBadgePlaying, dot: styles.statusDotPlaying, text: styles.statusTextPlaying };
-    case 'Completed':
-      return { badge: styles.statusBadgeCompleted, dot: styles.statusDotCompleted, text: styles.statusTextCompleted };
-    case 'Dropped':
-      return { badge: styles.statusBadgeDropped, dot: styles.statusDotDropped, text: styles.statusTextDropped };
-    case 'Bookmarked':
-      return { badge: styles.statusBadgeBookmarked, dot: styles.statusDotBookmarked, text: styles.statusTextBookmarked };
-    case 'Backlog':
-    default:
-      return { badge: styles.statusBadgeBacklog, dot: styles.statusDotBacklog, text: styles.statusTextBacklog };
-  }
+  return status;
 }
 
 export default function GameCard({
   game,
-  initialIsSaved,
+  initialIsSaved = false,
   onPressDetails,
   onToggleLibrary,
   compact = false,
-  showStatus = true,
+  showStatus = false,
 }: GameCardProps) {
-  const resolvedSavedState =
-    initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library);
-  const [isSaved, setIsSaved] = useState<boolean>(resolvedSavedState);
+  const [isSaved, setIsSaved] = useState<boolean>(initialIsSaved || Boolean(game.in_library));
   const [isPending, setIsPending] = useState<boolean>(false);
 
   useEffect(() => {
-    setIsSaved(initialIsSaved !== undefined ? initialIsSaved : Boolean(game.in_library));
+    setIsSaved(initialIsSaved || Boolean(game.in_library));
   }, [initialIsSaved, game.in_library]);
+
+  const diffBadge = useMemo(() => getDifficultyBadge(game.difficulty), [game.difficulty]);
+
+  const displayedPlatforms = useMemo(() => {
+    const rawList = game.platforms || [];
+    const mapped = rawList.map(getPlatformBadgeInfo);
+    const seen = new Set<string>();
+    const unique: { icon: string; label: string }[] = [];
+    for (const item of mapped) {
+      if (!seen.has(item.label)) {
+        seen.add(item.label);
+        unique.push(item);
+      }
+    }
+    return unique.slice(0, 5);
+  }, [game.platforms]);
+
+  const primaryGenre = useMemo(() => {
+    if (game.genres && game.genres.length > 0) {
+      return game.genres.slice(0, 2).join(' • ');
+    }
+    return 'Action';
+  }, [game.genres]);
 
   const handleLibraryToggle = async () => {
     if (isPending) return;
-
-    const nextSavedState = !isSaved;
     setIsPending(true);
+    const nextSaved = !isSaved;
+    setIsSaved(nextSaved);
 
     try {
       if (onToggleLibrary) {
-        const result = await onToggleLibrary(
-          game.game_id || game.external_api_id || game.id,
-          nextSavedState,
-          game
-        );
-        if (result === false) return;
+        await onToggleLibrary(game.id, nextSaved, game);
       }
-      setIsSaved(nextSavedState);
-    } catch (err) {
-      console.error('Failed to update library state:', err);
+    } catch {
+      setIsSaved(!nextSaved);
     } finally {
       setIsPending(false);
     }
   };
 
-  const primaryGenre =
-    game.genres && game.genres.length > 0 ? game.genres.slice(0, 2).join(' • ') : 'General';
-
-  // Normalize, deduplicate, and limit platforms to a max of 5
-  const platformBadges = useMemo(() => {
-    if (!game.platforms || game.platforms.length === 0) {
-      return [{ icon: '🎮', label: 'Multiplatform' }];
-    }
-    const seen = new Set<string>();
-    const badges: { icon: string; label: string }[] = [];
-
-    for (const rawName of game.platforms) {
-      if (!rawName) continue;
-      const info = getPlatformBadgeInfo(rawName);
-      if (!seen.has(info.label)) {
-        seen.add(info.label);
-        badges.push(info);
-      }
-    }
-    return badges.length > 0 ? badges : [{ icon: '🎮', label: 'Multiplatform' }];
-  }, [game.platforms]);
-
-  const displayedPlatforms = platformBadges.slice(0, 5);
-  const extraPlatformsCount = platformBadges.length - displayedPlatforms.length;
-
-  const rawStatus = game.library_status || (game as any).status;
-  const formattedStatus = formatStatus(rawStatus);
-  const statusTheme = formattedStatus ? getStatusTheme(formattedStatus) : null;
-  const difficultyBadge = getDifficultyBadge(game.difficulty);
+  const statusLabel = formatStatus(game.library_status);
 
   return (
     <Pressable
       style={({ hovered }: any) => [
         styles.cardContainer,
-        compact && styles.compactCardContainer,
-        hovered && styles.cardContainerHover,
+        compact && styles.cardCompact,
+        hovered && styles.cardHovered,
       ]}
       onPress={() => onPressDetails && onPressDetails(game)}
     >
-      {/* Cover Image with Status Overlay Badge */}
-      <View style={styles.imageWrapper}>
+      {/* Cover Artwork Banner */}
+      <View style={styles.imageContainer}>
         {game.cover_image_url ? (
           <Image
             source={{ uri: game.cover_image_url }}
-            style={[styles.coverImage, compact && styles.compactCoverImage]}
+            style={styles.coverImage}
             resizeMode="cover"
           />
         ) : (
-          <View
-            style={[
-              styles.coverImage,
-              compact && styles.compactCoverImage,
-              styles.imagePlaceholder,
-            ]}
-          >
-            <Text style={styles.placeholderText}>🎮 No Image</Text>
+          <View style={styles.placeholderContainer}>
+            <Text style={styles.placeholderIcon}>🎮</Text>
           </View>
         )}
 
-        {/* Life-cycle Status Pill (Backlog, Playing, Completed, Dropped) */}
-        {showStatus && formattedStatus && statusTheme ? (
-          <View style={[styles.statusOverlayBadge, statusTheme.badge]}>
-            <View style={[styles.statusDot, statusTheme.dot]} />
-            <Text style={[styles.statusOverlayText, statusTheme.text]}>
-              {formattedStatus}
-            </Text>
+        {/* Status Tag on Carousel / Shelf */}
+        {showStatus && statusLabel && (
+          <View
+            style={[
+              styles.statusBadgeOverlay,
+              statusLabel === 'Playing'
+                ? styles.statusPlaying
+                : statusLabel === 'Completed'
+                ? styles.statusCompleted
+                : statusLabel === 'Dropped'
+                ? styles.statusDropped
+                : styles.statusBacklog,
+            ]}
+          >
+            <Text style={styles.statusBadgeText}>{statusLabel}</Text>
           </View>
-        ) : null}
+        )}
       </View>
 
+      {/* Content Details */}
       <View style={styles.contentContainer}>
-        {/* Title and Rating */}
         <View style={styles.headerRow}>
           <Text style={styles.title} numberOfLines={1}>
             {game.title}
@@ -244,66 +215,73 @@ export default function GameCard({
           ) : null}
         </View>
 
-        {/* Genre Tags */}
+        {/* Genre Subhead */}
         <Text style={styles.genreText} numberOfLines={1}>
           {primaryGenre}
         </Text>
 
-        {/* Badges: Playtime, Difficulty & Platform Badges */}
+        {/* Badges Row */}
         <View style={styles.badgeRow}>
+          {diffBadge && (
+            <View style={[styles.difficultyBadge, diffBadge.style]}>
+              <Text style={[styles.badgeLabel, diffBadge.textStyle]}>
+                {diffBadge.icon} {diffBadge.label}
+              </Text>
+            </View>
+          )}
+
           {game.playtime ? (
             <View style={styles.sessionBadge}>
               <Text style={styles.badgeLabel}>⏱ ~{game.playtime}h</Text>
             </View>
           ) : null}
 
-          {/* Difficulty Badge */}
-          <View style={[styles.difficultyBadge, difficultyBadge.style]}>
-            <Text style={[styles.badgeLabel, difficultyBadge.textStyle]} numberOfLines={1}>
-              {difficultyBadge.icon} {difficultyBadge.label}
-            </Text>
-          </View>
-
           {displayedPlatforms.map((p, idx) => (
             <View key={`${p.label}-${idx}`} style={styles.platformBadge}>
-              <Text style={styles.badgeLabel} numberOfLines={1}>
+              <Text style={styles.badgeLabel}>
                 {p.icon} {p.label}
               </Text>
             </View>
           ))}
-
-          {extraPlatformsCount > 0 ? (
-            <View style={styles.platformBadge}>
-              <Text style={styles.badgeLabel}>+{extraPlatformsCount}</Text>
-            </View>
-          ) : null}
         </View>
 
-        {/* Action Row */}
+        {/* Action Row with Hoverable Buttons */}
         <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.detailsButton}
-            onPress={() => onPressDetails && onPressDetails(game)}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.detailsButton,
+              hovered && styles.detailsButtonHover,
+            ]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onPressDetails && onPressDetails(game);
+            }}
           >
             <Text style={styles.detailsButtonText}>Details</Text>
-          </TouchableOpacity>
+          </Pressable>
 
           {onToggleLibrary && (
-            <TouchableOpacity
-              style={[styles.saveButton, isSaved && styles.savedActiveButton]}
-              onPress={handleLibraryToggle}
+            <Pressable
+              style={({ hovered }: any) => [
+                styles.saveButton,
+                isSaved ? styles.removeButton : styles.saveButtonActive,
+                hovered && (isSaved ? styles.removeButtonHover : styles.saveButtonHover),
+                isPending && styles.saveButtonDisabled,
+              ]}
+              onPress={(e) => {
+                e.stopPropagation();
+                handleLibraryToggle();
+              }}
               disabled={isPending}
             >
               {isPending ? (
-                <ActivityIndicator size="small" color={colors.white} />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text
-                  style={[styles.saveButtonText, isSaved && styles.savedActiveButtonText]}
-                >
-                  {isSaved ? '✓ Added' : '+ Library'}
+                <Text style={[styles.saveButtonText, isSaved && styles.removeButtonText]}>
+                  {isSaved ? 'Remove' : '+ Library'}
                 </Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           )}
         </View>
       </View>
@@ -317,117 +295,83 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    marginBottom: 16,
     overflow: 'hidden',
     width: '100%',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: '200ms',
-    transitionTimingFunction: 'ease-out',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
   } as any,
-  cardContainerHover: {
-    transform: [{ scale: 1.03 }, { translateY: -4 }],
-    borderColor: colors.primaryLight,
-    boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
-    zIndex: 10,
+  cardCompact: {
+    maxWidth: 240,
+  },
+  cardHovered: {
+    borderColor: colors.linkText,
+    transform: [{ translateY: -2 }],
+    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.4)',
   } as any,
-  compactCardContainer: {
-    width: 175,
-    marginRight: 12,
-    marginBottom: 0,
-  },
-  imageWrapper: {
-    position: 'relative',
-    width: '100%',
-    overflow: 'hidden',
-  },
-  coverImage: {
+  imageContainer: {
     width: '100%',
     height: 140,
     backgroundColor: colors.surfaceModal,
+    position: 'relative',
   },
-  compactCoverImage: {
-    height: 110,
+  coverImage: {
+    width: '100%',
+    height: '100%',
   },
-  imagePlaceholder: {
+  placeholderContainer: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: colors.surfaceModal,
   },
-  placeholderText: {
-    color: colors.textSubtle,
-    fontSize: 12,
-    fontWeight: '600',
+  placeholderIcon: {
+    fontSize: 32,
   },
-
-  // Floating Status Pill Overlay
-  statusOverlayBadge: {
+  statusBadgeOverlay: {
     position: 'absolute',
     top: 8,
     left: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 12,
-    borderWidth: 1,
+    paddingVertical: 3,
+    borderRadius: 6,
     zIndex: 2,
-    elevation: 3,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 5,
-  },
-  statusOverlayText: {
+  statusPlaying: { backgroundColor: colors.successBackground },
+  statusBacklog: { backgroundColor: colors.primarySubtle },
+  statusCompleted: { backgroundColor: '#78350F' },
+  statusDropped: { backgroundColor: colors.dangerBg },
+  statusBadgeText: {
+    color: colors.white,
     fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
-
-  statusBadgePlaying: { backgroundColor: 'rgba(6, 78, 59, 0.92)', borderColor: colors.success },
-  statusDotPlaying: { backgroundColor: colors.success },
-  statusTextPlaying: { color: colors.white },
-
-  statusBadgeCompleted: { backgroundColor: 'rgba(120, 53, 15, 0.92)', borderColor: colors.warning },
-  statusDotCompleted: { backgroundColor: colors.warning },
-  statusTextCompleted: { color: '#FEF3C7' },
-
-  statusBadgeDropped: { backgroundColor: 'rgba(127, 29, 29, 0.92)', borderColor: colors.danger },
-  statusDotDropped: { backgroundColor: colors.danger },
-  statusTextDropped: { color: colors.dangerText },
-
-  statusBadgeBookmarked: { backgroundColor: 'rgba(12, 74, 110, 0.92)', borderColor: colors.accentSky },
-  statusDotBookmarked: { backgroundColor: colors.accentSky },
-  statusTextBookmarked: { color: '#E0F2FE' },
-
-  statusBadgeBacklog: { backgroundColor: 'rgba(49, 46, 129, 0.92)', borderColor: colors.primaryLight },
-  statusDotBacklog: { backgroundColor: colors.linkText },
-  statusTextBacklog: { color: colors.badgeText },
-
-  contentContainer: { padding: 10 },
+  contentContainer: {
+    padding: 12,
+  },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   title: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,
     flex: 1,
     marginRight: 6,
   },
   ratingBadge: {
-    backgroundColor: colors.primarySubtle,
-    paddingVertical: 1,
-    paddingHorizontal: 5,
-    borderRadius: 4,
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   ratingText: {
-    color: colors.ratingYellow,
+    color: colors.warning,
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   genreText: {
     fontSize: 12,
@@ -438,89 +382,109 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 4,
-    marginBottom: 10,
+    marginBottom: 12,
     alignItems: 'center',
   },
+  difficultyBadge: {
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  diffBadgeEasy: { borderColor: colors.successBackground },
+  diffBadgeMedium: { borderColor: '#78350F' },
+  diffBadgeHard: { borderColor: colors.dangerBg },
+
+  diffTextEasy: { color: '#4ADE80' },
+  diffTextMedium: { color: '#FDE047' },
+  diffTextHard: { color: '#FCA5A5' },
+
   sessionBadge: {
     backgroundColor: colors.surfaceModal,
-    borderColor: colors.borderLight,
     borderWidth: 1,
+    borderColor: colors.border,
     paddingVertical: 2,
     paddingHorizontal: 6,
     borderRadius: 4,
   },
   platformBadge: {
     backgroundColor: colors.surfaceModal,
-    borderColor: colors.borderLight,
     borderWidth: 1,
+    borderColor: colors.border,
     paddingVertical: 2,
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     borderRadius: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
   },
-
-  // Difficulty Badges
-    difficultyBadge: {
-      backgroundColor: colors.surfaceModal,
-      borderWidth: 1,
-      paddingVertical: 2,
-      paddingHorizontal: 6,
-      borderRadius: 4,
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    diffBadgeEasy: { borderColor: colors.successBackground },
-    diffBadgeMedium: { borderColor: '#78350F' },
-    diffBadgeHard: { borderColor: colors.dangerBg },
-
-    // Updated high-contrast legible foreground colors on dark cards
-    diffTextEasy: { color: '#4ADE80' },
-    diffTextMedium: { color: '#FDE047' },
-    diffTextHard: { color: '#FCA5A5' },
-
   badgeLabel: {
-    color: colors.accentSky,
     fontSize: 10,
     fontWeight: '600',
+    color: colors.textMuted,
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
+    marginTop: 2,
   },
   detailsButton: {
     flex: 1,
-    backgroundColor: colors.border,
-    paddingVertical: 6,
+    backgroundColor: colors.surfaceHover,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  detailsButtonHover: {
+    backgroundColor: colors.border,
+    borderColor: colors.linkText,
+    transform: [{ translateY: -1 }],
+  } as any,
   detailsButtonText: {
     color: colors.textPrimary,
-    fontWeight: '600',
     fontSize: 12,
+    fontWeight: '600',
   },
   saveButton: {
     flex: 1,
-    backgroundColor: colors.primary,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 28,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  saveButtonActive: {
+    backgroundColor: colors.primary,
   },
-  savedActiveButton: {
-    backgroundColor: colors.successBackground,
+  saveButtonHover: {
+    backgroundColor: colors.primaryHover,
+    transform: [{ translateY: -1 }],
+  } as any,
+  saveButtonDisabled: {
+    opacity: 0.7,
+  },
+  removeButton: {
+    backgroundColor: colors.dangerBg,
     borderWidth: 1,
-    borderColor: colors.success,
+    borderColor: colors.danger,
   },
+  removeButtonHover: {
+    backgroundColor: colors.dangerBgHover,
+    borderColor: colors.dangerBorderHover,
+    transform: [{ translateY: -1 }],
+  } as any,
   saveButtonText: {
     color: colors.white,
-    fontWeight: 'bold',
     fontSize: 12,
+    fontWeight: '700',
   },
-  savedActiveButtonText: {
-    color: '#6EE7B7',
+  removeButtonText: {
+    color: colors.dangerText,
   },
 });

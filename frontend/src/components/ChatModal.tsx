@@ -79,6 +79,9 @@ export default function ChatScreen({
   const [savingGameIds, setSavingGameIds] = useState<Set<string>>(new Set());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
 
+  // Toggle for user preferences: true = neutral/incognito, false = customized by profile
+  const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
+
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
@@ -150,6 +153,7 @@ export default function ChatScreen({
         body: JSON.stringify({
           message: query,
           filter: selectedFilter || undefined,
+          ignoreUserPreferences: incognitoMode,
         }),
       });
 
@@ -189,7 +193,6 @@ export default function ChatScreen({
 
       setMessages((prev) => [...prev, aiMessage]);
     } catch {
-      // User-friendly fallback when Vector fails or is unreachable
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
@@ -383,6 +386,7 @@ export default function ChatScreen({
               style={styles.keyboardContainer}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
+              {/* Header with Incognito Toggle */}
               <View style={styles.header}>
                 <View style={styles.headerTitleGroup}>
                   <View style={styles.assistantAvatarCircleSmall}>
@@ -390,11 +394,30 @@ export default function ChatScreen({
                   </View>
                   <View>
                     <Text style={styles.headerTitle}>Vector</Text>
-                    <Text style={styles.headerSub}>The Cortex Assistant</Text>
+                    <Text style={styles.headerSub}>
+                      {incognitoMode ? 'Incognito Mode' : 'Profile Mode'}
+                    </Text>
                   </View>
                 </View>
 
                 <View style={styles.headerActions}>
+                  {/* Preferences Toggle: Tailored vs Incognito */}
+                  {authToken && (
+                    <Pressable
+                      style={({ hovered }: any) => [
+                        styles.toggleBtn,
+                        incognitoMode ? styles.toggleBtnIncognito : styles.toggleBtnTailored,
+                        hovered && styles.toggleBtnHover,
+                      ]}
+                      onPress={() => setIncognitoMode(!incognitoMode)}
+                      accessibilityLabel="Toggle recommendation mode"
+                    >
+                      <Text style={[styles.toggleBtnText, incognitoMode && styles.toggleBtnTextIncognito]}>
+                        {incognitoMode ? '🕶️ Incognito' : '🎯 Tailored'}
+                      </Text>
+                    </Pressable>
+                  )}
+
                   <Pressable
                     style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
                     onPress={handleClearChat}
@@ -512,15 +535,20 @@ export default function ChatScreen({
                           <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
                         )}
 
-                        {selectedGameForModal.difficulty && (
-                          <>
-                            <Text style={styles.modalSectionLabel}>Difficulty</Text>
-                            <Text style={styles.modalMetaText}>
-                              {getDifficultyBadge(selectedGameForModal.difficulty).icon}{' '}
-                              {getDifficultyBadge(selectedGameForModal.difficulty).label}
-                            </Text>
-                          </>
-                        )}
+                        {/* Difficulty Section with High Contrast Badge */}
+                        {selectedGameForModal.difficulty && (() => {
+                          const diffBadge = getDifficultyBadge(selectedGameForModal.difficulty);
+                          return (
+                            <>
+                              <Text style={styles.modalSectionLabel}>Difficulty</Text>
+                              <View style={[styles.modalDiffBadge, diffBadge.style]}>
+                                <Text style={[styles.modalDiffText, diffBadge.textStyle]}>
+                                  {diffBadge.icon} {diffBadge.label}
+                                </Text>
+                              </View>
+                            </>
+                          );
+                        })()}
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
                         <Text style={styles.modalPlatformsText}>
@@ -536,14 +564,12 @@ export default function ChatScreen({
                           </Text>
                         </View>
 
-                        {selectedGameForModal.description && (
-                          <>
-                            <Text style={styles.modalSectionLabel}>Overview</Text>
-                            <Text style={styles.modalDescText}>
-                              {selectedGameForModal.description}
-                            </Text>
-                          </>
-                        )}
+                        <Text style={styles.modalSectionLabel}>Overview</Text>
+                        <Text style={styles.modalDescText}>
+                          {selectedGameForModal.description && selectedGameForModal.description.trim().length > 0
+                            ? selectedGameForModal.description
+                            : 'Could not find game synopsis'}
+                        </Text>
                       </ScrollView>
                     </>
                   )}
@@ -558,13 +584,13 @@ export default function ChatScreen({
 }
 
 const styles = StyleSheet.create({
-modalBackdrop: {
+  modalBackdrop: {
     flex: 1,
-    backgroundColor: 'transparent', // Don't dim the full screen so underlying content remains visible
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
     paddingRight: 24,
-    paddingBottom: 90, // Positions the chat window right above the bottom-right FAB icon
+    paddingBottom: 90,
   },
   floatingChatPopup: {
     width: 440,
@@ -576,7 +602,6 @@ modalBackdrop: {
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.background,
-    // Add elevated shadow for bottom-right popover appearance
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.45,
@@ -597,17 +622,44 @@ modalBackdrop: {
   headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
   headerSub: { color: colors.textMuted, fontSize: 11 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toggleBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  toggleBtnTailored: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primaryLight,
+  },
+  toggleBtnIncognito: {
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.borderLight,
+  },
+  toggleBtnHover: {
+    opacity: 0.85,
+  },
+  toggleBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.badgeText,
+  },
+  toggleBtnTextIncognito: {
+    color: colors.textMuted,
+  },
   clearBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
     borderRadius: 8,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   clearBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
-  clearBtnText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  clearBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
   assistantAvatarCircle: {
     width: 32,
     height: 32,
@@ -646,15 +698,15 @@ modalBackdrop: {
   },
   userInitial: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
   modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.surface,
   },
   modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] },
-  modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
+  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
@@ -789,6 +841,18 @@ modalBackdrop: {
   modalGenre: { color: colors.textMuted, fontSize: 13, marginBottom: 10 },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalMetaText: { color: colors.textBody, fontSize: 13 },
+  modalDiffBadge: {
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginTop: 4,
+  },
+  modalDiffText: { fontSize: 13, fontWeight: '700' },
   modalPlatformsText: { color: colors.textBody, fontSize: 13 },
   modalRationaleBox: {
     backgroundColor: colors.surface,
