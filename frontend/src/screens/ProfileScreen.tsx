@@ -1,4 +1,3 @@
-// frontend/src/screens/ProfileScreen.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
   SafeAreaView,
@@ -70,6 +69,7 @@ export default function ProfileScreen({
   const [savingPrefs, setSavingPrefs] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [updatingAuth, setUpdatingAuth] = useState<boolean>(false);
+  const [updateSuccess, setUpdateSuccess] = useState<boolean>(false); // Manage account update state
 
   // Dynamic Metadata Options fetched from MySQL tables
   const [availablePlatforms, setAvailablePlatforms] = useState<string[]>(DEFAULT_PLATFORMS);
@@ -112,6 +112,7 @@ export default function ProfileScreen({
       setToastMessage(null);
     });
   };
+
 
   const loadData = async () => {
     setLoading(true);
@@ -175,6 +176,7 @@ export default function ProfileScreen({
     }
   };
 
+
   useEffect(() => {
     loadData();
   }, [authToken]);
@@ -226,65 +228,87 @@ export default function ProfileScreen({
   };
 
   const handleUpdateIdentityAndSecurity = async () => {
-    if (!auth?.currentUser) {
-      showToast('✓ Updated account details (preview mode).');
-      return;
-    }
-    setUpdatingAuth(true);
+      if (!auth?.currentUser) {
+        showToast('⚠️ Please log in to update account details.');
+        return;
+      }
+      setUpdatingAuth(true);
 
-    try {
-      const fullDisplayName = `${firstName.trim()} ${lastName.trim()}`.trim();
-      if (fullDisplayName && fullDisplayName !== auth.currentUser.displayName) {
-        await updateProfile(auth.currentUser, { displayName: fullDisplayName });
+      try {
+        let emailVerificationSent = false;
+        const fullDisplayName = `${firstName.trim()} ${lastName.trim()}`.trim();
 
+        // 1. Update Display Name in Firebase
+        if (fullDisplayName && fullDisplayName !== auth.currentUser.displayName) {
+          await updateProfile(auth.currentUser, { displayName: fullDisplayName });
+        }
+
+        // 2. Dispatch Email Verification Link via Firebase
+        const trimmedEmail = email.trim();
+        const currentAuthEmail = (auth.currentUser.email || '').trim().toLowerCase();
+
+        if (trimmedEmail && trimmedEmail.toLowerCase() !== currentAuthEmail) {
+          // Pass continue URL so Firebase knows where to redirect after verification
+          const actionCodeSettings = {
+            url: typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8081',
+            handleCodeInApp: true,
+          };
+          await verifyBeforeUpdateEmail(auth.currentUser, trimmedEmail, actionCodeSettings);
+          emailVerificationSent = true;
+        }
+
+        // 3. Update Password if provided
+        if (newPassword.trim()) {
+          if (newPassword.trim().length < 6) {
+            showToast('⚠️ Password must be at least 6 characters.');
+            setUpdatingAuth(false);
+            return;
+          }
+          await updatePassword(auth.currentUser, newPassword.trim());
+          setNewPassword('');
+        }
+
+        // 4. Synchronize profile with MySQL backend
         const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const token = await auth.currentUser.getIdToken();
         await fetch(`${baseUrl}/auth/sync`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             first_name: firstName.trim(),
             last_name: lastName.trim(),
           }),
-        });
-      }
+        }).catch((err) => console.warn('MySQL sync warning:', err));
 
-      const trimmedEmail = email.trim();
-      if (trimmedEmail && trimmedEmail !== auth.currentUser.email) {
-        await verifyBeforeUpdateEmail(auth.currentUser, trimmedEmail);
-        Alert.alert(
-          'Verification Sent',
-          `A confirmation link has been sent to ${trimmedEmail}. Confirm it to complete your email change.`
-        );
-      }
-
-      if (newPassword.trim()) {
-        if (newPassword.trim().length < 6) {
-          Alert.alert('Validation Error', 'Password must be at least 6 characters.');
-          setUpdatingAuth(false);
-          return;
+        if (emailVerificationSent) {
+          showToast(`✓ Verification link sent to ${trimmedEmail}!`);
+          if (typeof window !== 'undefined' && window.alert) {
+            window.alert(
+              `Verification Sent!\n\nA confirmation link has been sent to ${trimmedEmail}.\nPlease check your inbox (and spam folder) and click the link to confirm your new email.`
+            );
+          }
+        } else {
+          showToast('✓ Account details updated.');
         }
-        await updatePassword(auth.currentUser, newPassword.trim());
-        setNewPassword('');
-        showToast('✓ Password updated successfully.');
-      } else {
-        showToast('✓ Account details updated.');
+      } catch (err: any) {
+        console.error('[Update Account Error]:', err);
+        if (err.code === 'auth/requires-recent-login') {
+          showToast('⚠️ Re-login required before changing email/password.');
+          if (typeof window !== 'undefined' && window.alert) {
+            window.alert(
+              'Re-authentication Required:\nFor security, please log out and sign back in before modifying your email address or password.'
+            );
+          }
+        } else {
+          showToast(`⚠️ ${err.message || 'Update failed'}`);
+        }
+      } finally {
+        setUpdatingAuth(false);
       }
-    } catch (err: any) {
-      if (err.code === 'auth/requires-recent-login') {
-        Alert.alert(
-          'Re-authentication Required',
-          'Please log out and log back in before making sensitive account changes.'
-        );
-      } else {
-        Alert.alert('Update Failed', err.message || 'Could not update account credentials.');
-      }
-    } finally {
-      setUpdatingAuth(false);
-    }
-  };
+    };
 
   const handleConfirmDeleteAccount = async () => {
     setDeletingAccount(true);
@@ -508,16 +532,19 @@ export default function ProfileScreen({
           <Pressable
             style={({ hovered }: any) => [
               styles.secondaryBtn,
-              hovered && styles.secondaryBtnHover,
+              updateSuccess && styles.primaryBtnSuccess,
+              hovered && !updateSuccess && !updatingAuth && styles.secondaryBtnHover,
               updatingAuth && styles.btnDisabled,
             ]}
             onPress={handleUpdateIdentityAndSecurity}
-            disabled={updatingAuth}
+            disabled={updatingAuth || updateSuccess}
           >
             {updatingAuth ? (
               <ActivityIndicator color={colors.white} size="small" />
             ) : (
-              <Text style={styles.secondaryBtnText}>Update Account Details</Text>
+              <Text style={[styles.secondaryBtnText, updateSuccess && { color: colors.white }]}>
+                {updateSuccess ? '✓ Account Details Updated!' : 'Update Account Details'}
+              </Text>
             )}
           </Pressable>
         </View>
