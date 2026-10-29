@@ -170,7 +170,7 @@ export default function GameCard({
       style={({ hovered }: any) => [
         styles.cardContainer,
         compact && styles.cardCompact,
-        hovered && styles.cardHovered,
+        hovered && styles.cardContainerHover,
       ]}
       onPress={() => onPressDetails && onPressDetails(game)}
     >
@@ -300,24 +300,29 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    overflow: 'hidden',
     width: '100%',
     cursor: 'pointer',
-    transitionDuration: '150ms',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '200ms',
+    transitionTimingFunction: 'ease-out',
   } as any,
   cardCompact: {
     maxWidth: 240,
   },
-  cardHovered: {
-    borderColor: colors.linkText,
-    transform: [{ translateY: -2 }],
-    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.4)',
+  cardContainerHover: {
+    transform: [{ scale: 1.03 }, { translateY: -4 }],
+    borderColor: colors.primaryLight,
+    boxShadow: '0 0 16px rgba(99, 102, 241, 0.35), 0 12px 28px rgba(0, 0, 0, 0.45)',
+    zIndex: 10,
   } as any,
   imageContainer: {
     width: '100%',
     height: 140,
     backgroundColor: colors.surfaceModal,
     position: 'relative',
+    borderTopLeftRadius: 11,
+    borderTopRightRadius: 11,
+    overflow: 'hidden',
   },
   coverImage: {
     width: '100%',
