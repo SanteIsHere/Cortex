@@ -3,7 +3,6 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  FlatList,
   TouchableOpacity,
   Image,
   ActivityIndicator,
@@ -11,6 +10,7 @@ import {
   StyleSheet,
   Modal,
   ScrollView,
+  Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
 
@@ -35,24 +35,15 @@ interface LibraryScreenProps {
   onNavigateBack: () => void;
 }
 
-const STATUS_FILTERS = [
-  { label: 'All', value: 'all' },
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Playing', value: 'playing' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Dropped', value: 'dropped' },
-];
-
-const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Playing', value: 'playing' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Dropped', value: 'dropped' },
+const COLUMNS: { key: LibraryStatus; title: string; color: string; icon: string }[] = [
+  { key: 'backlog', title: 'Backlog', color: colors.linkText, icon: '📥' },
+  { key: 'playing', title: 'Playing', color: colors.success, icon: '🎮' },
+  { key: 'completed', title: 'Completed', color: colors.ratingYellow, icon: '🏆' },
+  { key: 'dropped', title: 'Dropped', color: colors.danger, icon: '🛑' },
 ];
 
 export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScreenProps) {
   const [games, setGames] = useState<LibraryGame[]>([]);
-  const [activeFilter, setActiveFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
 
@@ -85,7 +76,18 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
   const handleUpdateStatus = async (gameId: number, nextStatus: LibraryStatus) => {
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const res = await fetch(`${baseUrl}/library`, {
+      const target = games.find((g) => g.game_id === gameId);
+      if (!target) return;
+
+      // Optimistic update
+      setGames((prev) =>
+        prev.map((g) => (g.game_id === gameId ? { ...g, status: nextStatus } : g))
+      );
+      if (selectedGame?.game_id === gameId) {
+        setSelectedGame({ ...selectedGame, status: nextStatus });
+      }
+
+      await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -94,241 +96,297 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
         body: JSON.stringify({
           status: nextStatus,
           game: {
-            id: games.find(game => game.game_id === gameId)?.external_api_id,
-            name: games.find(game => game.game_id === gameId)?.title,
+            id: target.external_api_id,
+            name: target.title,
           },
         }),
       });
-      if (!res.ok) throw new Error(`Library update failed (${res.status})`);
-      await fetchLibrary();
-      if (selectedGame?.game_id === gameId) setSelectedGame({ ...selectedGame, status: nextStatus });
     } catch (err) {
       console.warn('Failed to update status:', err);
+      fetchLibrary();
     }
   };
 
   const handleRemoveGame = async (gameId: number) => {
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const res = await fetch(`${baseUrl}/library/${gameId}`, {
+      setGames((prev) => prev.filter((g) => g.game_id !== gameId));
+      setSelectedGame(null);
+      await fetch(`${baseUrl}/library/${gameId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (!res.ok) throw new Error(`Library removal failed (${res.status})`);
-      setGames(prev => prev.filter(game => game.game_id !== gameId));
-      setSelectedGame(null);
     } catch (err) {
       console.warn('Failed to remove from library:', err);
+      fetchLibrary();
     }
   };
 
-  const filteredGames = games.filter((g) =>
-    activeFilter === 'all' ? true : g.status === activeFilter
-  );
-
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        {/* Header Bar */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>‹ Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>My Game Library</Text>
-          <View style={{ width: 40 }} />
-        </View>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+          <Text style={styles.backBtnText}>‹ Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Game Board</Text>
+        <Text style={styles.gameCount}>{games.length} Games</Text>
+      </View>
 
-        {/* Status Filters */}
-        <View style={styles.tabBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabScroll}>
-            {STATUS_FILTERS.map((tab) => {
-              const isSelected = activeFilter === tab.value;
-              return (
-                <TouchableOpacity
-                  key={tab.value}
-                  style={[styles.tabChip, isSelected && styles.tabChipActive]}
-                  onPress={() => setActiveFilter(tab.value)}
-                >
-                  <Text style={[styles.tabChipText, isSelected && styles.tabChipTextActive]}>
-                    {tab.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+      {isLoading ? (
+        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={true}
+          contentContainerStyle={styles.kanbanScroll}
+        >
+          {COLUMNS.map((col) => {
+            const colGames = games.filter((g) => g.status === col.key);
 
-        {/* Content List */}
-        {isLoading ? (
-          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
-        ) : (
-          <FlatList
-            data={filteredGames}
-            keyExtractor={(item) => item.library_id.toString()}
-            contentContainerStyle={styles.listContent}
-            style={{ flex: 1 }}
-            renderItem={({ item }) => (
-              <View style={styles.libraryCard}>
-                {item.cover_image_url ? (
-                  <Image source={{ uri: item.cover_image_url }} style={styles.cardCover} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.cardCover, styles.placeholder]}>
-                    <Text style={{ fontSize: 24 }}>🎮</Text>
+            return (
+              <View key={col.key} style={styles.kanbanColumn}>
+                <View style={styles.columnHeader}>
+                  <View style={styles.columnTitleRow}>
+                    <Text style={styles.columnIcon}>{col.icon}</Text>
+                    <Text style={styles.columnTitle}>{col.title}</Text>
                   </View>
-                )}
-
-                <View style={styles.cardDetails}>
-                  <View style={styles.titleRow}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
-                    <Text style={styles.cardStatus}>{item.status.toUpperCase()}</Text>
-                  </View>
-
-                  <Text style={styles.cardMeta} numberOfLines={1}>
-                    {item.genres || 'Action'} • {item.platforms || 'Multiplatform'}
-                  </Text>
-
-                  {item.description ? (
-                    <Text style={styles.cardSynopsis} numberOfLines={2}>
-                      {item.description}
+                  <View style={[styles.columnBadge, { backgroundColor: col.color + '25' }]}>
+                    <Text style={[styles.columnBadgeText, { color: col.color }]}>
+                      {colGames.length}
                     </Text>
-                  ) : null}
-
-                  {item.playtime ? (
-                    <Text style={styles.cardPlaytime}>⏱ ~{item.playtime} hrs</Text>
-                  ) : null}
-                </View>
-
-                {/* Card Actions */}
-                <View style={styles.cardActionsRow}>
-                  <TouchableOpacity style={styles.manageBtn} onPress={() => setSelectedGame(item)}>
-                    <Text style={styles.manageBtnText}>Edit</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.trashBtn} onPress={() => handleRemoveGame(item.game_id)}>
-                    <Text style={styles.trashBtnText}>🗑</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-            ListEmptyComponent={
-              <Text style={styles.emptyText}>
-                No games found in {activeFilter === 'all' ? 'your library' : activeFilter}.
-              </Text>
-            }
-          />
-        )}
-
-        {/* Detail & Status Modal */}
-        {selectedGame && (
-          <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
-            <View style={styles.modalBackdrop}>
-              <View style={styles.modalCard}>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle} numberOfLines={1}>{selectedGame.title}</Text>
-                  <TouchableOpacity onPress={() => setSelectedGame(null)}>
-                    <Text style={styles.modalCloseText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-
-                <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-                  {selectedGame.cover_image_url && (
-                    <Image source={{ uri: selectedGame.cover_image_url }} style={styles.modalCover} resizeMode="cover" />
-                  )}
-
-                  <Text style={styles.sectionLabel}>Genres</Text>
-                  <Text style={styles.metaText}>{selectedGame.genres || 'Action'}</Text>
-
-                  <Text style={styles.sectionLabel}>Platforms</Text>
-                  <Text style={styles.metaText}>{selectedGame.platforms || 'Multiplatform'}</Text>
-
-                  {selectedGame.description && (
-                    <>
-                      <Text style={styles.sectionLabel}>Overview / Synopsis</Text>
-                      <Text style={styles.metaText}>{selectedGame.description}</Text>
-                    </>
-                  )}
-
-                  <Text style={styles.sectionLabel}>Library Tag</Text>
-                  <View style={styles.pillGroup}>
-                    {STATUS_OPTIONS.map((opt) => {
-                      const isSelected = selectedGame.status === opt.value;
-                      return (
-                        <TouchableOpacity
-                          key={opt.value}
-                          style={[styles.statusPill, isSelected && styles.statusPillActive]}
-                          onPress={() => handleUpdateStatus(selectedGame.game_id, opt.value)}
-                        >
-                          <Text style={[styles.statusPillText, isSelected && styles.statusPillTextActive]}>
-                            {isSelected ? `✓ ${opt.label}` : opt.label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
                   </View>
+                </View>
 
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => handleRemoveGame(selectedGame.game_id)}
-                  >
-                    <Text style={styles.deleteBtnText}>🗑 Remove from Library</Text>
-                  </TouchableOpacity>
+                <ScrollView
+                  style={styles.cardList}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.cardListContent}
+                >
+                  {colGames.length === 0 ? (
+                    <View style={styles.emptyColBox}>
+                      <Text style={styles.emptyColText}>No games</Text>
+                    </View>
+                  ) : (
+                    colGames.map((game) => (
+                      <Pressable
+                        key={game.library_id}
+                        style={({ hovered }: any) => [
+                          styles.kanbanCard,
+                          hovered && styles.kanbanCardHover,
+                        ]}
+                        onPress={() => setSelectedGame(game)}
+                      >
+                        {game.cover_image_url ? (
+                          <Image
+                            source={{ uri: game.cover_image_url }}
+                            style={styles.cardThumbnail}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={[styles.cardThumbnail, styles.placeholderThumb]}>
+                            <Text>🎮</Text>
+                          </View>
+                        )}
+
+                        <View style={styles.cardMeta}>
+                          <Text style={styles.gameTitle} numberOfLines={2}>
+                            {game.title}
+                          </Text>
+                          <Text style={styles.gameSub} numberOfLines={1}>
+                            {game.genres?.split(',')[0] || 'Game'}
+                          </Text>
+                        </View>
+
+                        {/* Fast Move Chevron Trigger */}
+                        <View style={styles.quickMoveRow}>
+                          {COLUMNS.filter((c) => c.key !== game.status).map((targetCol) => (
+                            <TouchableOpacity
+                              key={targetCol.key}
+                              style={styles.quickShiftBtn}
+                              onPress={() => handleUpdateStatus(game.game_id, targetCol.key)}
+                              accessibilityLabel={`Move to ${targetCol.title}`}
+                            >
+                              <Text style={styles.quickShiftIcon}>{targetCol.icon}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </Pressable>
+                    ))
+                  )}
                 </ScrollView>
               </View>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      {/* Details & Status Edit Modal */}
+      {selectedGame && (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  {selectedGame.title}
+                </Text>
+                <TouchableOpacity onPress={() => setSelectedGame(null)}>
+                  <Text style={styles.modalCloseText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+                {selectedGame.cover_image_url && (
+                  <Image
+                    source={{ uri: selectedGame.cover_image_url }}
+                    style={styles.modalCover}
+                    resizeMode="cover"
+                  />
+                )}
+
+                <Text style={styles.sectionLabel}>Move Status</Text>
+                <View style={styles.pillGroup}>
+                  {COLUMNS.map((col) => {
+                    const isSelected = selectedGame.status === col.key;
+                    return (
+                      <TouchableOpacity
+                        key={col.key}
+                        style={[styles.statusPill, isSelected && styles.statusPillActive]}
+                        onPress={() => handleUpdateStatus(selectedGame.game_id, col.key)}
+                      >
+                        <Text
+                          style={[styles.statusPillText, isSelected && styles.statusPillTextActive]}
+                        >
+                          {col.icon} {col.title}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {selectedGame.description ? (
+                  <>
+                    <Text style={styles.sectionLabel}>Overview</Text>
+                    <Text style={styles.metaText}>{selectedGame.description}</Text>
+                  </>
+                ) : null}
+
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => handleRemoveGame(selectedGame.game_id)}
+                >
+                  <Text style={styles.deleteBtnText}>🗑 Remove from Library</Text>
+                </TouchableOpacity>
+              </ScrollView>
             </View>
-          </Modal>
-        )}
-      </View>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background, alignItems: 'center' },
-  container: { flex: 1, width: '100%', maxWidth: 760, backgroundColor: colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surface,
+  },
   backBtn: { padding: 4 },
   backBtnText: { color: colors.linkText, fontSize: 16, fontWeight: '600' },
   headerTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary },
-  tabBar: { paddingHorizontal: 12, paddingBottom: 10 },
-  tabScroll: { gap: 8 },
-  tabChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  tabChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
-  tabChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  tabChipTextActive: { color: colors.white },
-  listContent: { padding: 16, gap: 12 },
-  libraryCard: {
+  gameCount: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  kanbanScroll: { padding: 16, gap: 14, flexDirection: 'row' },
+  kanbanColumn: {
+    width: 280,
+    backgroundColor: colors.sidebarBackground,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxHeight: '94%',
+  },
+  columnHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surface,
+  },
+  columnTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  columnIcon: { fontSize: 16 },
+  columnTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  columnBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  columnBadgeText: { fontSize: 11, fontWeight: '800' },
+  cardList: { flex: 1 },
+  cardListContent: { padding: 10, gap: 10 },
+  emptyColBox: { padding: 24, alignItems: 'center', justifyContent: 'center' },
+  emptyColText: { color: colors.textSubtle, fontSize: 12 },
+  kanbanCard: {
     backgroundColor: colors.surface,
     borderRadius: 10,
-    padding: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    cursor: 'pointer',
+    gap: 8,
+  } as any,
+  kanbanCardHover: {
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
+    transform: [{ translateY: -2 }],
+  } as any,
+  cardThumbnail: { width: '100%', height: 95, borderRadius: 6, backgroundColor: colors.surfaceModal },
+  placeholderThumb: { justifyContent: 'center', alignItems: 'center' },
+  cardMeta: { gap: 2 },
+  gameTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  gameSub: { color: colors.textMuted, fontSize: 11 },
+  quickMoveRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 6, paddingTop: 4 },
+  quickShiftBtn: {
+    backgroundColor: colors.surfaceModal,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  cardCover: { width: 85, height: 110, borderRadius: 6, backgroundColor: colors.surfaceModal },
-  placeholder: { justifyContent: 'center', alignItems: 'center' },
-  cardDetails: { flex: 1, marginHorizontal: 12, justifyContent: 'center' },
-  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', flex: 1 },
-  cardStatus: { color: colors.success, fontSize: 10, fontWeight: 'bold', marginLeft: 8 },
-  cardMeta: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
-  cardSynopsis: { color: colors.textBody, fontSize: 11, lineHeight: 15, marginTop: 4 },
-  cardPlaytime: { color: colors.accentSky, fontSize: 10, fontWeight: '600', marginTop: 4 },
-  cardActionsRow: { flexDirection: 'column', gap: 6, justifyContent: 'center' },
-  manageBtn: { backgroundColor: colors.border, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  manageBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
-  trashBtn: { backgroundColor: colors.dangerBg, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  trashBtnText: { color: colors.dangerText, fontSize: 11 },
-  emptyText: { color: colors.textSubtle, textAlign: 'center', marginTop: 40 },
-  modalBackdrop: { flex: 1, backgroundColor: colors.overlayModal, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalCard: { width: '100%', maxWidth: 420, backgroundColor: colors.surfaceModal, borderRadius: 14, padding: 18, borderWidth: 1, borderColor: colors.border },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  quickShiftIcon: { fontSize: 12 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: colors.overlayModal,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    backgroundColor: colors.surfaceModal,
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
   modalCloseText: { color: colors.textMuted, fontSize: 18, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  sectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 8, marginBottom: 4 },
+  sectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 6 },
   metaText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
-  pillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  statusPill: { backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
+  pillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  statusPill: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   statusPillActive: { backgroundColor: colors.primary, borderColor: colors.linkText },
   statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   statusPillTextActive: { color: colors.white },
