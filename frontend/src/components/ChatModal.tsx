@@ -17,6 +17,7 @@ import {
   Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import { auth } from '../services/firebase';
 import { getDifficultyBadge } from './GameCard';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
@@ -54,6 +55,9 @@ export interface ChatScreenProps {
   initialConstraint?: string;
 }
 
+type InternalIdMap = Map<string, number>;
+type StringSet = Set<string>;
+
 const QUICK_FILTERS = ['< 30 Mins', '< 45 Mins', 'Roguelike', 'Casual', 'Steam Deck'];
 
 const createWelcomeMessage = (): ChatMessage => ({
@@ -63,9 +67,45 @@ const createWelcomeMessage = (): ChatMessage => ({
   timestamp: new Date(),
 });
 
-export default function ChatScreen({
+function resolveDifficultyBadge(difficulty?: string | null) {
+  if (typeof getDifficultyBadge === 'function') {
+    try {
+      const badge = getDifficultyBadge(difficulty);
+      if (badge && badge.label) return badge;
+    } catch {
+      // Fallback to local badge resolution below
+    }
+  }
+
+  const norm = (difficulty || 'Medium').toLowerCase();
+  if (norm.includes('easy') || norm.includes('simple')) {
+    return {
+      label: 'Easy',
+      icon: '🌱',
+      style: { backgroundColor: colors.successBackground, borderColor: colors.success },
+      textStyle: { color: colors.success },
+    };
+  }
+  if (norm.includes('hard') || norm.includes('tough') || norm.includes('unforgiving')) {
+    return {
+      label: 'Hard',
+      icon: '🔥',
+      style: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
+      textStyle: { color: colors.dangerText },
+    };
+  }
+  return {
+    label: 'Medium',
+    icon: '⚡',
+    style: { backgroundColor: colors.surfaceHover, borderColor: colors.borderLight },
+    textStyle: { color: colors.warning },
+  };
+}
+
+export default function ChatModal({
   authToken,
   onClose,
+  onNavigateBack,
   visible,
   onRequireAuth,
   initialConstraint,
@@ -74,15 +114,28 @@ export default function ChatScreen({
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [savedGameIds, setSavedGameIds] = useState<Set<string>>(new Set());
-  const [savedInternalIds, setSavedInternalIds] = useState<Map<string, number>>(new Map());
-  const [savingGameIds, setSavingGameIds] = useState<Set<string>>(new Set());
+  const [savedGameIds, setSavedGameIds] = useState<StringSet>(() => new Set());
+  const [savedInternalIds, setSavedInternalIds] = useState<InternalIdMap>(() => new Map());
+  const [savingGameIds, setSavingGameIds] = useState<StringSet>(() => new Set());
   const [selectedGameForModal, setSelectedGameForModal] = useState<GameRecommendation | null>(null);
 
-  // Toggle for user preferences: true = neutral/incognito, false = customized by profile
   const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
 
   const flatListRef = useRef<FlatList>(null);
+  const handleClose = onClose || onNavigateBack || (() => {});
+
+  const getUserInitial = (): string => {
+    try {
+      const displayName = auth?.currentUser?.displayName?.trim();
+      if (displayName && displayName.length > 0) {
+        return displayName.charAt(0).toUpperCase();
+      }
+    } catch {
+      // Fallback
+    }
+    return 'G';
+  };
 
   useEffect(() => {
     if (!authToken || !visible) return;
@@ -219,7 +272,7 @@ export default function ChatScreen({
 
     if (savingGameIds.has(gameIdentifier)) return;
 
-    setSavingGameIds((prev) => new Set(prev).add(gameIdentifier));
+    setSavingGameIds((prev: StringSet) => new Set(prev).add(gameIdentifier));
     const isCurrentlySaved = savedGameIds.has(gameIdentifier);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
@@ -232,7 +285,7 @@ export default function ChatScreen({
           headers: { Authorization: `Bearer ${authToken}` },
         });
         if (!response.ok) throw new Error(`Library removal failed (${response.status})`);
-        setSavedGameIds((prev) => {
+        setSavedGameIds((prev: StringSet) => {
           const updated = new Set(prev);
           updated.delete(gameIdentifier);
           return updated;
@@ -263,9 +316,13 @@ export default function ChatScreen({
         const saved = await response.json();
         const createdId = saved.game_id || rec.gameId;
         if (createdId) {
-          setSavedInternalIds((prev) => new Map(prev).set(gameIdentifier, createdId));
+          setSavedInternalIds((prev: InternalIdMap) => {
+            const next = new Map(prev);
+            next.set(gameIdentifier, createdId);
+            return next;
+          });
         }
-        setSavedGameIds((prev) => {
+        setSavedGameIds((prev: StringSet) => {
           const updated = new Set(prev);
           updated.add(gameIdentifier);
           return updated;
@@ -274,7 +331,7 @@ export default function ChatScreen({
     } catch (err) {
       console.error('[ChatModal] Failed to toggle library game:', err);
     } finally {
-      setSavingGameIds((prev) => {
+      setSavingGameIds((prev: StringSet) => {
         const updated = new Set(prev);
         updated.delete(gameIdentifier);
         return updated;
@@ -286,29 +343,43 @@ export default function ChatScreen({
     const recKey = rec.external_api_id || (rec.gameId ? String(rec.gameId) : '');
     const isSaved = Boolean(recKey && savedGameIds.has(recKey));
     const isSaving = Boolean(recKey && savingGameIds.has(recKey));
-    const difficultyBadge = rec.difficulty ? getDifficultyBadge(rec.difficulty) : null;
+    const diffBadge = rec.difficulty ? resolveDifficultyBadge(rec.difficulty) : null;
 
     return (
-      <View key={`${rec.title}-${rec.rankPosition}`} style={styles.recommendationCard}>
+      <Pressable
+        key={`${rec.title}-${rec.rankPosition}`}
+        style={({ hovered }: any) => [
+          styles.recommendationCard,
+          isFullScreen && styles.recommendationCardFullScreen,
+          hovered && styles.recommendationCardHover,
+        ]}
+        onPress={() => setSelectedGameForModal(rec)}
+      >
         {rec.coverUrl ? (
-          <Image source={{ uri: rec.coverUrl }} style={styles.cardBanner} resizeMode="cover" />
+          <Image
+            source={{ uri: rec.coverUrl }}
+            style={[styles.cardBanner, isFullScreen && styles.cardBannerFullScreen]}
+            resizeMode="cover"
+          />
         ) : null}
 
         <View style={styles.cardHeader}>
           <View style={styles.rankBadge}>
             <Text style={styles.rankBadgeText}>#{rec.rankPosition ?? 1}</Text>
           </View>
-          <Text style={styles.cardTitle} numberOfLines={1}>{rec.title}</Text>
+          <Text style={styles.cardTitle} numberOfLines={1}>
+            {rec.title}
+          </Text>
           <Text style={styles.cardRating}>★ {Number(rec.rating).toFixed(1)} / 5</Text>
         </View>
 
         <View style={styles.cardMetaRow}>
           <Text style={styles.cardTag}>⏱ {rec.sessionLength}</Text>
 
-          {difficultyBadge && (
-            <View style={[styles.cardTag, difficultyBadge.style]}>
-              <Text style={[styles.cardTagText, difficultyBadge.textStyle]}>
-                {difficultyBadge.icon} {difficultyBadge.label}
+          {diffBadge && (
+            <View style={[styles.cardTag, diffBadge.style]}>
+              <Text style={[styles.cardTagText, diffBadge.textStyle]}>
+                {diffBadge.icon} {diffBadge.label}
               </Text>
             </View>
           )}
@@ -322,30 +393,43 @@ export default function ChatScreen({
         </Text>
 
         <View style={styles.cardActions}>
-          <TouchableOpacity
-            style={[styles.cardBtn, styles.detailsBtn]}
-            onPress={() => setSelectedGameForModal(rec)}
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.cardBtn,
+              styles.detailsBtn,
+              hovered && styles.detailsBtnHover,
+            ]}
+            onPress={(e: any) => {
+              e?.stopPropagation?.();
+              setSelectedGameForModal(rec);
+            }}
           >
             <Text style={styles.detailsBtnText}>View Details</Text>
-          </TouchableOpacity>
+          </Pressable>
 
-          <TouchableOpacity
-            style={[
+          <Pressable
+            style={({ hovered }: any) => [
               styles.cardBtn,
               isSaved ? styles.savedBtn : styles.saveBtn,
+              hovered && (isSaved ? styles.savedBtnHover : styles.saveBtnHover),
               isSaving && styles.cardBtnPending,
             ]}
             disabled={isSaving}
-            onPress={() => handleSaveToggle(rec)}
+            onPress={(e: any) => {
+              e?.stopPropagation?.();
+              handleSaveToggle(rec);
+            }}
           >
             {isSaving ? (
               <ActivityIndicator size="small" color={colors.white} />
             ) : (
-              <Text style={styles.saveBtnText}>{isSaved ? '✓ Saved' : '+ Library'}</Text>
+              <Text style={[styles.saveBtnText, isSaved && styles.savedBtnText]}>
+                {isSaved ? '✓ Saved' : '+ Library'}
+              </Text>
             )}
-          </TouchableOpacity>
+          </Pressable>
         </View>
-      </View>
+      </Pressable>
     );
   };
 
@@ -360,17 +444,32 @@ export default function ChatScreen({
           </View>
         )}
 
-        <View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
-          <Text style={[styles.bubbleText, isUser ? styles.userBubbleText : styles.assistantBubbleText]}>
+        <View
+          style={[
+            styles.bubble,
+            isUser ? styles.userBubble : styles.assistantBubble,
+            isFullScreen && !isUser && styles.assistantBubbleFullScreen,
+          ]}
+        >
+          <Text
+            style={[
+              styles.bubbleText,
+              isUser ? styles.userBubbleText : styles.assistantBubbleText,
+            ]}
+          >
             {item.text}
           </Text>
 
-          {item.recommendations?.map((rec) => renderSingleRecCard(rec))}
+          {item.recommendations && item.recommendations.length > 0 && (
+            <View style={isFullScreen ? styles.recCardsGridFullScreen : styles.recCardsGrid}>
+              {item.recommendations.map((rec) => renderSingleRecCard(rec))}
+            </View>
+          )}
         </View>
 
         {isUser && (
           <View style={styles.userAvatarCircle}>
-            <Text style={styles.userInitial}>U</Text>
+            <Text style={styles.userInitial}>{getUserInitial()}</Text>
           </View>
         )}
       </View>
@@ -378,15 +477,24 @@ export default function ChatScreen({
   };
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} visible={visible} transparent={true}>
-      <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} style={styles.floatingChatPopup}>
+    <Modal animationType="fade" onRequestClose={handleClose} visible={visible} transparent={true}>
+      <TouchableOpacity
+        style={[styles.modalBackdrop, isFullScreen && styles.modalBackdropFullScreen]}
+        activeOpacity={1}
+        onPress={handleClose}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={[
+            styles.floatingChatPopup,
+            isFullScreen && styles.floatingChatPopupFullScreen,
+          ]}
+        >
           <SafeAreaView style={styles.screenWrapper}>
             <KeyboardAvoidingView
               style={styles.keyboardContainer}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-              {/* Header with Incognito Toggle */}
               <View style={styles.header}>
                 <View style={styles.headerTitleGroup}>
                   <View style={styles.assistantAvatarCircleSmall}>
@@ -401,7 +509,6 @@ export default function ChatScreen({
                 </View>
 
                 <View style={styles.headerActions}>
-                  {/* Preferences Toggle: Tailored vs Incognito */}
                   {authToken && (
                     <Pressable
                       style={({ hovered }: any) => [
@@ -412,22 +519,41 @@ export default function ChatScreen({
                       onPress={() => setIncognitoMode(!incognitoMode)}
                       accessibilityLabel="Toggle recommendation mode"
                     >
-                      <Text style={[styles.toggleBtnText, incognitoMode && styles.toggleBtnTextIncognito]}>
+                      <Text
+                        style={[
+                          styles.toggleBtnText,
+                          incognitoMode && styles.toggleBtnTextIncognito,
+                        ]}
+                      >
                         {incognitoMode ? '🕶️ Incognito' : '🎯 Tailored'}
                       </Text>
                     </Pressable>
                   )}
 
+                  {/* Fullscreen Toggle (Uses ❐ for exit/restore and ⛶ for enter) */}
+                  <Pressable
+                    style={({ hovered }: any) => [
+                      styles.actionIconBtn,
+                      hovered && styles.actionIconBtnHover,
+                    ]}
+                    onPress={() => setIsFullScreen((prev) => !prev)}
+                    accessibilityLabel={isFullScreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+                  >
+                    <Text style={styles.actionIconBtnText}>{isFullScreen ? '❐' : '⛶'}</Text>
+                  </Pressable>
+
                   <Pressable
                     style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
                     onPress={handleClearChat}
+                    accessibilityLabel="Clear chat conversation"
                   >
                     <Text style={styles.clearBtnText}>Clear</Text>
                   </Pressable>
 
                   <Pressable
                     style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
-                    onPress={onClose}
+                    onPress={handleClose}
+                    accessibilityLabel="Close chat"
                   >
                     <Text style={styles.modalCloseText}>✕</Text>
                   </Pressable>
@@ -439,7 +565,10 @@ export default function ChatScreen({
                 data={messages}
                 keyExtractor={(item) => item.id}
                 renderItem={renderMessageItem}
-                contentContainerStyle={styles.messageList}
+                contentContainerStyle={[
+                  styles.messageList,
+                  isFullScreen && styles.messageListFullScreen,
+                ]}
               />
 
               <View style={styles.filterSection}>
@@ -456,7 +585,7 @@ export default function ChatScreen({
                         style={({ hovered }: any) => [
                           styles.filterChip,
                           isSelected && styles.filterChipActive,
-                          hovered && styles.filterChipHover,
+                          hovered && !isSelected && styles.filterChipHover,
                         ]}
                         onPress={() => {
                           const next = selectedFilter === item ? null : item;
@@ -464,7 +593,12 @@ export default function ChatScreen({
                           if (next) handleSendMessage(`Looking for something: ${next}`);
                         }}
                       >
-                        <Text style={[styles.filterChipText, isSelected && styles.filterChipTextActive]}>
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            isSelected && styles.filterChipTextActive,
+                          ]}
+                        >
                           {item}
                         </Text>
                       </Pressable>
@@ -499,7 +633,6 @@ export default function ChatScreen({
               </View>
             </KeyboardAvoidingView>
 
-            {/* In-Chat Game Details Modal */}
             <Modal
               visible={selectedGameForModal !== null}
               transparent
@@ -535,9 +668,8 @@ export default function ChatScreen({
                           <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
                         )}
 
-                        {/* Difficulty Section with High Contrast Badge */}
                         {selectedGameForModal.difficulty && (() => {
-                          const diffBadge = getDifficultyBadge(selectedGameForModal.difficulty);
+                          const diffBadge = resolveDifficultyBadge(selectedGameForModal.difficulty);
                           return (
                             <>
                               <Text style={styles.modalSectionLabel}>Difficulty</Text>
@@ -566,7 +698,8 @@ export default function ChatScreen({
 
                         <Text style={styles.modalSectionLabel}>Overview</Text>
                         <Text style={styles.modalDescText}>
-                          {selectedGameForModal.description && selectedGameForModal.description.trim().length > 0
+                          {selectedGameForModal.description &&
+                          selectedGameForModal.description.trim().length > 0
                             ? selectedGameForModal.description
                             : 'Could not find game synopsis'}
                         </Text>
@@ -583,6 +716,8 @@ export default function ChatScreen({
   );
 }
 
+export { ChatModal as ChatScreen };
+
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
@@ -591,6 +726,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingRight: 24,
     paddingBottom: 90,
+  },
+  modalBackdropFullScreen: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingRight: 0,
+    paddingBottom: 0,
+    backgroundColor: colors.overlayModal,
   },
   floatingChatPopup: {
     width: 440,
@@ -607,6 +749,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 16,
     elevation: 10,
+  },
+  floatingChatPopupFullScreen: {
+    width: '95%',
+    maxWidth: 1140,
+    height: '92%',
+    maxHeight: '92%',
+    borderRadius: 18,
   },
   screenWrapper: { flex: 1, backgroundColor: colors.background },
   keyboardContainer: { flex: 1, width: '100%' },
@@ -639,17 +788,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceHover,
     borderColor: colors.borderLight,
   },
-  toggleBtnHover: {
-    opacity: 0.85,
-  },
-  toggleBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.badgeText,
-  },
-  toggleBtnTextIncognito: {
-    color: colors.textMuted,
-  },
+  toggleBtnHover: { opacity: 0.85 },
+  toggleBtnText: { fontSize: 11, fontWeight: '700', color: colors.badgeText },
+  toggleBtnTextIncognito: { color: colors.textMuted },
+  actionIconBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  actionIconBtnHover: {
+    backgroundColor: colors.surfaceHover,
+    borderColor: colors.linkText,
+  } as any,
+  actionIconBtnText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
   clearBtn: {
     paddingHorizontal: 8,
     paddingVertical: 5,
@@ -657,7 +813,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
   clearBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
   clearBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
   assistantAvatarCircle: {
@@ -688,15 +846,15 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: colors.border,
+    backgroundColor: colors.primary,
     borderWidth: 1.5,
-    borderColor: colors.borderLight,
+    borderColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
     marginTop: 2,
   },
-  userInitial: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
+  userInitial: { color: colors.white, fontSize: 13, fontWeight: 'bold' },
   modalCloseBtn: {
     width: 30,
     height: 30,
@@ -704,10 +862,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.surface,
-  },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
   modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] },
   modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
   messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
+  messageListFullScreen: { paddingHorizontal: 28, paddingVertical: 20 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
   userRow: { justifyContent: 'flex-end' },
   assistantRow: { justifyContent: 'flex-start' },
@@ -719,19 +880,44 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderBottomLeftRadius: 2,
   },
+  assistantBubbleFullScreen: { maxWidth: '96%', width: '96%' },
   bubbleText: { fontSize: 13, lineHeight: 19 },
   userBubbleText: { color: colors.white },
   assistantBubbleText: { color: colors.textPrimary },
+  recCardsGrid: { flexDirection: 'column', gap: 10, marginTop: 10 },
+  recCardsGridFullScreen: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+    marginTop: 12,
+  },
+
+  // Interactive Recommendation Card with Home & Catalog Hover Animation
   recommendationCard: {
-    marginTop: 10,
     backgroundColor: colors.surfaceModal,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '200ms',
+    transitionTimingFunction: 'ease-out',
+  } as any,
+  recommendationCardHover: {
+    transform: [{ scale: 1.02 }, { translateY: -3 }],
+    borderColor: colors.primaryLight,
+    boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
+    zIndex: 10,
+  } as any,
+  recommendationCardFullScreen: {
+    flex: 1,
+    minWidth: 280,
+    maxWidth: 340,
   },
   cardBanner: { width: '100%', height: 125, borderRadius: 8, marginBottom: 10, backgroundColor: colors.surface },
+  cardBannerFullScreen: { height: 145 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   rankBadge: {
     backgroundColor: colors.primary,
@@ -757,14 +943,46 @@ const styles = StyleSheet.create({
   cardTagText: { fontSize: 10, fontWeight: '700' },
   cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16, marginBottom: 10 },
   rationaleLabel: { fontWeight: '700', color: colors.linkText },
-  cardActions: { flexDirection: 'row', gap: 8 },
-  cardBtn: { flex: 1, paddingVertical: 7, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  cardBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
   cardBtnPending: { opacity: 0.7 },
-  detailsBtn: { backgroundColor: colors.border },
+  detailsBtn: {
+    backgroundColor: colors.surfaceHover,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  detailsBtnHover: {
+    backgroundColor: colors.border,
+    borderColor: colors.linkText,
+    transform: [{ translateY: -1 }],
+  } as any,
   detailsBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
   saveBtn: { backgroundColor: colors.primary },
-  savedBtn: { backgroundColor: colors.successBackground, borderWidth: 1, borderColor: colors.success },
+  saveBtnHover: {
+    backgroundColor: colors.primaryHover,
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)',
+  } as any,
+  savedBtn: {
+    backgroundColor: colors.successBackground,
+    borderWidth: 1,
+    borderColor: colors.success,
+  },
+  savedBtnHover: {
+    backgroundColor: colors.successHover,
+    borderColor: colors.success,
+    transform: [{ translateY: -1 }],
+  } as any,
   saveBtnText: { color: colors.white, fontSize: 12, fontWeight: '600' },
+  savedBtnText: { color: colors.white },
   filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.surface },
   filterList: { paddingHorizontal: 16, gap: 8 },
   filterChip: {
@@ -774,8 +992,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-  },
-  filterChipHover: { borderColor: colors.linkText, backgroundColor: colors.surfaceHover },
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  filterChipHover: {
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
+  } as any,
   filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
   filterChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '500' },
   filterChipTextActive: { color: colors.white, fontWeight: '700' },
@@ -840,7 +1063,7 @@ const styles = StyleSheet.create({
   modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
   modalGenre: { color: colors.textMuted, fontSize: 13, marginBottom: 10 },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
-  modalMetaText: { color: colors.textBody, fontSize: 13 },
+  modalPlatformsText: { color: colors.textBody, fontSize: 12 },
   modalDiffBadge: {
     backgroundColor: colors.surfaceModal,
     borderWidth: 1,
@@ -853,7 +1076,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   modalDiffText: { fontSize: 13, fontWeight: '700' },
-  modalPlatformsText: { color: colors.textBody, fontSize: 13 },
   modalRationaleBox: {
     backgroundColor: colors.surface,
     borderLeftWidth: 3,
