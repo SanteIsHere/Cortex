@@ -1,4 +1,3 @@
-// backend/src/services/rawgService.ts
 import { getGameDifficulty } from './difficultyService';
 
 interface RawgNamedItem {
@@ -52,6 +51,7 @@ export interface CatalogGame {
   age_rating?: string | null;
   difficulty?: string | null;
   rating?: number | null;
+  rawg_rating?: number | null;
 }
 
 export interface CatalogResponse {
@@ -221,21 +221,25 @@ const getCatalogPage = async (
   }
 
   return {
-    games: results.map((game) => ({
-      external_api_id: game.id.toString(),
-      api_source: 'rawg',
-      title: game.name,
-      genre: joinRawgNames(game.genres),
-      platforms: joinRawgNames(
-        Array.isArray(game.platforms) ? game.platforms.map((item) => item?.platform) : null
-      ),
-      cover_image_url: game.background_image,
-      release_date: game.released,
-      playtime: game.playtime || 0,
-      age_rating: game.esrb_rating?.name ?? null,
-      difficulty: resolveDifficultyFromTitle(game.name),
-      rating: typeof game.rating === 'number' && game.rating > 0 ? game.rating : null,
-    })),
+    games: results.map((game) => {
+      const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
+      return {
+        external_api_id: game.id.toString(),
+        api_source: 'rawg',
+        title: game.name,
+        genre: joinRawgNames(game.genres),
+        platforms: joinRawgNames(
+          Array.isArray(game.platforms) ? game.platforms.map((item) => item?.platform) : null
+        ),
+        cover_image_url: game.background_image,
+        release_date: game.released,
+        playtime: game.playtime || 0,
+        age_rating: game.esrb_rating?.name ?? null,
+        difficulty: resolveDifficultyFromTitle(game.name),
+        rating: communityRating,
+        rawg_rating: communityRating,
+      };
+    }),
     pagination: {
       page,
       pageSize,
@@ -288,6 +292,7 @@ export const getGameDetails = async (gameId: string) => {
     throw new Error(`RAWG API request failed with status ${response.status}`);
   }
   const game = (await response.json()) as any;
+  const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
 
   return {
     external_api_id: game.id.toString(),
@@ -305,7 +310,8 @@ export const getGameDetails = async (gameId: string) => {
     playtime: game.playtime || 0,
     age_rating: game.esrb_rating?.name ?? null,
     metacritic: game.metacritic,
-    rating: typeof game.rating === 'number' && game.rating > 0 ? game.rating : null,
+    rating: communityRating,
+    rawg_rating: communityRating,
     website: game.website,
     difficulty: resolveDifficultyFromTitle(game.name),
   };

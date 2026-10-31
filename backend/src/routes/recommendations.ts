@@ -1,4 +1,3 @@
-// backend/src/routes/recommendations.ts
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation, RecommendedGameCandidate } from '../services/geminiService';
@@ -86,7 +85,7 @@ const chatRequestSchema = z.object({
   message: z.string().optional(),
   prompt: z.string().optional(),
   filter: z.string().nullable().optional(),
-  ignoreUserPreferences: z.boolean().optional().default(false), // <-- Incognito / Guest Mode flag
+  ignoreUserPreferences: z.boolean().optional().default(false),
 }).refine((data) => (data.message && data.message.trim().length > 0) || (data.prompt && data.prompt.trim().length > 0), {
   message: 'A non-empty message or prompt is required',
 });
@@ -103,7 +102,6 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
   const ignoreUserPreferences = parseResult.data.ignoreUserPreferences;
 
   try {
-    // If Incognito Mode is toggled on, skip querying user's saved DB preferences
     const userId = !ignoreUserPreferences ? await getOptionalUserId(req) : null;
     const prefs = userId ? await getUserFullPreferences(userId) : null;
 
@@ -148,6 +146,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
             cover_image_url: gameData.cover_image_url,
             released: gameData.release_date,
             playtime: gameData.playtime,
+            rawg_rating: gameData.rating,
             genres: gameData.genre ? gameData.genre.split(', ').map((name: string) => ({ name })) : [],
             platforms: gameData.platforms ? gameData.platforms.split(', ').map((name: string) => ({ platform: { name } })) : [],
           });
@@ -184,6 +183,8 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         recDifficulty = preferredDifficulty === 'Normal' ? 'Medium' : preferredDifficulty;
       }
 
+      const communityRating = typeof gameData?.rating === 'number' ? gameData.rating : null;
+
       hydratedRecommendations.push({
         recommendationId,
         rankPosition,
@@ -192,7 +193,8 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         title: gameData?.title || rec.gameTitle,
         description: gameData?.description || undefined,
         genre: gameData?.genre || rec.gameGenre || undefined,
-        rating: typeof gameData?.rating === 'number' ? gameData.rating : null,
+        rating: communityRating,
+        rawg_rating: communityRating,
         coverUrl: gameData?.cover_image_url || undefined,
         sessionLength: rec.sessionLength || effectiveFilter || '30 mins',
         platforms: gameData?.platforms ? gameData.platforms.split(', ') : (rec.platforms || ['PC']),

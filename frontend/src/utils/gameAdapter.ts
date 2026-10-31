@@ -1,4 +1,3 @@
-// frontend/src/utils/gameAdapter.ts
 import { CatalogGameCardItem } from '../types/schema';
 
 export function normalizeToGameCard(raw: any): CatalogGameCardItem {
@@ -34,6 +33,20 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     parsedPlatforms = raw.platforms.split(',').map((s: string) => s.trim()).filter(Boolean);
   }
 
+  const rawgScore =
+    raw.rawg_rating != null
+      ? Number(raw.rawg_rating)
+      : raw.rating != null
+      ? Number(raw.rating)
+      : null;
+
+  const userScore =
+    raw.user_rating != null
+      ? Number(raw.user_rating)
+      : raw.in_library && raw.rating != null
+      ? Number(raw.rating)
+      : null;
+
   return {
     id: raw.id || raw.external_api_id || raw.game_id || Math.random().toString(),
     game_id: raw.game_id,
@@ -50,6 +63,8 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     in_library: Boolean(raw.in_library),
     library_status: raw.library_status || raw.status || null,
     match_reason: raw.match_reason || raw.rationale || raw.recommendation_reason || undefined,
-    rating: raw.rating ? Number(raw.rating) : null,
+    rating: raw.in_library ? userScore : rawgScore,
+    rawg_rating: rawgScore,
+    user_rating: userScore,
   };
 }

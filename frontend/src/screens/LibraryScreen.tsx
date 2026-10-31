@@ -1,4 +1,3 @@
-// frontend/src/screens/LibraryScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -28,6 +27,8 @@ interface LibraryGame {
   playtime?: number;
   status: LibraryStatus;
   rating?: number | null;
+  user_rating?: number | null;
+  rawg_rating?: number | null;
 }
 
 interface LibraryScreenProps {
@@ -166,57 +167,62 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                       <Text style={styles.emptyColText}>No games</Text>
                     </View>
                   ) : (
-                    colGames.map((game) => (
-                      <Pressable
-                        key={game.library_id}
-                        style={({ hovered }: any) => [
-                          styles.kanbanCard,
-                          hovered && styles.kanbanCardHover,
-                        ]}
-                        onPress={() => setSelectedGame(game)}
-                      >
-                        {game.cover_image_url ? (
-                          <Image
-                            source={{ uri: game.cover_image_url }}
-                            style={styles.cardThumbnail}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View style={[styles.cardThumbnail, styles.placeholderThumb]}>
-                            <Text>🎮</Text>
-                          </View>
-                        )}
+                    colGames.map((game) => {
+                      const userRating = game.user_rating ?? game.rating;
+                      const hasUserRating = typeof userRating === 'number' && userRating > 0;
 
-                        <View style={styles.cardMeta}>
-                          <View style={styles.cardTitleRatingRow}>
-                            <Text style={styles.gameTitle} numberOfLines={1}>
-                              {game.title}
+                      return (
+                        <Pressable
+                          key={game.library_id}
+                          style={({ hovered }: any) => [
+                            styles.kanbanCard,
+                            hovered && styles.kanbanCardHover,
+                          ]}
+                          onPress={() => setSelectedGame(game)}
+                        >
+                          {game.cover_image_url ? (
+                            <Image
+                              source={{ uri: game.cover_image_url }}
+                              style={styles.cardThumbnail}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <View style={[styles.cardThumbnail, styles.placeholderThumb]}>
+                              <Text>🎮</Text>
+                            </View>
+                          )}
+
+                          <View style={styles.cardMeta}>
+                            <View style={styles.cardTitleRatingRow}>
+                              <Text style={styles.gameTitle} numberOfLines={1}>
+                                {game.title}
+                              </Text>
+                              {hasUserRating ? (
+                                <View style={styles.ratingBadge}>
+                                  <Text style={styles.ratingText}>★ {userRating}</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            <Text style={styles.gameSub} numberOfLines={1}>
+                              {game.genres?.split(',')[0] || 'Game'}
                             </Text>
-                            {typeof game.rating === 'number' && game.rating > 0 ? (
-                              <View style={styles.ratingBadge}>
-                                <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
-                              </View>
-                            ) : null}
                           </View>
-                          <Text style={styles.gameSub} numberOfLines={1}>
-                            {game.genres?.split(',')[0] || 'Game'}
-                          </Text>
-                        </View>
 
-                        <View style={styles.quickMoveRow}>
-                          {COLUMNS.filter((c) => c.key !== game.status).map((targetCol) => (
-                            <TouchableOpacity
-                              key={targetCol.key}
-                              style={styles.quickShiftBtn}
-                              onPress={() => handleUpdateStatus(game.game_id, targetCol.key)}
-                              accessibilityLabel={`Move to ${targetCol.title}`}
-                            >
-                              <Text style={styles.quickShiftIcon}>{targetCol.icon}</Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      </Pressable>
-                    ))
+                          <View style={styles.quickMoveRow}>
+                            {COLUMNS.filter((c) => c.key !== game.status).map((targetCol) => (
+                              <TouchableOpacity
+                                key={targetCol.key}
+                                style={styles.quickShiftBtn}
+                                onPress={() => handleUpdateStatus(game.game_id, targetCol.key)}
+                                accessibilityLabel={`Move to ${targetCol.title}`}
+                              >
+                                <Text style={styles.quickShiftIcon}>{targetCol.icon}</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        </Pressable>
+                      );
+                    })
                   )}
                 </ScrollView>
               </View>
@@ -247,12 +253,13 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                   />
                 )}
 
-                {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 ? (
-                  <>
-                    <Text style={styles.sectionLabel}>Community Rating</Text>
-                    <Text style={styles.metaText}>★ {Number(selectedGame.rating).toFixed(1)} / 5</Text>
-                  </>
-                ) : null}
+                <Text style={styles.sectionLabel}>Your Rating</Text>
+                <Text style={styles.metaText}>
+                  {typeof (selectedGame.user_rating ?? selectedGame.rating) === 'number' &&
+                  (selectedGame.user_rating ?? selectedGame.rating)! > 0
+                    ? `★ ${selectedGame.user_rating ?? selectedGame.rating} / 5`
+                    : 'Not rated yet'}
+                </Text>
 
                 <Text style={styles.sectionLabel}>Move Status</Text>
                 <View style={styles.pillGroup}>

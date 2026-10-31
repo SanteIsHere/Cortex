@@ -1,4 +1,3 @@
-// frontend/src/components/ChatModal.tsx
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
@@ -18,7 +17,6 @@ import {
 } from 'react-native';
 import { colors } from '../themes/colors';
 import { auth } from '../services/firebase';
-import { getDifficultyBadge } from './GameCard';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -68,15 +66,6 @@ const createWelcomeMessage = (): ChatMessage => ({
 });
 
 function resolveDifficultyBadge(difficulty?: string | null) {
-  if (typeof getDifficultyBadge === 'function') {
-    try {
-      const badge = getDifficultyBadge(difficulty);
-      if (badge && badge.label) return badge;
-    } catch {
-      // Fallback to local badge resolution below
-    }
-  }
-
   const norm = (difficulty || 'Medium').toLowerCase();
   if (norm.includes('easy') || norm.includes('simple')) {
     return {
@@ -132,7 +121,7 @@ export default function ChatModal({
         return displayName.charAt(0).toUpperCase();
       }
     } catch {
-      // Fallback
+      /* fallback */
     }
     return 'G';
   };
@@ -226,7 +215,7 @@ export default function ChatModal({
         rankPosition: r.rankPosition ?? idx + 1,
         external_api_id: r.external_api_id ?? (r.gameId ? String(r.gameId) : null),
         title: r.title ?? 'Suggested Game',
-        rating: r.rating ?? 4.5,
+        rating: typeof r.rating === 'number' ? r.rating : 4.5,
         sessionLength: r.sessionLength ?? (selectedFilter || 'Flexible'),
         platforms: Array.isArray(r.platforms) ? r.platforms : ['PC'],
         matchRationale: r.matchRationale ?? 'Selected based on your preferences.',
@@ -306,6 +295,8 @@ export default function ChatModal({
               background_image: rec.coverUrl || null,
               cover_image_url: rec.coverUrl || null,
               difficulty: rec.difficulty || 'Medium',
+              rawg_rating: rec.rating || null,
+              rating: rec.rating || null,
               genres: rec.genre ? [{ name: rec.genre }] : [{ name: 'Action' }],
               platforms: (rec.platforms || ['PC']).map((p) => ({ platform: { name: p } })),
             },
@@ -532,7 +523,6 @@ export default function ChatModal({
                     </Pressable>
                   )}
 
-                  {/* Fullscreen Toggle (Uses ❐ for exit/restore and ⛶ for enter) */}
                   <Pressable
                     style={({ hovered }: any) => [
                       styles.actionIconBtn,
@@ -666,45 +656,50 @@ export default function ChatModal({
                           />
                         ) : null}
 
-                        {selectedGameForModal.genre && (
-                          <Text style={styles.modalGenre}>{selectedGameForModal.genre}</Text>
-                        )}
-
-                        {selectedGameForModal.difficulty && (() => {
-                          const diffBadge = resolveDifficultyBadge(selectedGameForModal.difficulty);
-                          return (
-                            <>
-                              <Text style={styles.modalSectionLabel}>Difficulty</Text>
-                              <View style={[styles.modalDiffBadge, diffBadge.style]}>
-                                <Text style={[styles.modalDiffText, diffBadge.textStyle]}>
-                                  {diffBadge.icon} {diffBadge.label}
-                                </Text>
-                              </View>
-                            </>
-                          );
-                        })()}
-
-                        <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
-                        <Text style={styles.modalPlatformsText}>
-                          {selectedGameForModal.platforms.join(', ')}
-                        </Text>
-
-                        <Text style={styles.modalSectionLabel}>
-                          Why this game is a good fit for you
-                        </Text>
-                        <View style={styles.modalRationaleBox}>
-                          <Text style={styles.modalRationaleText}>
-                            {selectedGameForModal.matchRationale}
+                        <View style={styles.modalMetaRow}>
+                          <Text style={styles.modalRating}>
+                            {selectedGameForModal.rating
+                              ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (RAWG)`
+                              : '★ Unrated'}
                           </Text>
+                          <Text style={styles.modalTag}>⏱ {selectedGameForModal.sessionLength}</Text>
                         </View>
 
-                        <Text style={styles.modalSectionLabel}>Overview</Text>
-                        <Text style={styles.modalDescText}>
-                          {selectedGameForModal.description &&
-                          selectedGameForModal.description.trim().length > 0
-                            ? selectedGameForModal.description
-                            : 'Could not find game synopsis'}
-                        </Text>
+                        <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
+                        <Text style={styles.modalText}>{selectedGameForModal.platforms.join(', ')}</Text>
+
+                        <Text style={styles.modalSectionLabel}>Why This Game Is A Good Fit For You</Text>
+                        <Text style={styles.modalText}>{selectedGameForModal.matchRationale}</Text>
+
+                        {selectedGameForModal.description ? (
+                          <>
+                            <Text style={styles.modalSectionLabel}>Overview</Text>
+                            <Text style={styles.modalText}>{selectedGameForModal.description}</Text>
+                          </>
+                        ) : null}
+
+                        <View style={styles.modalActions}>
+                          <Pressable
+                            style={({ hovered }: any) => [
+                              styles.modalSaveBtn,
+                              savedGameIds.has(
+                                selectedGameForModal.external_api_id || String(selectedGameForModal.gameId || '')
+                              )
+                                ? styles.modalSavedBtn
+                                : null,
+                              hovered && styles.modalSaveBtnHover,
+                            ]}
+                            onPress={() => handleSaveToggle(selectedGameForModal)}
+                          >
+                            <Text style={styles.modalSaveBtnText}>
+                              {savedGameIds.has(
+                                selectedGameForModal.external_api_id || String(selectedGameForModal.gameId || '')
+                              )
+                                ? '✓ In Library'
+                                : '+ Add to Library'}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </ScrollView>
                     </>
                   )}
@@ -718,8 +713,6 @@ export default function ChatModal({
   );
 }
 
-export { ChatModal as ChatScreen };
-
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
@@ -730,10 +723,10 @@ const styles = StyleSheet.create({
     paddingBottom: 90,
   },
   modalBackdropFullScreen: {
-    justifyContent: 'center',
-    alignItems: 'center',
     paddingRight: 0,
     paddingBottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
     backgroundColor: colors.overlayModal,
   },
   floatingChatPopup: {
@@ -754,13 +747,13 @@ const styles = StyleSheet.create({
   },
   floatingChatPopupFullScreen: {
     width: '95%',
-    maxWidth: 1140,
+    maxWidth: 960,
     height: '92%',
     maxHeight: '92%',
-    borderRadius: 18,
+    borderRadius: 16,
   },
-  screenWrapper: { flex: 1, backgroundColor: colors.background },
-  keyboardContainer: { flex: 1, width: '100%' },
+  screenWrapper: { flex: 1 },
+  keyboardContainer: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -769,274 +762,214 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.surface,
+    backgroundColor: colors.sidebarBackground,
   },
   headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
-  headerSub: { color: colors.textMuted, fontSize: 11 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  toggleBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  toggleBtnTailored: {
-    backgroundColor: colors.primarySubtle,
-    borderColor: colors.primaryLight,
-  },
-  toggleBtnIncognito: {
-    backgroundColor: colors.surfaceHover,
-    borderColor: colors.borderLight,
-  },
-  toggleBtnHover: { opacity: 0.85 },
-  toggleBtnText: { fontSize: 11, fontWeight: '700', color: colors.badgeText },
-  toggleBtnTextIncognito: { color: colors.textMuted },
-  actionIconBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  actionIconBtnHover: {
-    backgroundColor: colors.surfaceHover,
-    borderColor: colors.linkText,
-  } as any,
-  actionIconBtnText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  clearBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  clearBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
-  clearBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  assistantAvatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primarySubtle,
-    borderWidth: 1.5,
-    borderColor: colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-    marginTop: 2,
-  },
-  assistantCoreDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accentSky },
   assistantAvatarCircleSmall: {
     width: 28,
     height: 28,
     borderRadius: 14,
     backgroundColor: colors.primarySubtle,
-    borderWidth: 1.5,
-    borderColor: colors.primaryLight,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
   },
-  assistantCoreDotSmall: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentSky },
+  assistantCoreDotSmall: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accentSky },
+  headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold' },
+  headerSub: { color: colors.textMuted, fontSize: 11 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  toggleBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surface,
+  },
+  toggleBtnTailored: { borderColor: colors.primaryLight, backgroundColor: colors.primarySubtle },
+  toggleBtnIncognito: { borderColor: colors.warning, backgroundColor: colors.surfaceHover },
+  toggleBtnHover: { opacity: 0.8 },
+  toggleBtnText: { fontSize: 11, fontWeight: '700', color: colors.linkText },
+  toggleBtnTextIncognito: { color: colors.warning },
+  actionIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionIconBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  actionIconBtnText: { color: colors.textMuted, fontSize: 13, fontWeight: 'bold' },
+  clearBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  clearBtnHover: { backgroundColor: colors.surfaceHover },
+  clearBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseBtnHover: { backgroundColor: colors.danger },
+  modalCloseText: { color: colors.textMuted, fontSize: 14, fontWeight: 'bold' },
+  messageList: { padding: 14, gap: 12 },
+  messageListFullScreen: { paddingHorizontal: 28, paddingVertical: 18 },
+  messageRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  userRow: { justifyContent: 'flex-end' },
+  assistantRow: { justifyContent: 'flex-start' },
+  assistantAvatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primarySubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+  },
+  assistantCoreDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.accentSky },
   userAvatarCircle: {
     width: 32,
     height: 32,
     borderRadius: 16,
     backgroundColor: colors.primary,
-    borderWidth: 1.5,
-    borderColor: colors.primaryLight,
-    justifyContent: 'center',
     alignItems: 'center',
-    marginLeft: 8,
-    marginTop: 2,
+    justifyContent: 'center',
   },
   userInitial: { color: colors.white, fontSize: 13, fontWeight: 'bold' },
-  modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] },
-  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  messageList: { paddingHorizontal: 16, paddingVertical: 16, gap: 12 },
-  messageListFullScreen: { paddingHorizontal: 28, paddingVertical: 20 },
-  messageRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
-  userRow: { justifyContent: 'flex-end' },
-  assistantRow: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '85%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  bubble: { maxWidth: '82%', borderRadius: 12, padding: 12 },
   userBubble: { backgroundColor: colors.primary, borderBottomRightRadius: 2 },
   assistantBubble: {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderBottomLeftRadius: 2,
+    width: '100%',
   },
-  assistantBubbleFullScreen: { maxWidth: '96%', width: '96%' },
-  bubbleText: { fontSize: 13, lineHeight: 19 },
+  assistantBubbleFullScreen: { maxWidth: '90%' },
+  bubbleText: { fontSize: 13, lineHeight: 18 },
   userBubbleText: { color: colors.white },
   assistantBubbleText: { color: colors.textPrimary },
-  recCardsGrid: { flexDirection: 'column', gap: 10, marginTop: 10 },
+  recCardsGrid: { marginTop: 10, gap: 10 },
   recCardsGridFullScreen: {
+    marginTop: 12,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
-    marginTop: 12,
+    gap: 12,
   },
-
-  // Interactive Recommendation Card with Home & Catalog Hover Animation
   recommendationCard: {
     backgroundColor: colors.surfaceModal,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    cursor: 'pointer',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: '200ms',
-    transitionTimingFunction: 'ease-out',
-  } as any,
-  recommendationCardHover: {
-    transform: [{ scale: 1.02 }, { translateY: -3 }],
-    borderColor: colors.primaryLight,
-    boxShadow: '0 12px 24px -4px rgba(99, 102, 241, 0.25)',
-    zIndex: 10,
-  } as any,
-  recommendationCardFullScreen: {
-    flex: 1,
-    minWidth: 280,
-    maxWidth: 340,
+    borderColor: colors.borderLight,
+    padding: 10,
+    gap: 6,
   },
-  cardBanner: { width: '100%', height: 125, borderRadius: 8, marginBottom: 10, backgroundColor: colors.surface },
-  cardBannerFullScreen: { height: 145 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
+  recommendationCardFullScreen: { width: '48%', minWidth: 280 },
+  recommendationCardHover: {
+    borderColor: colors.linkText,
+    transform: [{ translateY: -1 }],
+  } as any,
+  cardBanner: { width: '100%', height: 100, borderRadius: 6, marginBottom: 4 },
+  cardBannerFullScreen: { height: 120 },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rankBadge: {
-    backgroundColor: colors.primary,
-    borderRadius: 6,
+    backgroundColor: colors.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    marginRight: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
   },
-  rankBadgeText: { color: colors.white, fontSize: 11, fontWeight: '800' },
-  cardTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700', flex: 1, marginRight: 6 },
-  cardRating: { color: colors.warning, fontSize: 11, fontWeight: '700' },
-  cardMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8, alignItems: 'center' },
+  rankBadgeText: { color: colors.badgeText, fontSize: 10, fontWeight: 'bold' },
+  cardTitle: { color: colors.white, fontSize: 13, fontWeight: 'bold', flex: 1 },
+  cardRating: { color: colors.ratingYellow, fontSize: 11, fontWeight: 'bold' },
+  cardMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   cardTag: {
-    fontSize: 11,
-    color: colors.textMuted,
     backgroundColor: colors.surface,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
+    fontSize: 10,
+    color: colors.textMuted,
   },
-  cardTagText: { fontSize: 10, fontWeight: '700' },
-  cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16, marginBottom: 10 },
-  rationaleLabel: { fontWeight: '700', color: colors.linkText },
-  cardActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  cardTagText: { fontSize: 10, fontWeight: 'bold' },
+  cardRationale: { color: colors.textBody, fontSize: 12, lineHeight: 16 },
+  rationaleLabel: { color: colors.linkText, fontWeight: 'bold' },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   cardBtn: {
     flex: 1,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  cardBtnPending: { opacity: 0.7 },
-  detailsBtn: {
-    backgroundColor: colors.surfaceHover,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  detailsBtnHover: {
-    backgroundColor: colors.border,
-    borderColor: colors.linkText,
-    transform: [{ translateY: -1 }],
-  } as any,
-  detailsBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
+  cardBtnPending: { opacity: 0.6 },
+  detailsBtn: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  detailsBtnHover: { borderColor: colors.linkText },
+  detailsBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
   saveBtn: { backgroundColor: colors.primary },
-  saveBtnHover: {
-    backgroundColor: colors.primaryHover,
-    transform: [{ translateY: -1 }],
-    boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)',
-  } as any,
-  savedBtn: {
-    backgroundColor: colors.successBackground,
-    borderWidth: 1,
-    borderColor: colors.success,
-  },
-  savedBtnHover: {
-    backgroundColor: colors.successHover,
-    borderColor: colors.success,
-    transform: [{ translateY: -1 }],
-  } as any,
-  saveBtnText: { color: colors.white, fontSize: 12, fontWeight: '600' },
-  savedBtnText: { color: colors.white },
-  filterSection: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.surface },
-  filterList: { paddingHorizontal: 16, gap: 8 },
+  saveBtnHover: { backgroundColor: colors.primaryHover },
+  saveBtnText: { color: colors.white, fontSize: 11, fontWeight: 'bold' },
+  savedBtn: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.success },
+  savedBtnHover: { borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  savedBtnText: { color: colors.success, fontSize: 11, fontWeight: 'bold' },
+  filterSection: { borderTopWidth: 1, borderTopColor: colors.surface, paddingVertical: 6, backgroundColor: colors.sidebarBackground },
+  filterList: { paddingHorizontal: 12, gap: 6 },
   filterChip: {
     backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  filterChipHover: {
-    borderColor: colors.linkText,
-    backgroundColor: colors.surfaceHover,
-  } as any,
-  filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
-  filterChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '500' },
-  filterChipTextActive: { color: colors.white, fontWeight: '700' },
+  },
+  filterChipActive: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  filterChipHover: { borderColor: colors.linkText },
+  filterChipText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  filterChipTextActive: { color: colors.white },
   inputContainer: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 16,
-    backgroundColor: colors.background,
+    padding: 10,
+    gap: 8,
     borderTopWidth: 1,
     borderTopColor: colors.surface,
-    gap: 8,
-    alignItems: 'center',
+    backgroundColor: colors.sidebarBackground,
   },
   input: {
     flex: 1,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     color: colors.textPrimary,
     fontSize: 13,
   },
   sendButton: {
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    justifyContent: 'center',
+    borderRadius: 8,
     alignItems: 'center',
-    minWidth: 64,
+    justifyContent: 'center',
   },
-  sendButtonDisabled: { backgroundColor: colors.surface, opacity: 0.6 },
-  sendButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
+  sendButtonDisabled: { opacity: 0.5 },
+  sendButtonText: { color: colors.white, fontSize: 13, fontWeight: 'bold' },
   detailsModalOverlay: {
     flex: 1,
     backgroundColor: colors.overlayModal,
@@ -1046,46 +979,31 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 420,
-    maxHeight: '80%',
+    maxWidth: 440,
     backgroundColor: colors.surfaceModal,
-    borderRadius: 16,
+    borderRadius: 14,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 20,
+    maxHeight: '80%',
   },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalBody: { maxHeight: 420 },
-  modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  modalGenre: { color: colors.textMuted, fontSize: 13, marginBottom: 10 },
+  modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { color: colors.white, fontSize: 16, fontWeight: 'bold', flex: 1 },
+  modalBody: { flexGrow: 0 },
+  modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 10 },
+  modalMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  modalRating: { color: colors.ratingYellow, fontSize: 13, fontWeight: 'bold' },
+  modalTag: { color: colors.textMuted, fontSize: 12 },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
-  modalPlatformsText: { color: colors.textBody, fontSize: 12 },
-  modalDiffBadge: {
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    flexDirection: 'row',
+  modalText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
+  modalActions: { marginTop: 16 },
+  modalSaveBtn: {
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    borderRadius: 8,
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    marginTop: 4,
   },
-  modalDiffText: { fontSize: 13, fontWeight: '700' },
-  modalRationaleBox: {
-    backgroundColor: colors.surface,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
-    padding: 10,
-    borderRadius: 4,
-    marginTop: 4,
-  },
-  modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
-  modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 4 },
+  modalSavedBtn: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.success },
+  modalSaveBtnHover: { opacity: 0.9 },
+  modalSaveBtnText: { color: colors.white, fontSize: 13, fontWeight: 'bold' },
 });
