@@ -50,6 +50,7 @@ export interface CatalogGame {
   playtime: number;
   age_rating?: string | null;
   difficulty?: string | null;
+  rating?: number | null;
 }
 
 export interface CatalogResponse {
@@ -315,6 +316,7 @@ export const getGameDetails = async (gameId: string) => {
     playtime: game.playtime || 0,
     age_rating: game.esrb_rating?.name ?? null,
     metacritic: game.metacritic,
+    rating: typeof game.rating === 'number' ? game.rating : null,
     website: game.website,
     difficulty: resolveDifficultyFromTitle(game.name),
   };

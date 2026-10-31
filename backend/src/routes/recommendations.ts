@@ -192,7 +192,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         title: gameData?.title || rec.gameTitle,
         description: gameData?.description || undefined,
         genre: gameData?.genre || rec.gameGenre || undefined,
-        rating: gameData?.rating ?? 4.5,
+        rating: typeof gameData?.rating === 'number' ? gameData.rating : null,
         coverUrl: gameData?.cover_image_url || undefined,
         sessionLength: rec.sessionLength || effectiveFilter || '30 mins',
         platforms: gameData?.platforms ? gameData.platforms.split(', ') : (rec.platforms || ['PC']),

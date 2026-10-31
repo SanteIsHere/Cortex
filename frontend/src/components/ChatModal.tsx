@@ -370,7 +370,9 @@ export default function ChatModal({
           <Text style={styles.cardTitle} numberOfLines={1}>
             {rec.title}
           </Text>
-          <Text style={styles.cardRating}>★ {Number(rec.rating).toFixed(1)} / 5</Text>
+          <Text style={styles.cardRating}>
+            {rec.rating ? `★ ${Number(rec.rating).toFixed(1)} / 5` : '★ Unrated'}
+          </Text>
         </View>
 
         <View style={styles.cardMetaRow}>
