@@ -28,26 +28,19 @@ export function getPlatformBadgeInfo(platformName: string): { icon: string; labe
   const p = platformName.trim();
   const lower = p.toLowerCase();
 
-  // Steam Deck
   if (lower.includes('steam deck') || lower.includes('steamdeck')) {
     return { icon: '🕹️', label: 'Steam Deck' };
   }
-
-  // PlayStation family
   if (lower.includes('playstation 5') || lower === 'ps5') return { icon: '🎮', label: 'PS5' };
   if (lower.includes('playstation 4') || lower === 'ps4') return { icon: '🎮', label: 'PS4' };
   if (lower.includes('playstation 3') || lower === 'ps3') return { icon: '🎮', label: 'PS3' };
   if (lower.includes('playstation') || lower.includes('ps vita') || lower.includes('psp')) {
     return { icon: '🎮', label: 'PlayStation' };
   }
-
-  // Xbox family
   if (lower.includes('series x') || lower.includes('series s')) return { icon: '🎮', label: 'Xbox Series' };
   if (lower.includes('xbox one')) return { icon: '🎮', label: 'Xbox One' };
   if (lower.includes('xbox 360')) return { icon: '🎮', label: 'Xbox 360' };
   if (lower.includes('xbox')) return { icon: '🎮', label: 'Xbox' };
-
-  // Nintendo family
   if (lower.includes('switch')) return { icon: '🕹️', label: 'Switch' };
   if (lower.includes('wii u')) return { icon: '🕹️', label: 'Wii U' };
   if (lower.includes('wii')) return { icon: '🕹️', label: 'Wii' };
@@ -55,13 +48,9 @@ export function getPlatformBadgeInfo(platformName: string): { icon: string; labe
   if (lower.includes('ds')) return { icon: '🕹️', label: 'DS' };
   if (lower.includes('game boy') || lower.includes('gba')) return { icon: '🕹️', label: 'GBA' };
   if (lower.includes('nintendo')) return { icon: '🕹️', label: 'Nintendo' };
-
-  // Desktop OS
   if (lower === 'linux') return { icon: '🐧', label: 'Linux' };
   if (lower === 'pc' || lower.includes('windows')) return { icon: '💻', label: 'PC' };
   if (lower.includes('mac') || lower === 'macos') return { icon: '🍎', label: 'macOS' };
-
-  // Mobile / Web
   if (lower === 'ios' || lower.includes('iphone') || lower.includes('ipad')) return { icon: '📱', label: 'iOS' };
   if (lower.includes('android')) return { icon: '📱', label: 'Android' };
   if (lower.includes('web')) return { icon: '🌐', label: 'Web' };
@@ -174,7 +163,6 @@ export default function GameCard({
       ]}
       onPress={() => onPressDetails && onPressDetails(game)}
     >
-      {/* Cover Artwork Banner */}
       <View style={styles.imageContainer}>
         {game.cover_image_url ? (
           <Image
@@ -188,7 +176,6 @@ export default function GameCard({
           </View>
         )}
 
-        {/* Status Tag on Carousel / Shelf */}
         {showStatus && statusLabel && (
           <View
             style={[
@@ -207,25 +194,22 @@ export default function GameCard({
         )}
       </View>
 
-      {/* Content Details */}
       <View style={styles.contentContainer}>
         <View style={styles.headerRow}>
           <Text style={styles.title} numberOfLines={1}>
             {game.title}
           </Text>
-          {game.rating ? (
+          {typeof game.rating === 'number' && game.rating > 0 ? (
             <View style={styles.ratingBadge}>
               <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
             </View>
           ) : null}
         </View>
 
-        {/* Genre Subhead */}
         <Text style={styles.genreText} numberOfLines={1}>
           {primaryGenre}
         </Text>
 
-        {/* Badges Row */}
         <View style={styles.badgeRow}>
           {diffBadge && (
             <View style={[styles.difficultyBadge, diffBadge.style]}>
@@ -250,7 +234,6 @@ export default function GameCard({
           ))}
         </View>
 
-        {/* Action Row with Hoverable Buttons */}
         <View style={styles.actionRow}>
           <Pressable
             style={({ hovered }: any) => [
@@ -373,13 +356,15 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   ratingBadge: {
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    backgroundColor: colors.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
   },
   ratingText: {
-    color: colors.warning,
+    color: colors.ratingYellow,
     fontSize: 11,
     fontWeight: '700',
   },

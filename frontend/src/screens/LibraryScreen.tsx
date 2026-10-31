@@ -79,7 +79,6 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
       const target = games.find((g) => g.game_id === gameId);
       if (!target) return;
 
-      // Optimistic update
       setGames((prev) =>
         prev.map((g) => (g.game_id === gameId ? { ...g, status: nextStatus } : g))
       );
@@ -189,15 +188,21 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                         )}
 
                         <View style={styles.cardMeta}>
-                          <Text style={styles.gameTitle} numberOfLines={2}>
-                            {game.title}
-                          </Text>
+                          <View style={styles.cardTitleRatingRow}>
+                            <Text style={styles.gameTitle} numberOfLines={1}>
+                              {game.title}
+                            </Text>
+                            {typeof game.rating === 'number' && game.rating > 0 ? (
+                              <View style={styles.ratingBadge}>
+                                <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
+                              </View>
+                            ) : null}
+                          </View>
                           <Text style={styles.gameSub} numberOfLines={1}>
                             {game.genres?.split(',')[0] || 'Game'}
                           </Text>
                         </View>
 
-                        {/* Fast Move Chevron Trigger */}
                         <View style={styles.quickMoveRow}>
                           {COLUMNS.filter((c) => c.key !== game.status).map((targetCol) => (
                             <TouchableOpacity
@@ -220,7 +225,6 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
         </ScrollView>
       )}
 
-      {/* Details & Status Edit Modal */}
       {selectedGame && (
         <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
           <View style={styles.modalBackdrop}>
@@ -242,6 +246,13 @@ export default function LibraryScreen({ authToken, onNavigateBack }: LibraryScre
                     resizeMode="cover"
                   />
                 )}
+
+                {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 ? (
+                  <>
+                    <Text style={styles.sectionLabel}>Community Rating</Text>
+                    <Text style={styles.metaText}>★ {Number(selectedGame.rating).toFixed(1)} / 5</Text>
+                  </>
+                ) : null}
 
                 <Text style={styles.sectionLabel}>Move Status</Text>
                 <View style={styles.pillGroup}>
@@ -344,7 +355,26 @@ const styles = StyleSheet.create({
   cardThumbnail: { width: '100%', height: 95, borderRadius: 6, backgroundColor: colors.surfaceModal },
   placeholderThumb: { justifyContent: 'center', alignItems: 'center' },
   cardMeta: { gap: 2 },
-  gameTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  cardTitleRatingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  gameTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', lineHeight: 17, flex: 1 },
+  ratingBadge: {
+    backgroundColor: colors.primarySubtle,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+  },
+  ratingText: {
+    color: colors.ratingYellow,
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
   gameSub: { color: colors.textMuted, fontSize: 11 },
   quickMoveRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 6, paddingTop: 4 },
   quickShiftBtn: {

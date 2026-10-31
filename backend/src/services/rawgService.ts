@@ -30,6 +30,7 @@ interface RawgGame {
   added?: number;
   metacritic?: number | null;
   playtime?: number | null;
+  rating?: number | null;
 }
 
 interface RawgSearchResponse {
@@ -61,7 +62,7 @@ export interface CatalogResponse {
 export interface FilterOptions {
   excludeAdult?: boolean;
   officialOnly?: boolean;
-  playtime?: string; // "1,10", "10,30", "30,100"
+  playtime?: string;
 }
 
 const RAWG_BASE_URL = 'https://api.rawg.io/api';
@@ -83,14 +84,12 @@ const releasedDateRange = (): string => {
   return `0001-01-01,${part('year')}-${part('month')}-${part('day')}`;
 };
 
-// Explicit adult terms blacklist for games that bypass RAWG's native flag
 const NSFW_TERMS = [
   'hentai', 'nude', 'nsfw', 'erotic', 'waifu', 'sex', 'ecchi',
   'succubus', 'lewd', 'adult', 'yuri', 'yaoi', 'sensual', 'uncensored',
   'porn', 'sexual-content', 'nudity', 'mature'
 ];
 
-// Expanded fan game, ROM hack, clone, amateur and homebrew indicators
 const FAN_TERMS = [
   'fan made', 'fangame', 'fan-game', 'fan game', 'fanmade', 'unofficial',
   'homebrew', 'demake', 'tribute', 'hack', 'rom hack', 'romhack',
@@ -102,7 +101,6 @@ const FAN_TERMS = [
   'unauthorized', 'bootleg'
 ];
 
-// Protected console-only franchise keywords that are never released officially on standalone PC
 const NINTENDO_EXCLUSIVE_FRANCHISES = [
   'mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby',
   'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
@@ -116,18 +114,17 @@ export function resolveDifficultyFromTitle(title: string): string {
   const normal = diffData.justRight;
   const hard = diffData.tough + diffData.unforgiving;
 
-  // Games where tough + unforgiving is substantial (> 35%) or exceeds normal
   if (hard >= 35 || (hard > normal && hard > easy)) {
     return 'Hard';
   }
 
-  // Games where simple + easy is dominant (> 35%) or exceeds normal
   if (easy >= 35 || (easy > normal && easy > hard)) {
     return 'Easy';
   }
 
   return 'Medium';
 }
+
 const getCatalogPage = async (
   filter: Record<string, string>,
   page: number,
@@ -167,7 +164,6 @@ const getCatalogPage = async (
         .map((p) => (p?.platform?.name || '').toLowerCase())
         .join(' ');
 
-      // 1. Adult Content Filter
       if (options.excludeAdult) {
         const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasAdultTag = tags.some((t) => NSFW_TERMS.some((kw) => t.includes(kw)));
@@ -175,14 +171,11 @@ const getCatalogPage = async (
         if (hasAdultName || hasAdultTag || isAdultRated) return false;
       }
 
-      // 2. Strict Official Releases Filter
       if (options.officialOnly) {
-        // A. Title, Slug, & Tag Keyword Blacklist
         const isFanTitleOrSlug = FAN_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasFanTag = tags.some((t) => FAN_TERMS.some((kw) => t.includes(kw)));
         if (isFanTitleOrSlug || hasFanTag) return false;
 
-        // B. First-Party Console Franchise Anomaly (PC-only Nintendo clone detection)
         const isNintendoIP = NINTENDO_EXCLUSIVE_FRANCHISES.some((ip) => lowerTitle.includes(ip));
         const hasNintendoConsole = platformNames.includes('nintendo') ||
           platformNames.includes('switch') ||
@@ -194,29 +187,24 @@ const getCatalogPage = async (
 
         if (isNintendoIP && !hasNintendoConsole) return false;
 
-        // C. Commercial Verification Threshold
         const ratingsCount = game.ratings_count || 0;
         const reviewsCount = game.reviews_count || 0;
         const addedCount = game.added || 0;
         const hasOfficialCert = Boolean(game.esrb_rating) || Boolean(game.metacritic);
 
-        // Discard entries with no official cert and zero/negligible community interaction
         if (!hasOfficialCert && ratingsCount < 10 && addedCount < 20) {
           return false;
         }
 
-        // Absolute zero engagement hobbyist uploads
         if (!hasOfficialCert && ratingsCount === 0 && reviewsCount === 0) {
           return false;
         }
 
-        // Filter unvetted indie projects without official certs or verified player base
         if (genres.includes('indie') && !hasOfficialCert && (ratingsCount < 15 || addedCount < 30)) {
           return false;
         }
       }
 
-      // 3. Playtime Range Check
       if (options.playtime) {
         const [minStr, maxStr] = options.playtime.split(',');
         const minHours = parseFloat(minStr) || 0;
@@ -246,6 +234,7 @@ const getCatalogPage = async (
       playtime: game.playtime || 0,
       age_rating: game.esrb_rating?.name ?? null,
       difficulty: resolveDifficultyFromTitle(game.name),
+      rating: typeof game.rating === 'number' && game.rating > 0 ? game.rating : null,
     })),
     pagination: {
       page,
@@ -316,7 +305,7 @@ export const getGameDetails = async (gameId: string) => {
     playtime: game.playtime || 0,
     age_rating: game.esrb_rating?.name ?? null,
     metacritic: game.metacritic,
-    rating: typeof game.rating === 'number' ? game.rating : null,
+    rating: typeof game.rating === 'number' && game.rating > 0 ? game.rating : null,
     website: game.website,
     difficulty: resolveDifficultyFromTitle(game.name),
   };

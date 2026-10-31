@@ -1,3 +1,4 @@
+// frontend/src/screens/HomeScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -60,7 +61,6 @@ export default function HomeScreen({
   const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
 
-  // Modal State
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
@@ -68,7 +68,6 @@ export default function HomeScreen({
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-    // 1. Fetch genre sections
     GENRE_SECTIONS.forEach(async (genre) => {
       setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
       try {
@@ -90,7 +89,6 @@ export default function HomeScreen({
       }
     });
 
-    // 2. Fetch User Library if signed in
     if (authToken) {
       setLoadingLibrary(true);
       fetch(`${baseUrl}/library`, {
@@ -127,13 +125,14 @@ export default function HomeScreen({
         setSelectedGame((prev: any) => ({
           ...prev,
           ...fullDetails,
+          rating: typeof fullDetails.rating === 'number' && fullDetails.rating > 0 ? fullDetails.rating : prev.rating,
           genres: fullDetails.genre ? fullDetails.genre.split(', ') : prev.genres,
           platforms: fullDetails.platforms ? fullDetails.platforms.split(', ') : prev.platforms,
           description: fullDetails.description || fullDetails.description_raw || prev.description,
         }));
       }
     } catch {
-      // Retain basic summary on failure
+      // Retain cardItem summary on error
     } finally {
       setModalLoading(false);
     }
@@ -270,7 +269,6 @@ export default function HomeScreen({
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Header Bar */}
         <View style={styles.header}>
           <View>
             <Text style={styles.subGreeting}>
@@ -280,7 +278,6 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActionGroup}>
-            {/* Admin Diagnostic Panel Access Pill */}
             {isAdmin && onNavigateToAdmin && (
               <Pressable
                 style={({ hovered }: any) => [
@@ -305,7 +302,6 @@ export default function HomeScreen({
 
             {authToken ? (
               <>
-                {/* Profile Button (Conditionally Rendered for Authenticated Users) */}
                 {onNavigateToProfile && (
                   <Pressable
                     style={({ hovered }: any) => [
@@ -508,6 +504,15 @@ export default function HomeScreen({
                 {modalLoading ? (
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
                 ) : null}
+
+                {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 && (
+                  <View style={styles.modalRatingRow}>
+                    <Text style={styles.modalRatingText}>
+                      ★ {Number(selectedGame.rating).toFixed(1)} / 5
+                    </Text>
+                    <Text style={styles.modalRatingSource}>RAWG Community Rating</Text>
+                  </View>
+                )}
 
                 <Text style={styles.modalSectionLabel}>Genres</Text>
                 <Text style={styles.modalBodyText}>
@@ -846,6 +851,22 @@ const styles = StyleSheet.create({
   } as any,
   modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  modalRatingText: {
+    color: colors.ratingYellow,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalRatingSource: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
@@ -864,23 +885,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
   statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white },
+  statusPillTextSelected: { color: colors.white, fontWeight: '700' },
+
   guestStatusPrompt: {
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: 8,
     marginTop: 14,
-    alignItems: 'center',
+    backgroundColor: colors.surface,
+    padding: 10,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.border,
+    alignItems: 'center',
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   guestStatusPromptHover: {
     backgroundColor: colors.surfaceHover,
-    borderColor: colors.primaryLight,
+    borderColor: colors.linkText,
   } as any,
   guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });
