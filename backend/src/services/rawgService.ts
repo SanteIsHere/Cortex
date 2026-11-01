@@ -90,20 +90,29 @@ const NSFW_TERMS = [
   'porn', 'sexual-content', 'nudity', 'mature'
 ];
 
+// Target specific fan projects, clones, and ROM hacks
 const FAN_TERMS = [
   'fan made', 'fangame', 'fan-game', 'fan game', 'fanmade', 'unofficial',
-  'homebrew', 'demake', 'tribute', 'hack', 'rom hack', 'romhack',
-  'clone', 'remake by', 'edition by', 'fan port', 'fanport', 'flashback',
-  'revival', 'reborn', 'engine test', 'open-source', 'open source',
-  'itch.io', 'itchio', 'game maker', 'gamemaker', 'rpgmaker', 'rpg maker',
-  'mugan', 'mugen', 'scratch', 'pico-8', 'standalone mod', 'total conversion',
-  'tc mod', 'mod pack', 'modpack', 'prototype', 'tech demo', 'fan project',
-  'unauthorized', 'bootleg'
+  'homebrew', 'demake', 'rom hack', 'romhack', 'fan port', 'fanport',
+  'scratch', 'pico-8', 'mugen', 'mugan', 'rpgmaker', 'rpg maker',
+  'latam edition', '-like', 'dark links quest', 'trident of power'
+];
+
+// Non-game add-ons (soundtracks, cosmetic packs, season passes)
+const NON_GAME_TERMS = [
+  'soundtrack', 'original soundtrack', ' ost', 'season pass',
+  'expansion pass', 'dlc pack', 'content pack', 'costume pack',
+  'skin pack', 'item pack', 'booster pack', 'wallpaper pack', 'artbook'
 ];
 
 const NINTENDO_EXCLUSIVE_FRANCHISES = [
   'mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby',
   'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
+];
+
+const NINTENDO_PLATFORM_TERMS = [
+  'nintendo', 'switch', 'wii', 'game boy', 'gba', 'gbc', 'ds', '3ds',
+  'nes', 'snes', 'gamecube', 'n64', 'virtual console', 'famicom'
 ];
 
 export function resolveDifficultyFromTitle(title: string): string {
@@ -131,19 +140,18 @@ const getCatalogPage = async (
   pageSize: number,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
 ): Promise<CatalogResponse> => {
+  // Query with headroom so in-memory filters don't leave results short
+  const fetchSize = options.officialOnly ? Math.min(pageSize + 15, 40) : pageSize;
+
   const params = new URLSearchParams({
     key: RAWG_API_KEY!,
     ...filter,
     page: String(page),
-    page_size: String(pageSize),
+    page_size: String(fetchSize),
   });
 
   if (options.excludeAdult) {
     params.set('exclude_adult', 'true');
-  }
-  if (options.officialOnly) {
-    params.set('exclude_additions', 'true');
-    params.set('exclude_parents', 'true');
   }
 
   const response = await fetch(`${RAWG_BASE_URL}/games?${params}`);
@@ -159,11 +167,11 @@ const getCatalogPage = async (
       const lowerTitle = (game.name || '').toLowerCase();
       const lowerSlug = (game.slug || '').toLowerCase();
       const tags = (game.tags || []).map((t) => (t?.slug || t?.name || '').toLowerCase());
-      const genres = (game.genres || []).map((g) => (g?.slug || g?.name || '').toLowerCase());
       const platformNames = (game.platforms || [])
         .map((p) => (p?.platform?.name || '').toLowerCase())
         .join(' ');
 
+      // 1. SFW Content Check
       if (options.excludeAdult) {
         const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasAdultTag = tags.some((t) => NSFW_TERMS.some((kw) => t.includes(kw)));
@@ -171,40 +179,38 @@ const getCatalogPage = async (
         if (hasAdultName || hasAdultTag || isAdultRated) return false;
       }
 
+      // 2. Official Games Check (Without breaking remasters/remakes)
       if (options.officialOnly) {
+        // Exclude standalone soundtracks and DLC-only packs
+        const isNonGameItem = NON_GAME_TERMS.some((kw) => lowerTitle.includes(kw));
+        if (isNonGameItem) return false;
+
+        // Exclude explicit fan keywords
         const isFanTitleOrSlug = FAN_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasFanTag = tags.some((t) => FAN_TERMS.some((kw) => t.includes(kw)));
         if (isFanTitleOrSlug || hasFanTag) return false;
 
+        // Franchise Protection: Genuine console franchises must have console platform support
         const isNintendoIP = NINTENDO_EXCLUSIVE_FRANCHISES.some((ip) => lowerTitle.includes(ip));
-        const hasNintendoConsole = platformNames.includes('nintendo') ||
-          platformNames.includes('switch') ||
-          platformNames.includes('wii') ||
-          platformNames.includes('game boy') ||
-          platformNames.includes('ds') ||
-          platformNames.includes('nes') ||
-          platformNames.includes('snes');
+        const hasNintendoHardware = NINTENDO_PLATFORM_TERMS.some((term) => platformNames.includes(term));
 
-        if (isNintendoIP && !hasNintendoConsole) return false;
+        if (isNintendoIP && !hasNintendoHardware) {
+          return false;
+        }
 
         const ratingsCount = game.ratings_count || 0;
         const reviewsCount = game.reviews_count || 0;
         const addedCount = game.added || 0;
         const hasOfficialCert = Boolean(game.esrb_rating) || Boolean(game.metacritic);
 
-        if (!hasOfficialCert && ratingsCount < 10 && addedCount < 20) {
-          return false;
-        }
-
-        if (!hasOfficialCert && ratingsCount === 0 && reviewsCount === 0) {
-          return false;
-        }
-
-        if (genres.includes('indie') && !hasOfficialCert && (ratingsCount < 15 || addedCount < 30)) {
+        // Filter out zero-engagement hobbyist uploads (PC-only with no reviews/ratings)
+        const isPcOnly = platformNames.length > 0 && !platformNames.includes('playstation') && !platformNames.includes('xbox') && !hasNintendoHardware;
+        if (!hasOfficialCert && isPcOnly && ratingsCount === 0 && reviewsCount === 0 && addedCount < 10) {
           return false;
         }
       }
 
+      // 3. Playtime range check
       if (options.playtime) {
         const [minStr, maxStr] = options.playtime.split(',');
         const minHours = parseFloat(minStr) || 0;
@@ -220,8 +226,10 @@ const getCatalogPage = async (
     });
   }
 
+  const finalGames = results.slice(0, pageSize);
+
   return {
-    games: results.map((game) => {
+    games: finalGames.map((game) => {
       const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
       return {
         external_api_id: game.id.toString(),
@@ -244,8 +252,8 @@ const getCatalogPage = async (
       page,
       pageSize,
       total: data.count,
-      hasMore: data.next !== null,
-      hasPrev: data.previous !== null,
+      hasMore: data.next !== null || results.length > pageSize,
+      hasPrev: page > 1,
     },
   };
 };
@@ -259,9 +267,6 @@ export const searchGames = (
   getCatalogPage(
     {
       search: query,
-      search_precise: 'true',
-      ordering: '-relevance',
-      dates: releasedDateRange(),
     },
     page,
     pageSize,
