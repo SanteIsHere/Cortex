@@ -1,100 +1,105 @@
 // frontend/src/components/GameCard.tsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  StyleSheet,
-  Text,
   View,
+  Text,
   Image,
-  ActivityIndicator,
+  StyleSheet,
   Pressable,
+  ActivityIndicator,
 } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
 import { colors } from '../themes/colors';
 
-interface GameCardProps {
+export interface GameCardProps {
   game: CatalogGameCardItem;
   initialIsSaved?: boolean;
   onPressDetails?: (game: CatalogGameCardItem) => void;
   onToggleLibrary?: (
     gameId: number | string,
     nextSavedState: boolean,
-    gameObj?: CatalogGameCardItem
+    cardItem?: CatalogGameCardItem
   ) => Promise<boolean | void> | boolean | void;
   compact?: boolean;
   showStatus?: boolean;
 }
 
-export function getPlatformBadgeInfo(platformName: string): { icon: string; label: string } {
-  const p = platformName.trim();
-  const lower = p.toLowerCase();
-
-  if (lower.includes('steam deck') || lower.includes('steamdeck')) {
-    return { icon: '🕹️', label: 'Steam Deck' };
-  }
-  if (lower.includes('playstation 5') || lower === 'ps5') return { icon: '🎮', label: 'PS5' };
-  if (lower.includes('playstation 4') || lower === 'ps4') return { icon: '🎮', label: 'PS4' };
-  if (lower.includes('playstation 3') || lower === 'ps3') return { icon: '🎮', label: 'PS3' };
-  if (lower.includes('playstation') || lower.includes('ps vita') || lower.includes('psp')) {
-    return { icon: '🎮', label: 'PlayStation' };
-  }
-  if (lower.includes('series x') || lower.includes('series s')) return { icon: '🎮', label: 'Xbox Series' };
-  if (lower.includes('xbox one')) return { icon: '🎮', label: 'Xbox One' };
-  if (lower.includes('xbox 360')) return { icon: '🎮', label: 'Xbox 360' };
-  if (lower.includes('xbox')) return { icon: '🎮', label: 'Xbox' };
-  if (lower.includes('switch')) return { icon: '🕹️', label: 'Switch' };
-  if (lower.includes('wii u')) return { icon: '🕹️', label: 'Wii U' };
-  if (lower.includes('wii')) return { icon: '🕹️', label: 'Wii' };
-  if (lower.includes('3ds')) return { icon: '🕹️', label: '3DS' };
-  if (lower.includes('ds')) return { icon: '🕹️', label: 'DS' };
-  if (lower.includes('game boy') || lower.includes('gba')) return { icon: '🕹️', label: 'GBA' };
-  if (lower.includes('nintendo')) return { icon: '🕹️', label: 'Nintendo' };
-  if (lower === 'linux') return { icon: '🐧', label: 'Linux' };
-  if (lower === 'pc' || lower.includes('windows')) return { icon: '💻', label: 'PC' };
-  if (lower.includes('mac') || lower === 'macos') return { icon: '🍎', label: 'macOS' };
-  if (lower === 'ios' || lower.includes('iphone') || lower.includes('ipad')) return { icon: '📱', label: 'iOS' };
-  if (lower.includes('android')) return { icon: '📱', label: 'Android' };
-  if (lower.includes('web')) return { icon: '🌐', label: 'Web' };
-
-  return { icon: '🎮', label: p };
-}
-
-export function getDifficultyBadge(diff?: string | null): { label: string; icon: string; style: any; textStyle: any } {
-  const lower = (diff || '').toLowerCase().trim();
-
-  if (lower.includes('easy') || lower.includes('simple')) {
+export function getDifficultyBadge(difficulty?: string | null) {
+  const norm = (difficulty || 'Medium').toLowerCase();
+  if (norm.includes('easy') || norm.includes('simple')) {
     return {
       label: 'Easy',
-      icon: '🟢',
-      style: styles.diffBadgeEasy,
-      textStyle: styles.diffTextEasy,
+      icon: '🌱',
+      bg: colors.successBackground,
+      color: colors.success,
+      border: colors.success,
+      style: { backgroundColor: colors.successBackground, borderColor: colors.success, borderWidth: 1 },
+      textStyle: { color: colors.success, fontWeight: '700' as const },
     };
   }
-
-  if (lower.includes('hard') || lower.includes('tough') || lower.includes('unforgiving')) {
+  if (norm.includes('hard') || norm.includes('tough') || norm.includes('unforgiving')) {
     return {
       label: 'Hard',
       icon: '🔥',
-      style: styles.diffBadgeHard,
-      textStyle: styles.diffTextHard,
+      bg: colors.dangerBg,
+      color: colors.dangerText,
+      border: colors.danger,
+      style: { backgroundColor: colors.dangerBg, borderColor: colors.danger, borderWidth: 1 },
+      textStyle: { color: colors.dangerText, fontWeight: '700' as const },
     };
   }
-
   return {
     label: 'Medium',
     icon: '⚡',
-    style: styles.diffBadgeMedium,
-    textStyle: styles.diffTextMedium,
+    bg: colors.surfaceModal,
+    color: colors.warning,
+    border: colors.borderLight,
+    style: { backgroundColor: colors.surfaceModal, borderColor: colors.border, borderWidth: 1 },
+    textStyle: { color: colors.warning, fontWeight: '700' as const },
   };
 }
 
-function formatStatus(status?: string | null): string | null {
-  if (!status) return null;
-  const lower = status.toLowerCase().trim();
-  if (lower === 'backlog') return 'Backlog';
-  if (lower === 'playing') return 'Playing';
-  if (lower === 'completed') return 'Completed';
-  if (lower === 'dropped') return 'Dropped';
-  return status;
+export function getEstimatedSessionTime(playtime?: number | null, genre?: string | null): string {
+  const pt = playtime || 0;
+  const g = (genre || '').toLowerCase();
+
+  if (g.includes('puzzle') || g.includes('casual') || g.includes('arcade')) {
+    return '15-30m';
+  }
+  if (g.includes('roguelike') || g.includes('shooter') || g.includes('action')) {
+    if (pt > 25) return '60-90m';
+    return '30-45m';
+  }
+  if (g.includes('rpg') || g.includes('strategy') || g.includes('adventure')) {
+    if (pt > 40) return '60-90m';
+    return '30-45m';
+  }
+  if (pt <= 5) return '15-30m';
+  if (pt <= 15) return '30-45m';
+  if (pt <= 30) return '30-45m';
+  return '60-90m';
+}
+
+export function getPlatformBadgeInfo(platform: string): { label: string; icon?: string } {
+  const p = platform.trim();
+  const lower = p.toLowerCase();
+  if (lower.includes('steam deck') || lower.includes('steamdeck')) return { label: 'Steam Deck', icon: '🕹️' };
+  if (lower.includes('playstation 5') || lower === 'ps5') return { label: 'PS5', icon: '🎮' };
+  if (lower.includes('playstation 4') || lower === 'ps4') return { label: 'PS4', icon: '🎮' };
+  if (lower.includes('playstation')) return { label: 'PlayStation', icon: '🎮' };
+  if (lower.includes('xbox one')) return { label: 'Xbox One', icon: '🎮' };
+  if (lower.includes('xbox 360')) return { label: 'Xbox 360', icon: '🎮' };
+  if (lower.includes('xbox series') || lower.includes('series x') || lower.includes('series s')) {
+    return { label: 'Xbox', icon: '🎮' };
+  }
+  if (lower.includes('xbox')) return { label: 'Xbox', icon: '🎮' };
+  if (lower.includes('switch') || lower.includes('nintendo')) return { label: 'Nintendo', icon: '🕹️' };
+  if (lower.includes('pc') || lower.includes('windows')) return { label: 'PC', icon: '💻' };
+  if (lower.includes('mac') || lower.includes('apple')) return { label: 'macOS', icon: '🍎' };
+  if (lower.includes('linux')) return { label: 'Linux', icon: '🐧' };
+  if (lower.includes('ios') || lower.includes('iphone') || lower.includes('ipad')) return { label: 'iOS', icon: '📱' };
+  if (lower.includes('android')) return { label: 'Android', icon: '🤖' };
+  return { label: p, icon: '🎮' };
 }
 
 export default function GameCard({
@@ -103,56 +108,74 @@ export default function GameCard({
   onPressDetails,
   onToggleLibrary,
   compact = false,
-  showStatus = false,
 }: GameCardProps) {
   const [isSaved, setIsSaved] = useState<boolean>(initialIsSaved || Boolean(game.in_library));
-  const [isPending, setIsPending] = useState<boolean>(false);
+  const [isUpdating, setIsUpdating] = useState<boolean>(false);
 
   useEffect(() => {
     setIsSaved(initialIsSaved || Boolean(game.in_library));
   }, [initialIsSaved, game.in_library]);
 
-  const diffBadge = useMemo(() => getDifficultyBadge(game.difficulty), [game.difficulty]);
+  const diffBadge = getDifficultyBadge(game.difficulty);
+  const sessionTime = getEstimatedSessionTime(
+    game.playtime,
+    Array.isArray(game.genres) ? game.genres.join(' ') : ''
+  );
+  const totalPlaytimeStr = game.playtime ? `~${game.playtime}h total` : '~10h total';
 
-  const displayedPlatforms = useMemo(() => {
-    const rawList = game.platforms || [];
-    const mapped = rawList.map(getPlatformBadgeInfo);
+  const genresDisplay =
+    Array.isArray(game.genres) && game.genres.length > 0
+      ? game.genres.slice(0, 2).join(' • ')
+      : 'Action';
+
+  const deduplicatedPlatforms = React.useMemo(() => {
+    const rawList = Array.isArray(game.platforms) && game.platforms.length > 0 ? game.platforms : ['PC'];
     const seen = new Set<string>();
-    const unique: { icon: string; label: string }[] = [];
-    for (const item of mapped) {
-      if (!seen.has(item.label)) {
-        seen.add(item.label);
-        unique.push(item);
+    const list: { label: string; icon?: string }[] = [];
+    for (const plat of rawList) {
+      const info = getPlatformBadgeInfo(plat);
+      if (!seen.has(info.label)) {
+        seen.add(info.label);
+        list.push(info);
       }
     }
-    return unique.slice(0, 5);
+    return list.slice(0, 3);
   }, [game.platforms]);
 
-  const primaryGenre = useMemo(() => {
-    if (game.genres && game.genres.length > 0) {
-      return game.genres.slice(0, 2).join(' • ');
-    }
-    return 'Action';
-  }, [game.genres]);
+  const rawgScore =
+    game.rawg_rating != null && Number(game.rawg_rating) > 0
+      ? Number(game.rawg_rating)
+      : !game.in_library && game.rating != null && Number(game.rating) > 0
+      ? Number(game.rating)
+      : null;
 
-  const handleLibraryToggle = async () => {
-    if (isPending) return;
-    setIsPending(true);
-    const nextSaved = !isSaved;
-    setIsSaved(nextSaved);
+  const userScore =
+    game.user_rating != null && Number(game.user_rating) > 0
+      ? Number(game.user_rating)
+      : game.in_library && game.rating != null && Number(game.rating) > 0
+      ? Number(game.rating)
+      : null;
 
+  const showUserRatingRow = Boolean(game.in_library || isSaved || userScore != null);
+
+  const handleToggle = async (e: any) => {
+    e?.stopPropagation?.();
+    if (isUpdating) return;
+    const next = !isSaved;
+    setIsUpdating(true);
     try {
       if (onToggleLibrary) {
-        await onToggleLibrary(game.id, nextSaved, game);
+        const result = await onToggleLibrary(game.id, next, game);
+        if (result !== false) {
+          setIsSaved(next);
+        }
+      } else {
+        setIsSaved(next);
       }
-    } catch {
-      setIsSaved(!nextSaved);
     } finally {
-      setIsPending(false);
+      setIsUpdating(false);
     }
   };
-
-  const statusLabel = formatStatus(game.library_status);
 
   return (
     <Pressable
@@ -161,111 +184,117 @@ export default function GameCard({
         compact && styles.cardCompact,
         hovered && styles.cardContainerHover,
       ]}
-      onPress={() => onPressDetails && onPressDetails(game)}
+      onPress={() => onPressDetails?.(game)}
     >
-      <View style={styles.imageContainer}>
-        {game.cover_image_url ? (
-          <Image
-            source={{ uri: game.cover_image_url }}
-            style={styles.coverImage}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={styles.placeholderContainer}>
-            <Text style={styles.placeholderIcon}>🎮</Text>
-          </View>
-        )}
+      {game.cover_image_url ? (
+        <Image
+          source={{ uri: game.cover_image_url }}
+          style={styles.coverImage}
+          resizeMode="cover"
+        />
+      ) : (
+        <View style={styles.coverPlaceholder}>
+          <Text style={{ fontSize: 24 }}>🎮</Text>
+        </View>
+      )}
 
-        {showStatus && statusLabel && (
-          <View
-            style={[
-              styles.statusBadgeOverlay,
-              statusLabel === 'Playing'
-                ? styles.statusPlaying
-                : statusLabel === 'Completed'
-                ? styles.statusCompleted
-                : statusLabel === 'Dropped'
-                ? styles.statusDropped
-                : styles.statusBacklog,
-            ]}
-          >
-            <Text style={styles.statusBadgeText}>{statusLabel}</Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.contentContainer}>
-        <View style={styles.headerRow}>
-          <Text style={styles.title} numberOfLines={1}>
+      <View style={styles.contentBody}>
+        {/* Title & RAWG Rating Row */}
+        <View style={styles.titleRatingRow}>
+          <Text style={styles.titleText} numberOfLines={1}>
             {game.title}
           </Text>
-          {typeof game.rating === 'number' && game.rating > 0 ? (
-            <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>★ {Number(game.rating).toFixed(1)}</Text>
+          {rawgScore != null ? (
+            <View style={styles.rawgRatingPill}>
+              <Text style={styles.ratingText}>★ {rawgScore.toFixed(1)}</Text>
             </View>
           ) : null}
         </View>
 
-        <Text style={styles.genreText} numberOfLines={1}>
-          {primaryGenre}
-        </Text>
-
-        <View style={styles.badgeRow}>
-          {diffBadge && (
-            <View style={[styles.difficultyBadge, diffBadge.style]}>
-              <Text style={[styles.badgeLabel, diffBadge.textStyle]}>
-                {diffBadge.icon} {diffBadge.label}
-              </Text>
-            </View>
+        {/* Genre & Optional User Rating Row */}
+        <View style={styles.subtitleRatingRow}>
+          <Text style={styles.genreText} numberOfLines={1}>
+            {genresDisplay}
+          </Text>
+          {showUserRatingRow && (
+            userScore != null ? (
+              <View style={styles.userRatingBadge}>
+                <Text style={styles.userRatingText}>You: ★ {userScore}</Text>
+              </View>
+            ) : (
+              <Text style={styles.unratedText}>Not rated yet</Text>
+            )
           )}
+        </View>
 
-          {game.playtime ? (
-            <View style={styles.sessionBadge}>
-              <Text style={styles.badgeLabel}>⏱ ~{game.playtime}h</Text>
-            </View>
-          ) : null}
+        {/* Row 1: Difficulty & Avg Session Time Badges */}
+        <View style={styles.badgeRow}>
+          <View style={[styles.badgePill, { backgroundColor: diffBadge.bg, borderColor: diffBadge.border }]}>
+            <Text style={[styles.badgeText, { color: diffBadge.color }]}>
+              {diffBadge.icon} {diffBadge.label}
+            </Text>
+          </View>
 
-          {displayedPlatforms.map((p, idx) => (
-            <View key={`${p.label}-${idx}`} style={styles.platformBadge}>
-              <Text style={styles.badgeLabel}>
-                {p.icon} {p.label}
+          <View style={styles.badgePill}>
+            <Text style={[styles.badgeText, { color: colors.accentSky }]}>
+              ⏱ ~{sessionTime}
+            </Text>
+          </View>
+        </View>
+
+        {/* Row 2: Total Playtime & Platforms */}
+        <View style={styles.badgeRow}>
+          <View style={styles.badgePill}>
+            <Text style={[styles.badgeText, { color: colors.warning }]}>
+              ⏳ {totalPlaytimeStr}
+            </Text>
+          </View>
+
+          {deduplicatedPlatforms.map((pInfo, idx) => (
+            <View key={`${pInfo.label}-${idx}`} style={styles.badgePill}>
+              <Text style={styles.badgeText}>
+                {pInfo.icon ? `${pInfo.icon} ` : ''}
+                {pInfo.label}
               </Text>
             </View>
           ))}
         </View>
 
-        <View style={styles.actionRow}>
+        {/* Details and + Library / Remove Action Buttons */}
+        <View style={styles.cardActionsRow}>
           <Pressable
             style={({ hovered }: any) => [
-              styles.detailsButton,
-              hovered && styles.detailsButtonHover,
+              styles.detailsBtn,
+              hovered && styles.detailsBtnHover,
             ]}
             onPress={(e) => {
               e.stopPropagation();
-              onPressDetails && onPressDetails(game);
+              onPressDetails?.(game);
             }}
           >
-            <Text style={styles.detailsButtonText}>Details</Text>
+            <Text style={styles.detailsBtnText}>Details</Text>
           </Pressable>
 
           {onToggleLibrary && (
             <Pressable
               style={({ hovered }: any) => [
-                styles.saveButton,
-                isSaved ? styles.removeButton : styles.saveButtonActive,
-                hovered && (isSaved ? styles.removeButtonHover : styles.saveButtonHover),
-                isPending && styles.saveButtonDisabled,
+                styles.libraryBtn,
+                isSaved ? styles.libraryBtnSaved : styles.libraryBtnUnsaved,
+                hovered && !isSaved && styles.libraryBtnUnsavedHover,
+                hovered && isSaved && styles.libraryBtnSavedHover,
               ]}
-              onPress={(e) => {
-                e.stopPropagation();
-                handleLibraryToggle();
-              }}
-              disabled={isPending}
+              onPress={handleToggle}
+              disabled={isUpdating}
             >
-              {isPending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+              {isUpdating ? (
+                <ActivityIndicator size="small" color={colors.white} />
               ) : (
-                <Text style={[styles.saveButtonText, isSaved && styles.removeButtonText]}>
+                <Text
+                  style={[
+                    styles.libraryBtnText,
+                    isSaved && styles.libraryBtnSavedText,
+                  ]}
+                >
                   {isSaved ? 'Remove' : '+ Library'}
                 </Text>
               )}
@@ -283,203 +312,168 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    width: '100%',
+    overflow: 'hidden',
     cursor: 'pointer',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: '200ms',
-    transitionTimingFunction: 'ease-out',
+    transitionProperty: 'transform, border-color, box-shadow, background-color',
+    transitionDuration: '180ms',
   } as any,
   cardCompact: {
     maxWidth: 240,
   },
   cardContainerHover: {
-    transform: [{ scale: 1.03 }, { translateY: -4 }],
-    borderColor: colors.primaryLight,
-    boxShadow: '0 0 16px rgba(99, 102, 241, 0.35), 0 12px 28px rgba(0, 0, 0, 0.45)',
-    zIndex: 10,
+    borderColor: colors.linkText,
+    backgroundColor: colors.surfaceHover,
+    transform: [{ translateY: -3 }],
+    boxShadow: '0 0 20px rgba(99, 102, 241, 0.45), 0 8px 24px rgba(0, 0, 0, 0.5)',
   } as any,
-  imageContainer: {
-    width: '100%',
-    height: 140,
-    backgroundColor: colors.surfaceModal,
-    position: 'relative',
-    borderTopLeftRadius: 11,
-    borderTopRightRadius: 11,
-    overflow: 'hidden',
-  },
   coverImage: {
     width: '100%',
-    height: '100%',
-  },
-  placeholderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    height: 120,
     backgroundColor: colors.surfaceModal,
   },
-  placeholderIcon: {
-    fontSize: 32,
+  coverPlaceholder: {
+    width: '100%',
+    height: 120,
+    backgroundColor: colors.surfaceModal,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  statusBadgeOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    zIndex: 2,
+  contentBody: {
+    padding: 10,
+    gap: 5,
   },
-  statusPlaying: { backgroundColor: colors.successBackground },
-  statusBacklog: { backgroundColor: colors.primarySubtle },
-  statusCompleted: { backgroundColor: '#78350F' },
-  statusDropped: { backgroundColor: colors.dangerBg },
-  statusBadgeText: {
-    color: colors.white,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  contentContainer: {
-    padding: 12,
-  },
-  headerRow: {
+  titleRatingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 2,
+    gap: 6,
   },
-  title: {
-    fontSize: 15,
-    fontWeight: '700',
+  titleText: {
     color: colors.textPrimary,
+    fontSize: 13.5,
+    fontWeight: 'bold',
     flex: 1,
-    marginRight: 6,
   },
-  ratingBadge: {
-    backgroundColor: colors.primarySubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+  rawgRatingPill: {
+    backgroundColor: colors.surfaceModal,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: colors.primaryLight,
+    borderColor: colors.border,
   },
   ratingText: {
     color: colors.ratingYellow,
     fontSize: 11,
     fontWeight: '700',
   },
+  subtitleRatingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
   genreText: {
-    fontSize: 12,
     color: colors.textMuted,
-    marginBottom: 8,
+    fontSize: 11,
+    flex: 1,
+  },
+  userRatingBadge: {
+    backgroundColor: colors.primarySubtle,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+  },
+  userRatingText: {
+    color: colors.badgeText,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  unratedText: {
+    color: colors.textSubtle,
+    fontSize: 10,
+    fontStyle: 'italic',
+    fontWeight: '600',
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 4,
-    marginBottom: 12,
-    alignItems: 'center',
   },
-  difficultyBadge: {
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  diffBadgeEasy: { borderColor: colors.successBackground },
-  diffBadgeMedium: { borderColor: '#78350F' },
-  diffBadgeHard: { borderColor: colors.dangerBg },
-
-  diffTextEasy: { color: '#4ADE80' },
-  diffTextMedium: { color: '#FDE047' },
-  diffTextHard: { color: '#FCA5A5' },
-
-  sessionBadge: {
+  badgePill: {
     backgroundColor: colors.surfaceModal,
     borderWidth: 1,
     borderColor: colors.border,
+    paddingHorizontal: 5,
     paddingVertical: 2,
-    paddingHorizontal: 6,
     borderRadius: 4,
   },
-  platformBadge: {
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 4,
-  },
-  badgeLabel: {
-    fontSize: 10,
+  badgeText: {
+    fontSize: 9.5,
     fontWeight: '600',
-    color: colors.textMuted,
+    color: colors.textBody,
   },
-  actionRow: {
+  cardActionsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 2,
+    marginTop: 6,
   },
-  detailsButton: {
+  detailsBtn: {
     flex: 1,
-    backgroundColor: colors.surfaceHover,
+    backgroundColor: colors.surfaceModal,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingVertical: 7,
+    paddingVertical: 6.5,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
-  detailsButtonHover: {
+  detailsBtnHover: {
     backgroundColor: colors.border,
     borderColor: colors.linkText,
     transform: [{ translateY: -1 }],
   } as any,
-  detailsButtonText: {
+  detailsBtnText: {
     color: colors.textPrimary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
   },
-  saveButton: {
+  libraryBtn: {
     flex: 1,
-    paddingVertical: 7,
+    paddingVertical: 6.5,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
-  saveButtonActive: {
+  libraryBtnUnsaved: {
     backgroundColor: colors.primary,
   },
-  saveButtonHover: {
+  libraryBtnUnsavedHover: {
     backgroundColor: colors.primaryHover,
     transform: [{ translateY: -1 }],
   } as any,
-  saveButtonDisabled: {
-    opacity: 0.7,
-  },
-  removeButton: {
+  libraryBtnSaved: {
     backgroundColor: colors.dangerBg,
     borderWidth: 1,
     borderColor: colors.danger,
   },
-  removeButtonHover: {
+  libraryBtnSavedHover: {
     backgroundColor: colors.dangerBgHover,
-    borderColor: colors.dangerBorderHover,
     transform: [{ translateY: -1 }],
   } as any,
-  saveButtonText: {
+  libraryBtnText: {
     color: colors.white,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
   },
-  removeButtonText: {
+  libraryBtnSavedText: {
     color: colors.dangerText,
   },
 });

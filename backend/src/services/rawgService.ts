@@ -1,5 +1,13 @@
 import { getGameDifficulty } from './difficultyService';
 
+// IGDB fallback - in case of RAWG failure
+import {
+  browseGamesFromIgdb,
+  searchGamesFromIgdb,
+  getGameDetailsFromIgdb,
+} from './igdbService';
+
+
 interface RawgNamedItem {
   id?: number;
   name?: string | null;
@@ -258,66 +266,91 @@ const getCatalogPage = async (
   };
 };
 
-export const searchGames = (
+export const searchGames = async (
   query: string,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-) =>
-  getCatalogPage(
-    {
-      search: query,
-    },
-    page,
-    pageSize,
-    options
-  );
+): Promise<CatalogResponse> => {
+  try {
+    return await getCatalogPage({ search: query }, page, pageSize, options);
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for search: "${query}"`, rawgErr);
+    try {
+      return await searchGamesFromIgdb(query, page, pageSize, options);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
+};
 
-export const browseGames = (
+export const browseGames = async (
   genres: string,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-) =>
-  getCatalogPage(
-    {
-      genres,
-      ordering: options.officialOnly ? '-added' : '-released',
-      dates: releasedDateRange(),
-    },
-    page,
-    pageSize,
-    options
-  );
+): Promise<CatalogResponse> => {
+  try {
+    return await getCatalogPage(
+      {
+        genres,
+        ordering: options.officialOnly ? '-added' : '-released',
+        dates: releasedDateRange(),
+      },
+      page,
+      pageSize,
+      options
+    );
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for genre: "${genres}"`, rawgErr);
+    try {
+      return await browseGamesFromIgdb(genres, page, pageSize, options);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
+};
 
 export const getGameDetails = async (gameId: string) => {
-  const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`RAWG API request failed with status ${response.status}`);
-  }
-  const game = (await response.json()) as any;
-  const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
+  try {
+    const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`RAWG API request failed with status ${response.status}`);
+    }
+    const game = (await response.json()) as any;
+    const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
 
-  return {
-    external_api_id: game.id.toString(),
-    api_source: 'rawg',
-    title: game.name,
-    description: game.description_raw,
-    genre: joinRawgNames(game.genres),
-    platforms: joinRawgNames(
-      Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
-    ),
-    developers: joinRawgNames(game.developers),
-    publishers: joinRawgNames(game.publishers),
-    cover_image_url: game.background_image,
-    release_date: game.released,
-    playtime: game.playtime || 0,
-    age_rating: game.esrb_rating?.name ?? null,
-    metacritic: game.metacritic,
-    rating: communityRating,
-    rawg_rating: communityRating,
-    website: game.website,
-    difficulty: resolveDifficultyFromTitle(game.name),
-  };
+    return {
+      external_api_id: game.id.toString(),
+      api_source: 'rawg',
+      title: game.name,
+      description: game.description_raw,
+      genre: joinRawgNames(game.genres),
+      platforms: joinRawgNames(
+        Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
+      ),
+      developers: joinRawgNames(game.developers),
+      publishers: joinRawgNames(game.publishers),
+      cover_image_url: game.background_image,
+      release_date: game.released,
+      playtime: game.playtime || 0,
+      age_rating: game.esrb_rating?.name ?? null,
+      metacritic: game.metacritic,
+      rating: communityRating,
+      rawg_rating: communityRating,
+      website: game.website,
+      difficulty: resolveDifficultyFromTitle(game.name),
+    };
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for game ID: ${gameId}`);
+    try {
+      return await getGameDetailsFromIgdb(gameId);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
 };
