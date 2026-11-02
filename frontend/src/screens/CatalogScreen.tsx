@@ -509,7 +509,7 @@ export default function CatalogScreen({
           {isSidebarOpen && (
             <View style={styles.sidebarContainer}>
               <ScrollView style={styles.sidebarScroll} showsVerticalScrollIndicator={false}>
-                <Text style={styles.brandTitle}>GameFinder</Text>
+                <Text style={styles.brandTitle}>The Cortex</Text>
 
                 <Text style={styles.navHeading}>DISCOVER</Text>
                 <TouchableOpacity style={[styles.navItem, styles.navItemActive]}>

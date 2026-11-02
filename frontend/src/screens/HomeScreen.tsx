@@ -725,7 +725,7 @@ const styles = StyleSheet.create({
 
   carouselList: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 16,
   },
   emptyText: { color: colors.textSubtle, fontSize: 12, paddingHorizontal: 16 },
