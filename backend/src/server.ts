@@ -11,6 +11,9 @@ import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
 import { preferencesRouter } from './routes/preferences';
 import { loadDifficultyData } from './services/difficultyService';
+import { createReviewRouter } from './routes/reviewRouter';
+import { reviewService } from './services/reviewService';
+import { userService } from './services/userService';
 
 
 const app = express();
@@ -23,6 +26,10 @@ app.use('/api/auth', authRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/recommendations', recommendationsRouter);
 app.use('/api/preferences', preferencesRouter);
+app.use(
+  '/api/reviews',
+  createReviewRouter(authenticateUser, userService(pool), reviewService(pool))
+);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({
@@ -41,6 +48,11 @@ app.get('/', (_req: Request, res: Response) => {
             'GET /api/library',
             'POST /api/library',
             'DELETE /api/library/:gameId',
+          ],
+          reviews: [
+            'PUT /api/reviews/:gameId',
+            'GET /api/reviews/:gameID',
+            'DELETE /api/reviews/:gameId',
           ],
           recommendations: [
             'POST /api/recommendations/chat',
