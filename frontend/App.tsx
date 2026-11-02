@@ -229,19 +229,22 @@ export default function App() {
         />
       )}
 
-      {/* 2. Floating Action Button (FAB) for Assistant */}
-      <Pressable
-        style={({ hovered }: any) => [
-          styles.chatFab,
-          hovered && styles.chatFabHovered,
-        ]}
-        onPress={() => setIsChatModalOpen(true)}
-        accessibilityLabel="Open recommendation assistant"
-      >
-        <View style={styles.assistantAvatarCircle}>
-          <View style={styles.assistantCoreDot} />
-        </View>
-      </Pressable>
+      {/* 2. Floating Action Button (FAB) for Assistant
+        - Rendered on ALL screens, excluding the Profile Screen
+        */}
+      {currentScreen !== 'profile' && (
+        <Pressable
+          style={({ hovered }: any) => [
+            styles.chatFab,
+            hovered && styles.chatFabHovered,
+          ]}
+          onPress={() => setIsChatModalOpen(true)}
+          accessibilityLabel="Open recommendation assistant"
+        >
+          <View style={styles.assistantAvatarCircle}>
+            <View style={styles.assistantCoreDot} />
+          </View>
+        </Pressable>)}
 
       {/* 3. Global Vector Chat Modal */}
       <ChatModal
