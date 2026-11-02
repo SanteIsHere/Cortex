@@ -18,9 +18,11 @@ import GameCard from '../components/GameCard';
 import { normalizeToGameCard } from '../utils/gameAdapter';
 import { CatalogGameCardItem } from '../types/schema';
 
+
 interface CatalogScreenProps {
   authToken?: string | null;
   onNavigateBack: () => void;
+  onNavigateToLibrary?: () => void;
   onRequireAuth?: () => void;
   onToggleLibrary?: (
     gameId: number | string,
@@ -28,6 +30,7 @@ interface CatalogScreenProps {
     gameObj?: CatalogGameCardItem
   ) => Promise<boolean | void> | boolean | void;
 }
+
 
 const CATALOG_GENRES = [
   { label: 'Action', slug: 'action' },

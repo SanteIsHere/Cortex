@@ -891,6 +891,14 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.linkText,
     marginBottom: 10,
   },
+  
   modalRationaleText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
   modalDescText: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 14 },
+
+  modalMetaText: {
+    color: colors.textBody,
+    fontSize: 12,
+    lineHeight: 18,
+  },
 });
+
