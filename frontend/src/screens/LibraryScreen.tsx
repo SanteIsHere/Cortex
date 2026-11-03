@@ -50,6 +50,41 @@ const COLUMNS: { key: LibraryStatus; title: string; color: string; icon: string 
   { key: 'dropped', title: 'Dropped', color: colors.danger, icon: '🛑' },
 ];
 
+/**
+ * 1-5 star selector. Purely presentational: it reports taps through `onChange`
+ * (tapping the current rating again clears it) and previews the rating on hover.
+ */
+function StarRating({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (rating: number | null) => void;
+}) {
+  const [hoverValue, setHoverValue] = useState<number | null>(null);
+  const shown = hoverValue ?? value ?? 0;
+
+  return (
+    <View style={styles.starRow} accessibilityLabel={value ? `Your rating: ${value} of 5` : 'Not rated yet'}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Pressable
+          key={n}
+          style={({ hovered }: any) => [styles.starBtn, hovered && styles.starBtnHover]}
+          onHoverIn={() => setHoverValue(n)}
+          onHoverOut={() => setHoverValue(null)}
+          onPress={(e) => {
+            e.stopPropagation();
+            onChange(n === value ? null : n);
+          }}
+          accessibilityLabel={`Rate ${n} star${n > 1 ? 's' : ''}`}
+        >
+          <Text style={[styles.star, n <= shown ? styles.starFilled : styles.starEmpty]}>★</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export default function LibraryScreen({
   authToken,
   onNavigateBack,
@@ -60,6 +95,8 @@ export default function LibraryScreen({
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  // UI-only personal ratings keyed by game_id (null = cleared). Overrides the server value.
+  const [userRatings, setUserRatings] = useState<Record<number, number | null>>({});
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -202,6 +239,21 @@ export default function LibraryScreen({
     }
   };
 
+  const getUserRating = (g: LibraryGame): number | null => {
+    const local = userRatings[g.game_id];
+    if (local !== undefined) return local;
+    const raw = g.user_rating ?? g.rating;
+    return raw != null && Number(raw) > 0 ? Number(raw) : null;
+  };
+
+  // TODO(backend): persist the rating. The user_game_library table already has a
+  // `rating` column (1-5) that GET /api/library returns as `rating` / `user_rating`.
+  // Suggested endpoint: PATCH /api/library/:gameId/rating  body: { rating: 1-5 | null }
+  // Right now this only updates local UI state, so it resets on reload.
+  const handleRateGame = (gameId: number, rating: number | null) => {
+    setUserRatings((prev) => ({ ...prev, [gameId]: rating }));
+  };
+
   const handleRemoveGame = async (gameId: number) => {
     setGames((prev) => prev.filter((g) => g.game_id !== gameId));
     setSelectedGame(null);
@@ -275,12 +327,7 @@ export default function LibraryScreen({
                     </View>
                   ) : (
                     colGames.map((game) => {
-                      const rawUserRating = game.user_rating ?? game.rating;
-                      const userRating =
-                        rawUserRating != null && Number(rawUserRating) > 0
-                          ? Number(rawUserRating)
-                          : null;
-                      const hasUserRating = typeof userRating === 'number' && userRating > 0;
+                      const userRating = getUserRating(game);
 
                       const rawgRating =
                         game.rawg_rating != null && Number(game.rawg_rating) > 0
@@ -351,17 +398,16 @@ export default function LibraryScreen({
                               ) : null}
                             </View>
 
-                            <View style={styles.subAndUserRatingRow}>
-                              <Text style={styles.gameSub} numberOfLines={1}>
-                                {genresDisplay}
-                              </Text>
-                              {hasUserRating ? (
-                                <View style={styles.ratingBadge}>
-                                  <Text style={styles.ratingText}>You: ★ {userRating}</Text>
-                                </View>
-                              ) : (
-                                <Text style={styles.unratedText}>Not rated yet</Text>
-                              )}
+                            <Text style={styles.gameSub} numberOfLines={1}>
+                              {genresDisplay}
+                            </Text>
+
+                            <View style={styles.userRatingRow}>
+                              <Text style={styles.userRatingLabel}>YOUR RATING</Text>
+                              <StarRating
+                                value={userRating}
+                                onChange={(n) => handleRateGame(game.game_id, n)}
+                              />
                             </View>
 
                             {/* Row 1: Difficulty & Avg Session Time Badges */}
@@ -453,9 +499,7 @@ export default function LibraryScreen({
           selectedGame.rawg_rating != null && Number(selectedGame.rawg_rating) > 0
             ? Number(selectedGame.rawg_rating)
             : null;
-        const rawUserScore = selectedGame.user_rating ?? selectedGame.rating;
-        const userScore =
-          rawUserScore != null && Number(rawUserScore) > 0 ? Number(rawUserScore) : null;
+        const userScore = getUserRating(selectedGame);
 
         return (
           <Modal
@@ -498,7 +542,7 @@ export default function LibraryScreen({
                     />
                   ) : null}
 
-                  {/* Dual Ratings Row: RAWG & User Rating */}
+                  {/* Ratings + Difficulty: three matching bordered boxes */}
                   <View style={styles.modalRatingsContainer}>
                     <View style={styles.modalRatingCard}>
                       <Text style={styles.modalRatingCardLabel}>RAWG COMMUNITY</Text>
@@ -512,11 +556,14 @@ export default function LibraryScreen({
                         {userScore ? `★ ${userScore} / 5` : 'Not rated yet'}
                       </Text>
                     </View>
-                  </View>
-
-                  <View style={styles.modalBadgesRow}>
-                    <View style={[styles.modalDiffPill, { backgroundColor: diffBadge.bg }]}>
-                      <Text style={[styles.modalDiffText, { color: diffBadge.color }]}>
+                    <View
+                      style={[
+                        styles.modalRatingCard,
+                        { backgroundColor: diffBadge.bg, borderColor: diffBadge.border },
+                      ]}
+                    >
+                      <Text style={styles.modalRatingCardLabel}>DIFFICULTY</Text>
+                      <Text style={[styles.modalRatingText, { color: diffBadge.color }]}>
                         {diffBadge.icon} {diffBadge.label}
                       </Text>
                     </View>
@@ -728,33 +775,25 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: 'bold',
   },
-  subAndUserRatingRow: {
+  gameSub: { color: colors.textMuted, fontSize: 11 },
+  userRatingRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 6,
     marginBottom: 2,
   },
-  ratingBadge: {
-    backgroundColor: colors.primarySubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  ratingText: {
-    color: colors.badgeText,
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  unratedText: {
-    color: colors.textSubtle,
-    fontSize: 10,
-    fontStyle: 'italic',
-    fontWeight: '600',
-  },
-  gameSub: { color: colors.textMuted, fontSize: 11, flex: 1 },
+  userRatingLabel: { color: colors.textSubtle, fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
+  starRow: { flexDirection: 'row', alignItems: 'center' },
+  starBtn: {
+    paddingHorizontal: 1.5,
+    cursor: 'pointer',
+    transitionDuration: '120ms',
+  } as any,
+  starBtnHover: { transform: [{ scale: 1.2 }] } as any,
+  star: { fontSize: 17, lineHeight: 20 },
+  starFilled: { color: colors.ratingYellow },
+  starEmpty: { color: colors.border },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -775,9 +814,11 @@ const styles = StyleSheet.create({
   },
   quickMoveRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap', // if a narrow column can't fit everything, wrap instead of clipping
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 6,
+    columnGap: 6,
+    rowGap: 6,
     paddingTop: 4,
   },
   detailsBtn: {
@@ -802,11 +843,16 @@ const styles = StyleSheet.create({
   },
   quickShiftGroup: {
     flexDirection: 'row',
-    gap: 5,
+    gap: 4,
+    marginLeft: 'auto',
+    flexShrink: 0,
   },
   quickShiftBtn: {
     backgroundColor: colors.surfaceModal,
-    paddingHorizontal: 7,
+    minWidth: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
     paddingVertical: 4,
     borderRadius: 6,
     borderWidth: 1,
@@ -879,27 +925,6 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   modalRatingText: { color: colors.ratingYellow, fontSize: 13, fontWeight: 'bold' },
-  modalBadgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginVertical: 8,
-  },
-  modalDiffPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  modalDiffText: { fontSize: 11, fontWeight: '700' },
-  modalMetricPill: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  modalMetricText: { fontSize: 11, fontWeight: '600' },
   modalTimeBoxesRow: { flexDirection: 'row', gap: 6, marginBottom: 6, marginTop: 4 },
   modalTimeBox: {
     flex: 1,
