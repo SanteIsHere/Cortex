@@ -196,6 +196,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         rating: communityRating,
         rawg_rating: communityRating,
         coverUrl: gameData?.cover_image_url || undefined,
+        playtime: typeof gameData?.playtime === 'number' && gameData.playtime > 0 ? gameData.playtime : null,
         sessionLength: rec.sessionLength || effectiveFilter || '30 mins',
         platforms: gameData?.platforms ? gameData.platforms.split(', ') : (rec.platforms || ['PC']),
         matchRationale: rec.matchRationale || 'Recommended based on your preferences.',

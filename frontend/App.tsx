@@ -241,9 +241,18 @@ export default function App() {
           onPress={() => setIsChatModalOpen(true)}
           accessibilityLabel="Open recommendation assistant"
         >
-          <View style={styles.assistantAvatarCircle}>
-            <View style={styles.assistantCoreDot} />
-          </View>
+          {({ hovered }: any) => (
+            <>
+              <View style={styles.assistantAvatarCircle}>
+                <View style={styles.assistantCoreDot} />
+              </View>
+              {hovered && (
+                <View style={styles.chatFabTooltip} pointerEvents="none">
+                  <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
+                </View>
+              )}
+            </>
+          )}
         </Pressable>)}
 
       {/* 3. Global Vector Chat Modal */}
@@ -306,6 +315,24 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.08 }],
     boxShadow: '0 10px 24px rgba(79, 70, 229, 0.6)',
   } as any,
+  chatFabTooltip: {
+    position: 'absolute',
+    right: 68,
+    top: 13,
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)',
+    whiteSpace: 'nowrap',
+  } as any,
+  chatFabTooltipText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   assistantAvatarCircle: {
     width: 32,
     height: 32,

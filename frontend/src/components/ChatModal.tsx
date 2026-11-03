@@ -33,6 +33,7 @@ export interface GameRecommendation {
   genre?: string;
   coverUrl?: string;
   difficulty?: string | null;
+  playtime?: number | null;
 }
 
 export interface ChatMessage {
@@ -223,6 +224,7 @@ export default function ChatModal({
         genre: r.genre,
         coverUrl: r.coverUrl,
         difficulty: r.difficulty || 'Medium',
+        playtime: typeof r.playtime === 'number' ? r.playtime : null,
       }));
 
       const aiMessage: ChatMessage = {
@@ -295,6 +297,7 @@ export default function ChatModal({
               background_image: rec.coverUrl || null,
               cover_image_url: rec.coverUrl || null,
               difficulty: rec.difficulty || 'Medium',
+              playtime: rec.playtime || null,
               rawg_rating: rec.rating || null,
               rating: rec.rating || null,
               genres: rec.genre ? [{ name: rec.genre }] : [{ name: 'Action' }],
@@ -662,7 +665,50 @@ export default function ChatModal({
                               ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (RAWG)`
                               : '★ Unrated'}
                           </Text>
-                          <Text style={styles.modalTag}>⏱ {selectedGameForModal.sessionLength}</Text>
+                        </View>
+
+                        {(() => {
+                          const diff = resolveDifficultyBadge(selectedGameForModal.difficulty);
+                          const totalLabel = selectedGameForModal.playtime
+                            ? `~${selectedGameForModal.playtime}h total`
+                            : '~10h total';
+                          return (
+                            <View style={styles.modalBadgesRow}>
+                              <View style={[styles.modalMetricPill, diff.style]}>
+                                <Text style={[styles.modalMetricText, diff.textStyle]}>
+                                  {diff.icon} {diff.label}
+                                </Text>
+                              </View>
+                              <View style={styles.modalMetricPill}>
+                                <Text style={[styles.modalMetricText, { color: colors.accentSky }]}>
+                                  ⏱ ~{selectedGameForModal.sessionLength} session
+                                </Text>
+                              </View>
+                              <View style={styles.modalMetricPill}>
+                                <Text style={[styles.modalMetricText, { color: colors.warning }]}>
+                                  ⏳ {totalLabel}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })()}
+
+                        <Text style={styles.modalSectionLabel}>Time Commitment</Text>
+                        <View style={styles.modalTimeBoxesRow}>
+                          <View style={styles.modalTimeBox}>
+                            <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
+                            <Text style={[styles.modalTimeBoxVal, { color: colors.accentSky }]}>
+                              {selectedGameForModal.sessionLength}
+                            </Text>
+                            <Text style={styles.modalTimeBoxSub}>per sitting</Text>
+                          </View>
+                          <View style={styles.modalTimeBox}>
+                            <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
+                            <Text style={[styles.modalTimeBoxVal, { color: colors.warning }]}>
+                              {selectedGameForModal.playtime ? `~${selectedGameForModal.playtime}h` : '~10h'}
+                            </Text>
+                            <Text style={styles.modalTimeBoxSub}>main story</Text>
+                          </View>
                         </View>
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
@@ -876,11 +922,19 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
     padding: 10,
     gap: 6,
-  },
+    // Layered indigo glow: crisp 1px ring + tight bright halo + wide soft bloom.
+    // (No black shadow underneath - it was darkening the area and cancelling the glow.)
+    boxShadow:
+      '0 0 0 1px rgba(129, 140, 248, 0.45), 0 0 14px 2px rgba(99, 102, 241, 0.6), 0 0 32px 6px rgba(99, 102, 241, 0.25)',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '180ms',
+  } as any,
   recommendationCardFullScreen: { width: '48%', minWidth: 280 },
   recommendationCardHover: {
     borderColor: colors.linkText,
     transform: [{ translateY: -1 }],
+    boxShadow:
+      '0 0 0 1px rgba(165, 180, 252, 0.8), 0 0 20px 4px rgba(99, 102, 241, 0.85), 0 0 44px 10px rgba(99, 102, 241, 0.4)',
   } as any,
   cardBanner: { width: '100%', height: 100, borderRadius: 6, marginBottom: 4 },
   cardBannerFullScreen: { height: 120 },
@@ -994,6 +1048,30 @@ const styles = StyleSheet.create({
   modalMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
   modalRating: { color: colors.ratingYellow, fontSize: 13, fontWeight: 'bold' },
   modalTag: { color: colors.textMuted, fontSize: 12 },
+  modalBadgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  modalMetricPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surfaceHover,
+  },
+  modalMetricText: { fontSize: 11, fontWeight: 'bold' },
+  modalTimeBoxesRow: { flexDirection: 'row', gap: 10 },
+  modalTimeBox: {
+    flex: 1,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surfaceHover,
+  },
+  modalTimeBoxLabel: { color: colors.textMuted, fontSize: 10, fontWeight: 'bold', letterSpacing: 0.5 },
+  modalTimeBoxVal: { fontSize: 16, fontWeight: 'bold', marginTop: 4 },
+  modalTimeBoxSub: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalText: { color: colors.textBody, fontSize: 12, lineHeight: 18 },
   modalActions: { marginTop: 16 },

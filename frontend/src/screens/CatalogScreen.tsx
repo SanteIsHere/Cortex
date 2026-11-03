@@ -60,8 +60,8 @@ const GENRE_LIST = [
   'Fighting',
 ];
 
+// Note: 'All Genres' intentionally has no slug - it omits the genre filter entirely.
 const GENRE_SLUGS: Record<string, string> = {
-  'All Genres': 'action',
   'Action': 'action',
   'Adventure': 'adventure',
   'RPG': 'role-playing-games-rpg',
@@ -227,7 +227,7 @@ export default function CatalogScreen({
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
 
   // Filter States
-  const [selectedGenre, setSelectedGenre] = useState<string>('Action');
+  const [selectedGenre, setSelectedGenre] = useState<string>('All Genres');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('All');
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('All');
   const [selectedRating, setSelectedRating] = useState<string>('All');
@@ -253,6 +253,7 @@ export default function CatalogScreen({
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
 
   const [savedExternalIds, setSavedExternalIds] = useState<Set<string>>(new Set());
+  const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
 
   const fetchUserLibraryIds = async () => {
     if (!authToken) {
@@ -300,11 +301,10 @@ export default function CatalogScreen({
         params.set('query', activeSearch.trim());
         endpoint = `${baseUrl}/games/search?${params.toString()}`;
       } else {
-        const slug =
-          selectedGenre === 'All Genres'
-            ? 'action'
-            : GENRE_SLUGS[selectedGenre] || selectedGenre.toLowerCase();
-        params.set('genres', slug);
+        // "All Genres" omits the genre param so the backend returns games from every genre
+        if (selectedGenre !== 'All Genres') {
+          params.set('genres', GENRE_SLUGS[selectedGenre] || selectedGenre.toLowerCase());
+        }
         endpoint = `${baseUrl}/games?${params.toString()}`;
       }
 
@@ -373,7 +373,7 @@ export default function CatalogScreen({
   const handleResetFilters = () => {
     setSearchQuery('');
     setActiveSearch('');
-    setSelectedGenre('Action');
+    setSelectedGenre('All Genres');
     setSelectedPlatform('All');
     setSelectedDifficulty('All');
     setSelectedRating('All');
@@ -481,6 +481,84 @@ export default function CatalogScreen({
       }
     } catch (err) {
       console.warn('Failed to remove from library:', err);
+    }
+  };
+
+  // Quick add / remove directly from a catalog card
+  const handleToggleLibrary = async (item: CatalogGame) => {
+    if (!authToken) {
+      onRequireAuth?.();
+      return;
+    }
+
+    const extId = String(item.external_api_id);
+    if (togglingIds.has(extId)) return;
+
+    setTogglingIds((prev) => new Set(prev).add(extId));
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    };
+
+    try {
+      if (savedExternalIds.has(extId)) {
+        const libRes = await fetch(`${baseUrl}/library`, { headers });
+        if (libRes.ok) {
+          const libData = await libRes.json();
+          const entry = (libData.library || []).find(
+            (g: any) => String(g.external_api_id || g.game?.external_api_id) === extId
+          );
+          if (entry?.game_id) {
+            const delRes = await fetch(`${baseUrl}/library/${entry.game_id}`, {
+              method: 'DELETE',
+              headers,
+            });
+            if (delRes.ok) {
+              setSavedExternalIds((prev) => {
+                const next = new Set(prev);
+                next.delete(extId);
+                return next;
+              });
+            }
+          }
+        }
+      } else {
+        const res = await fetch(`${baseUrl}/library`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            status: 'backlog',
+            game: {
+              id: sanitizeNumericId(extId),
+              name: item.title,
+              background_image: item.cover_image_url || null,
+              cover_image_url: item.cover_image_url || null,
+              released: item.release_date || null,
+              playtime: item.playtime || null,
+              rating: item.rawg_rating ?? item.rating ?? null,
+              rawg_rating: item.rawg_rating ?? item.rating ?? null,
+              genres: item.genre
+                ? item.genre.split(', ').map((name) => ({ name }))
+                : [{ name: 'Action' }],
+              platforms: item.platforms
+                ? item.platforms.split(', ').map((name) => ({ platform: { name } }))
+                : [{ platform: { name: 'PC' } }],
+            },
+          }),
+        });
+        if (res.ok) {
+          setSavedExternalIds((prev) => new Set(prev).add(extId));
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to toggle library from catalog card:', err);
+    } finally {
+      setTogglingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(extId);
+        return next;
+      });
     }
   };
 
@@ -739,6 +817,8 @@ export default function CatalogScreen({
               <Text style={styles.genreHeading}>
                 {activeSearch
                   ? `Search Results for "${activeSearch}"`
+                  : selectedGenre === 'All Genres'
+                  ? 'All Games'
                   : `${selectedGenre} Games`}
               </Text>
               <View style={styles.activeFiltersGroup}>
@@ -788,6 +868,8 @@ export default function CatalogScreen({
                   const platformsList = parsePlatforms(item.platforms);
                   const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
                   const totalCompletion = item.playtime ? `~${item.playtime}h total` : '~10h total';
+                  const isSaved = savedExternalIds.has(String(item.external_api_id));
+                  const isToggling = togglingIds.has(String(item.external_api_id));
 
                   return (
                     <View
@@ -857,6 +939,53 @@ export default function CatalogScreen({
                               </Text>
                             </View>
                           ))}
+                        </View>
+
+                        {/* Details + Library Actions */}
+                        <View style={styles.cardActionsRow}>
+                          <Pressable
+                            style={({ hovered }: any) => [
+                              styles.cardDetailsBtn,
+                              hovered && styles.cardDetailsBtnHover,
+                            ]}
+                            onPress={(e: any) => {
+                              e?.stopPropagation?.();
+                              handleOpenDetails(item);
+                            }}
+                          >
+                            <Text style={styles.cardDetailsBtnText}>Details</Text>
+                          </Pressable>
+
+                          <Pressable
+                            style={({ hovered }: any) => [
+                              styles.cardLibraryBtn,
+                              isSaved
+                                ? styles.cardLibraryBtnSaved
+                                : styles.cardLibraryBtnUnsaved,
+                              hovered &&
+                                (isSaved
+                                  ? styles.cardLibraryBtnSavedHover
+                                  : styles.cardLibraryBtnUnsavedHover),
+                            ]}
+                            disabled={isToggling}
+                            onPress={(e: any) => {
+                              e?.stopPropagation?.();
+                              handleToggleLibrary(item);
+                            }}
+                          >
+                            {isToggling ? (
+                              <ActivityIndicator size="small" color={colors.white} />
+                            ) : (
+                              <Text
+                                style={[
+                                  styles.cardLibraryBtnText,
+                                  isSaved && styles.cardLibraryBtnSavedText,
+                                ]}
+                              >
+                                {isSaved ? 'Remove' : '+ Library'}
+                              </Text>
+                            )}
+                          </Pressable>
                         </View>
                       </Pressable>
                     </View>
@@ -1257,6 +1386,44 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardTagText: { fontSize: 9, fontWeight: '600', color: colors.textBody },
+
+  cardActionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  cardDetailsBtn: {
+    flex: 1,
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  cardDetailsBtnHover: {
+    backgroundColor: colors.border,
+    borderColor: colors.linkText,
+  } as any,
+  cardDetailsBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
+  cardLibraryBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  cardLibraryBtnUnsaved: { backgroundColor: colors.primary },
+  cardLibraryBtnUnsavedHover: { backgroundColor: colors.primaryHover } as any,
+  cardLibraryBtnSaved: {
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  cardLibraryBtnSavedHover: { backgroundColor: colors.dangerBgHover } as any,
+  cardLibraryBtnText: { color: colors.white, fontSize: 11, fontWeight: '700' },
+  cardLibraryBtnSavedText: { color: colors.dangerText },
 
   centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 40 },
   loadingText: { color: colors.textMuted, marginTop: 12, fontSize: 13 },

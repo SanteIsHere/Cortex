@@ -142,6 +142,23 @@ export function resolveDifficultyFromTitle(title: string): string {
   return 'Medium';
 }
 
+/**
+ * Shared playtime range check ("min,max" in hours), used by both the RAWG and IGDB paths.
+ * Games with unknown playtime (0/null) are only kept for the "short" bucket (min <= 1).
+ */
+export const matchesPlaytimeRange = (
+  playtime: number | null | undefined,
+  range?: string
+): boolean => {
+  if (!range) return true;
+  const [minStr, maxStr] = range.split(',');
+  const minHours = parseFloat(minStr) || 0;
+  const maxHours = parseFloat(maxStr) || 9999;
+  const pt = playtime || 0;
+  if (pt > 0) return pt >= minHours && pt <= maxHours;
+  return minHours <= 1;
+};
+
 const getCatalogPage = async (
   filter: Record<string, string>,
   page: number,
@@ -219,16 +236,7 @@ const getCatalogPage = async (
       }
 
       // 3. Playtime range check
-      if (options.playtime) {
-        const [minStr, maxStr] = options.playtime.split(',');
-        const minHours = parseFloat(minStr) || 0;
-        const maxHours = parseFloat(maxStr) || 9999;
-        const pt = game.playtime || 0;
-        if (pt > 0) {
-          return pt >= minHours && pt <= maxHours;
-        }
-        return minHours <= 1;
-      }
+      if (!matchesPlaytimeRange(game.playtime, options.playtime)) return false;
 
       return true;
     });
@@ -286,7 +294,7 @@ export const searchGames = async (
 };
 
 export const browseGames = async (
-  genres: string,
+  genres: string | undefined,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
@@ -294,7 +302,7 @@ export const browseGames = async (
   try {
     return await getCatalogPage(
       {
-        genres,
+        ...(genres ? { genres } : {}),
         ordering: options.officialOnly ? '-added' : '-released',
         dates: releasedDateRange(),
       },
@@ -305,7 +313,7 @@ export const browseGames = async (
   } catch (rawgErr) {
     console.warn(`[RAWG Outage/Failure] Falling back to IGDB for genre: "${genres}"`, rawgErr);
     try {
-      return await browseGamesFromIgdb(genres, page, pageSize, options);
+      return await browseGamesFromIgdb(genres ?? '', page, pageSize, options);
     } catch (igdbErr) {
       console.error('[IGDB Fallback Failure]:', igdbErr);
       throw rawgErr;

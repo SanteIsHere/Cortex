@@ -1,5 +1,11 @@
 // backend/src/services/igdbService.ts
-import { CatalogGame, CatalogResponse, FilterOptions, resolveDifficultyFromTitle } from './rawgService';
+import {
+  CatalogGame,
+  CatalogResponse,
+  FilterOptions,
+  resolveDifficultyFromTitle,
+  matchesPlaytimeRange,
+} from './rawgService';
 
 const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID;
 const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET;
@@ -95,7 +101,33 @@ function buildCoverUrl(imageId?: string): string | null {
   return `https://images.igdb.com/igdb/image/upload/t_cover_big/${imageId}.jpg`;
 }
 
-function normalizeIgdbGame(game: any): CatalogGame {
+/**
+ * Looks up real "time to beat" data from IGDB for a batch of game IDs.
+ * Returns hours keyed by game ID (main story preferred, then fastest, then completionist).
+ * Never throws: a failed lookup just means playtime is unknown (0) for those games.
+ */
+async function fetchPlaytimeHours(ids: (string | number)[]): Promise<Map<string, number>> {
+  const hoursById = new Map<string, number>();
+  const cleanIds = ids.map((id) => Number(id)).filter((id) => Number.isFinite(id));
+  if (cleanIds.length === 0) return hoursById;
+
+  try {
+    const rows = await queryIgdb(
+      'game_time_to_beats',
+      `fields game_id, hastily, normally, completely; where game_id = (${cleanIds.join(',')}); limit ${Math.min(cleanIds.length, 500)};`
+    );
+    for (const row of rows) {
+      const seconds = row.normally || row.hastily || row.completely || 0;
+      const hours = Math.round(seconds / 3600);
+      if (row.game_id && hours > 0) hoursById.set(String(row.game_id), hours);
+    }
+  } catch (err) {
+    console.warn('[IGDB] Time-to-beat lookup failed; playtime will be unknown:', err);
+  }
+  return hoursById;
+}
+
+function normalizeIgdbGame(game: any, playtimeHours = 0): CatalogGame {
   const genresStr = Array.isArray(game.genres)
     ? game.genres.map((g: any) => g.name).filter(Boolean).join(', ')
     : '';
@@ -124,7 +156,7 @@ function normalizeIgdbGame(game: any): CatalogGame {
     platforms: platformsStr || 'PC',
     cover_image_url: buildCoverUrl(game.cover?.image_id),
     release_date: releaseDate,
-    playtime: Math.floor(Math.random() * 25) + 15, // Realistic estimated playtime hours
+    playtime: playtimeHours, // Real IGDB time-to-beat hours (0 = unknown)
     age_rating: game.age_ratings?.[0]?.rating_cover_url ? 'ESRB: Teen' : null,
     difficulty: resolveDifficultyFromTitle(game.name),
     rating: normalizedRating,
@@ -136,9 +168,12 @@ export async function browseGamesFromIgdb(
   genreSlug: string,
   page = 1,
   pageSize = 20,
-  _options: FilterOptions = {}
+  options: FilterOptions = {}
 ): Promise<CatalogResponse> {
-  const offset = (page - 1) * pageSize;
+  // Over-fetch when a playtime filter is active so filtering doesn't leave short pages.
+  // Each page maps to its own fixed window of `fetchSize` raw results, so pages never overlap.
+  const fetchSize = options.playtime ? Math.min(pageSize * 3, 100) : pageSize;
+  const offset = (page - 1) * fetchSize;
   const genreId = IGDB_GENRE_MAP[genreSlug.toLowerCase().trim()];
 
   let whereClause = 'version_parent = null & cover.image_id != null';
@@ -150,19 +185,24 @@ export async function browseGamesFromIgdb(
     fields name, summary, cover.image_id, genres.name, platforms.name, total_rating, rating, first_release_date;
     where ${whereClause};
     sort total_rating_count desc;
-    limit ${pageSize};
+    limit ${fetchSize};
     offset ${offset};
   `;
 
   const results = await queryIgdb('games', query);
+  const hoursById = await fetchPlaytimeHours(results.map((g: any) => g.id));
+  const games = results
+    .map((g: any) => normalizeIgdbGame(g, hoursById.get(String(g.id)) ?? 0))
+    .filter((g: CatalogGame) => matchesPlaytimeRange(g.playtime, options.playtime))
+    .slice(0, pageSize);
 
   return {
-    games: results.map(normalizeIgdbGame),
+    games,
     pagination: {
       page,
       pageSize,
       total: 500,
-      hasMore: results.length === pageSize,
+      hasMore: results.length === fetchSize,
       hasPrev: page > 1,
     },
   };
@@ -172,28 +212,34 @@ export async function searchGamesFromIgdb(
   queryStr: string,
   page = 1,
   pageSize = 20,
-  _options: FilterOptions = {}
+  options: FilterOptions = {}
 ): Promise<CatalogResponse> {
-  const offset = (page - 1) * pageSize;
+  const fetchSize = options.playtime ? Math.min(pageSize * 3, 100) : pageSize;
+  const offset = (page - 1) * fetchSize;
   const sanitizedQuery = queryStr.replace(/"/g, '\\"');
 
   const query = `
     search "${sanitizedQuery}";
     fields name, summary, cover.image_id, genres.name, platforms.name, total_rating, rating, first_release_date;
     where version_parent = null;
-    limit ${pageSize};
+    limit ${fetchSize};
     offset ${offset};
   `;
 
   const results = await queryIgdb('games', query);
+  const hoursById = await fetchPlaytimeHours(results.map((g: any) => g.id));
+  const games = results
+    .map((g: any) => normalizeIgdbGame(g, hoursById.get(String(g.id)) ?? 0))
+    .filter((g: CatalogGame) => matchesPlaytimeRange(g.playtime, options.playtime))
+    .slice(0, pageSize);
 
   return {
-    games: results.map(normalizeIgdbGame),
+    games,
     pagination: {
       page,
       pageSize,
       total: results.length,
-      hasMore: results.length === pageSize,
+      hasMore: results.length === fetchSize,
       hasPrev: page > 1,
     },
   };
@@ -212,7 +258,8 @@ export async function getGameDetailsFromIgdb(gameId: string) {
   }
 
   const game = results[0];
-  const normalized = normalizeIgdbGame(game);
+  const hoursById = await fetchPlaytimeHours([game.id]);
+  const normalized = normalizeIgdbGame(game, hoursById.get(String(game.id)) ?? 0);
 
   return {
     ...normalized,
