@@ -75,6 +75,8 @@ export interface FilterOptions {
 
 const RAWG_BASE_URL = 'https://api.rawg.io/api';
 const RAWG_API_KEY = process.env.RAWG_API_KEY;
+// Fail fast so the IGDB fallback (and the UI) never hangs on a stalled RAWG request
+const RAWG_TIMEOUT_MS = 6000;
 
 if (!RAWG_API_KEY) {
   throw new Error('Missing RAWG API key.');
@@ -179,7 +181,9 @@ const getCatalogPage = async (
     params.set('exclude_adult', 'true');
   }
 
-  const response = await fetch(`${RAWG_BASE_URL}/games?${params}`);
+  const response = await fetch(`${RAWG_BASE_URL}/games?${params}`, {
+    signal: AbortSignal.timeout(RAWG_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`RAWG API request failed with status ${response.status}`);
   }
@@ -324,7 +328,7 @@ export const browseGames = async (
 export const getGameDetails = async (gameId: string) => {
   try {
     const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(RAWG_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`RAWG API request failed with status ${response.status}`);
     }

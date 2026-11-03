@@ -64,6 +64,7 @@ export default function HomeScreen({
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -114,12 +115,18 @@ export default function HomeScreen({
       description: 'Loading detailed game information...',
     });
     setSavedStatus(cardItem.library_status || null);
+    setStatusError(null);
     setModalLoading(true);
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const externalId = cardItem.external_api_id || cardItem.id;
-      const res = await fetch(`${baseUrl}/games/${externalId}`);
+      // Don't let a slow metadata provider leave the modal spinning forever
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const res = await fetch(`${baseUrl}/games/${externalId}`, { signal: controller.signal }).finally(() =>
+        clearTimeout(timer)
+      );
       if (res.ok) {
         const fullDetails = await res.json();
         setSelectedGame((prev: any) => ({
@@ -147,6 +154,41 @@ export default function HomeScreen({
 
     if (!selectedGame) return;
 
+    const extId = String(selectedGame.external_api_id || selectedGame.id);
+    const previousStatus = savedStatus;
+    const wasInLibrary = userLibraryGames.some((g) => String(g.external_api_id || g.id) === extId);
+    if (previousStatus === status) return;
+
+    // Optimistic update: the pill and the My Library carousel react immediately
+    setStatusError(null);
+    setSavedStatus(status);
+    setUserLibraryGames((prev) => {
+      if (prev.some((g) => String(g.external_api_id || g.id) === extId)) {
+        return prev.map((g) =>
+          String(g.external_api_id || g.id) === extId ? { ...g, library_status: status } : g
+        );
+      }
+      return [...prev, { ...selectedGame, library_status: status }];
+    });
+
+    // Send everything we already know so the server does not have to wait on an
+    // external metadata lookup just to change a status.
+    const toList = (value: any): string[] =>
+      Array.isArray(value)
+        ? value.map((v) => (typeof v === 'string' ? v : v?.name || '')).filter(Boolean)
+        : typeof value === 'string'
+        ? value.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    const uniq = (list: string[]) => [...new Set(list.map((s) => s.trim()))].filter(Boolean);
+    const genres = uniq(toList(selectedGame.genres));
+    const platforms = uniq(toList(selectedGame.platforms));
+    const playtime = Number(selectedGame.playtime);
+    const score = Number(selectedGame.rawg_rating ?? selectedGame.rating);
+    const description =
+      selectedGame.description && !String(selectedGame.description).startsWith('Loading detailed')
+        ? selectedGame.description
+        : null;
+
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const res = await fetch(`${baseUrl}/library`, {
@@ -160,36 +202,45 @@ export default function HomeScreen({
           game: {
             id: selectedGame.external_api_id || selectedGame.id,
             name: selectedGame.title,
-            description_raw: selectedGame.description,
-            background_image: selectedGame.cover_image_url,
-            cover_image_url: selectedGame.cover_image_url,
-            released: selectedGame.release_date,
-            playtime: selectedGame.playtime,
-            genres: Array.isArray(selectedGame.genres)
-              ? selectedGame.genres.map((name: string) => ({ name }))
-              : [{ name: 'Action' }],
-            platforms: Array.isArray(selectedGame.platforms)
-              ? selectedGame.platforms.map((name: string) => ({ platform: { name } }))
-              : [{ platform: { name: 'PC' } }],
+            description_raw: description,
+            background_image: selectedGame.cover_image_url || null,
+            cover_image_url: selectedGame.cover_image_url || null,
+            released: selectedGame.release_date || null,
+            playtime: Number.isFinite(playtime) && playtime > 0 ? Math.round(playtime) : null,
+            difficulty: ['Easy', 'Medium', 'Hard', 'Variable'].includes(selectedGame.difficulty)
+              ? selectedGame.difficulty
+              : null,
+            rawg_rating: Number.isFinite(score) && score > 0 && score <= 5 ? score : null,
+            genres: (genres.length ? genres : ['Action']).map((name) => ({ name })),
+            platforms: (platforms.length ? platforms : ['PC']).map((name) => ({ platform: { name } })),
           },
         }),
       });
 
-      if (!res.ok) throw new Error(`Library save failed (${res.status})`);
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${detail ? ` - ${detail.slice(0, 160)}` : ''}`);
+      }
       const saved = await res.json();
-      setSavedStatus(status);
-      const extId = String(selectedGame.external_api_id || selectedGame.id);
-      setUserLibraryGames((prev) => {
-        const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
-        if (exists) {
-          return prev.map((g) =>
-            String(g.external_api_id || g.id) === extId ? { ...g, game_id: saved.game_id, library_status: status } : g
-          );
-        }
-        return [...prev, { ...selectedGame, game_id: saved.game_id, library_status: status }];
-      });
-    } catch (err) {
+      setUserLibraryGames((prev) =>
+        prev.map((g) =>
+          String(g.external_api_id || g.id) === extId
+            ? { ...g, game_id: saved.game_id, library_status: status }
+            : g
+        )
+      );
+    } catch (err: any) {
       console.warn('Failed to save to library:', err);
+      // Roll back the optimistic change
+      setSavedStatus(previousStatus);
+      setUserLibraryGames((prev) =>
+        wasInLibrary
+          ? prev.map((g) =>
+              String(g.external_api_id || g.id) === extId ? { ...g, library_status: previousStatus } : g
+            )
+          : prev.filter((g) => String(g.external_api_id || g.id) !== extId)
+      );
+      setStatusError(`Couldn't update status (${err?.message || 'network error'}).`);
     }
   };
 
@@ -516,7 +567,9 @@ export default function HomeScreen({
 
                 <Text style={styles.modalSectionLabel}>Genres</Text>
                 <Text style={styles.modalBodyText}>
-                  {Array.isArray(selectedGame.genres) ? selectedGame.genres.join(', ') : selectedGame.genre || 'Action'}
+                  {Array.isArray(selectedGame.genres)
+                    ? [...new Set(selectedGame.genres)].join(', ')
+                    : selectedGame.genre || 'Action'}
                 </Text>
 
                 <Text style={styles.modalSectionLabel}>Platforms</Text>
@@ -565,6 +618,7 @@ export default function HomeScreen({
                         );
                       })}
                     </View>
+                    {statusError ? <Text style={styles.statusErrorText}>{statusError}</Text> : null}
                   </>
                 ) : (
                   <Pressable
@@ -869,6 +923,7 @@ const styles = StyleSheet.create({
   },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
+  statusErrorText: { color: colors.dangerText, fontSize: 12, marginTop: 8 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: {
     backgroundColor: colors.surface,

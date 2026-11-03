@@ -669,24 +669,11 @@ export default function ChatModal({
 
                         {(() => {
                           const diff = resolveDifficultyBadge(selectedGameForModal.difficulty);
-                          const totalLabel = selectedGameForModal.playtime
-                            ? `~${selectedGameForModal.playtime}h total`
-                            : '~10h total';
                           return (
                             <View style={styles.modalBadgesRow}>
                               <View style={[styles.modalMetricPill, diff.style]}>
                                 <Text style={[styles.modalMetricText, diff.textStyle]}>
                                   {diff.icon} {diff.label}
-                                </Text>
-                              </View>
-                              <View style={styles.modalMetricPill}>
-                                <Text style={[styles.modalMetricText, { color: colors.accentSky }]}>
-                                  ⏱ ~{selectedGameForModal.sessionLength} session
-                                </Text>
-                              </View>
-                              <View style={styles.modalMetricPill}>
-                                <Text style={[styles.modalMetricText, { color: colors.warning }]}>
-                                  ⏳ {totalLabel}
                                 </Text>
                               </View>
                             </View>

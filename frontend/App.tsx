@@ -202,6 +202,7 @@ export default function App() {
         <CatalogScreen
           authToken={authToken}
           onNavigateBack={() => setCurrentScreen('home')}
+          onNavigateToLibrary={() => setCurrentScreen('library')}
           onRequireAuth={handleOpenLogin}
         />
       )}
@@ -247,8 +248,10 @@ export default function App() {
                 <View style={styles.assistantCoreDot} />
               </View>
               {hovered && (
-                <View style={styles.chatFabTooltip} pointerEvents="none">
-                  <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
+                <View style={styles.chatFabTooltipWrap} pointerEvents="none">
+                  <View style={styles.chatFabTooltip}>
+                    <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
+                  </View>
                 </View>
               )}
             </>
@@ -315,10 +318,17 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.08 }],
     boxShadow: '0 10px 24px rgba(79, 70, 229, 0.6)',
   } as any,
-  chatFabTooltip: {
+  // Full-height strip beside the FAB so the tooltip is vertically centred on it
+  // (and can never run off the bottom of the screen). max-content stops text wrapping.
+  chatFabTooltipWrap: {
     position: 'absolute',
+    top: 0,
+    bottom: 0,
     right: 68,
-    top: 13,
+    justifyContent: 'center',
+    width: 'max-content',
+  } as any,
+  chatFabTooltip: {
     backgroundColor: colors.surfaceModal,
     borderWidth: 1,
     borderColor: colors.primaryLight,
@@ -326,13 +336,13 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 8,
     boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)',
-    whiteSpace: 'nowrap',
   } as any,
   chatFabTooltipText: {
     color: colors.textPrimary,
     fontSize: 12,
     fontWeight: '600',
-  },
+    whiteSpace: 'nowrap',
+  } as any,
   assistantAvatarCircle: {
     width: 32,
     height: 32,

@@ -59,6 +59,7 @@ export default function LibraryScreen({
   const [isLoading, setIsLoading] = useState<boolean>(!initialMockGames);
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -128,22 +129,56 @@ export default function LibraryScreen({
     }
   };
 
+  // Build a complete game payload from what the library already knows, so the server
+  // can just flip the status without re-fetching (and possibly mixing in) outside metadata.
+  const buildGamePayload = (g: LibraryGame) => {
+    const splitList = (value?: string) =>
+      (value || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const genres = splitList(g.genres).map((name) => ({ name }));
+    const platforms = splitList(g.platforms).map((name) => ({ platform: { name } }));
+    const playtime = Number(g.playtime);
+    const rating = Number(g.rawg_rating);
+
+    return {
+      id: g.external_api_id,
+      name: g.title,
+      description_raw: g.description || null,
+      background_image:
+        g.cover_image_url && g.cover_image_url.length <= 500 ? g.cover_image_url : null,
+      cover_image_url:
+        g.cover_image_url && g.cover_image_url.length <= 500 ? g.cover_image_url : null,
+      playtime: Number.isFinite(playtime) && playtime > 0 ? Math.round(playtime) : null,
+      difficulty: ['Easy', 'Medium', 'Hard', 'Variable'].includes(g.difficulty || '')
+        ? g.difficulty
+        : null,
+      rawg_rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : null,
+      ...(genres.length ? { genres } : {}),
+      ...(platforms.length ? { platforms } : {}),
+    };
+  };
+
   const handleUpdateStatus = async (gameId: number, nextStatus: LibraryStatus) => {
     const target = games.find((g) => g.game_id === gameId);
-    if (!target) return;
+    if (!target || target.status === nextStatus) return;
 
+    setStatusError(null);
+
+    // Optimistic update so the card moves immediately
     setGames((prev) =>
       prev.map((g) => (g.game_id === gameId ? { ...g, status: nextStatus } : g))
     );
-    if (selectedGame?.game_id === gameId) {
-      setSelectedGame({ ...selectedGame, status: nextStatus });
-    }
+    setSelectedGame((prev) =>
+      prev && prev.game_id === gameId ? { ...prev, status: nextStatus } : prev
+    );
 
     if (initialMockGames || !authToken) return;
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      await fetch(`${baseUrl}/library`, {
+      const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -151,15 +186,19 @@ export default function LibraryScreen({
         },
         body: JSON.stringify({
           status: nextStatus,
-          game: {
-            id: target.external_api_id,
-            name: target.title,
-          },
+          game: buildGamePayload(target),
         }),
       });
-    } catch (err) {
+
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${detail ? ` - ${detail.slice(0, 160)}` : ''}`);
+      }
+    } catch (err: any) {
       console.warn('Failed to update status:', err);
-      fetchLibrary();
+      const label = COLUMNS.find((c) => c.key === nextStatus)?.title || nextStatus;
+      setStatusError(`Couldn't move "${target.title}" to ${label} (${err?.message || 'network error'}).`);
+      fetchLibrary(); // roll back to the server's truth
     }
   };
 
@@ -193,6 +232,16 @@ export default function LibraryScreen({
         <Text style={styles.headerTitle}>Your Library</Text>
         <Text style={styles.gameCount}>{games.length} Games</Text>
       </View>
+
+      {statusError ? (
+        <Pressable
+          style={({ hovered }: any) => [styles.errorBanner, hovered && styles.errorBannerHover]}
+          onPress={() => setStatusError(null)}
+        >
+          <Text style={styles.errorBannerText}>{statusError}</Text>
+          <Text style={styles.errorBannerDismiss}>✕</Text>
+        </Pressable>
+      ) : null}
 
       {isLoading ? (
         <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
@@ -471,16 +520,6 @@ export default function LibraryScreen({
                         {diffBadge.icon} {diffBadge.label}
                       </Text>
                     </View>
-                    <View style={styles.modalMetricPill}>
-                      <Text style={[styles.modalMetricText, { color: colors.accentSky }]}>
-                        ⏱ ~{sessionTime} session
-                      </Text>
-                    </View>
-                    <View style={styles.modalMetricPill}>
-                      <Text style={[styles.modalMetricText, { color: colors.warning }]}>
-                        ⏳ {totalPlaytimeStr}
-                      </Text>
-                    </View>
                   </View>
 
                   <Text style={styles.sectionLabel}>Time Commitment</Text>
@@ -590,6 +629,24 @@ const styles = StyleSheet.create({
   backBtnText: { color: colors.linkText, fontSize: 15, fontWeight: '600' },
   headerTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary },
   gameCount: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerBg,
+    cursor: 'pointer',
+  } as any,
+  errorBannerHover: { backgroundColor: colors.dangerBgHover } as any,
+  errorBannerText: { color: colors.dangerText, fontSize: 12, fontWeight: '600', flex: 1 },
+  errorBannerDismiss: { color: colors.dangerText, fontSize: 12, fontWeight: 'bold' },
   kanbanBoardContainer: {
     flex: 1,
     flexDirection: 'row',

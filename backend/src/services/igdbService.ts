@@ -10,6 +10,7 @@ import {
 const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID;
 const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET;
 const IGDB_BASE_URL = 'https://api.igdb.com/v4';
+const IGDB_TIMEOUT_MS = 6000;
 
 let cachedToken: string | null = null;
 let tokenExpiresAt = 0;
@@ -36,6 +37,7 @@ async function getTwitchAppToken(): Promise<string | null> {
 
     const res = await fetch(`https://id.twitch.tv/oauth2/token?${params.toString()}`, {
       method: 'POST',
+      signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -70,6 +72,7 @@ async function queryIgdb(endpoint: string, queryBody: string): Promise<any[]> {
       Accept: 'application/json',
     },
     body: queryBody,
+    signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
   });
 
   if (!res.ok) {

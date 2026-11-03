@@ -1,5 +1,15 @@
 import { CatalogGameCardItem } from '../types/schema';
 
+const dedupe = (list: string[]): string[] => {
+  const seen = new Set<string>();
+  return list.filter((item) => {
+    const key = item.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
 export function normalizeToGameCard(raw: any): CatalogGameCardItem {
   if (!raw) {
     return {
@@ -54,8 +64,8 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     title: raw.title || raw.name || 'Untitled Game',
     description: raw.description || raw.description_raw || null,
     cover_image_url: raw.cover_image_url || raw.background_image || null,
-    genres: parsedGenres,
-    platforms: parsedPlatforms,
+    genres: dedupe(parsedGenres),
+    platforms: dedupe(parsedPlatforms),
     release_date: raw.release_date || raw.released || null,
     playtime: raw.average_playtime_hours ?? raw.avg_session_minutes ?? raw.playtime ?? null,
     age_rating: raw.age_rating || raw.esrb_rating?.name || null,

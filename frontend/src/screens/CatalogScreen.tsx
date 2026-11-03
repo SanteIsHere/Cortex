@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   FlatList,
   Image,
   ActivityIndicator,
@@ -15,6 +14,37 @@ import {
   Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
+
+/**
+ * Drop-in replacement for TouchableOpacity that adds web hover feedback.
+ * - `hoverStyle` is applied while the pointer is over the element (default: subtle indigo highlight)
+ * - nothing happens on hover while `disabled`
+ */
+interface HoverTouchableProps {
+  style?: any;
+  hoverStyle?: any;
+  disabled?: boolean;
+  onPress?: (e: any) => void;
+  accessibilityLabel?: string;
+  children?: React.ReactNode;
+}
+
+function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: HoverTouchableProps) {
+  return (
+    <Pressable
+      {...rest}
+      disabled={disabled}
+      style={({ hovered, pressed }: any) => [
+        styles.hoverBase,
+        style,
+        hovered && !disabled && (hoverStyle || styles.hoverDefault),
+        pressed && !disabled && styles.pressedState,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -575,9 +605,13 @@ export default function CatalogScreen({
       <View style={styles.container}>
         {/* Top Header */}
         <View style={styles.topHeader}>
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backButton}>
+          <HoverTouchable
+            onPress={onNavigateBack}
+            style={styles.backButton}
+            hoverStyle={styles.backHover}
+          >
             <Text style={styles.backButtonText}>‹ Back</Text>
-          </TouchableOpacity>
+          </HoverTouchable>
           <Text style={styles.pageTitle}>Discovery Catalog</Text>
           <View style={{ width: 48 }} />
         </View>
@@ -590,21 +624,32 @@ export default function CatalogScreen({
                 <Text style={styles.brandTitle}>The Cortex</Text>
 
                 <Text style={styles.navHeading}>DISCOVER</Text>
-                <TouchableOpacity style={[styles.navItem, styles.navItemActive]}>
+                <HoverTouchable
+                  style={[styles.navItem, styles.navItemActive]}
+                  hoverStyle={styles.navItemHover}
+                >
                   <Text style={[styles.navText, styles.navTextActive]}>Browse Games</Text>
-                </TouchableOpacity>
+                </HoverTouchable>
 
                 {onNavigateToChat && (
-                  <TouchableOpacity style={styles.navItem} onPress={onNavigateToChat}>
+                  <HoverTouchable
+                    style={styles.navItem}
+                    onPress={onNavigateToChat}
+                    hoverStyle={styles.navItemHover}
+                  >
                     <Text style={styles.navText}>Recommendations</Text>
-                  </TouchableOpacity>
+                  </HoverTouchable>
                 )}
 
-                <TouchableOpacity style={styles.navItem} onPress={handleLibraryClick}>
+                <HoverTouchable
+                  style={styles.navItem}
+                  onPress={handleLibraryClick}
+                  hoverStyle={styles.navItemHover}
+                >
                   <Text style={styles.navText}>
                     {authToken ? 'My Library' : 'My Library 🔒'}
                   </Text>
-                </TouchableOpacity>
+                </HoverTouchable>
 
                 {/* Minimum Rating Filters */}
                 <Text style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
@@ -612,9 +657,10 @@ export default function CatalogScreen({
                   {RATING_FILTERS.map((rf) => {
                     const isSelected = selectedRating === rf.value;
                     return (
-                      <TouchableOpacity
+                      <HoverTouchable
                         key={rf.value}
                         style={[styles.smallPill, isSelected && styles.smallPillActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                         onPress={() => {
                           setCurrentPage(1);
                           setSelectedRating(rf.value);
@@ -628,7 +674,7 @@ export default function CatalogScreen({
                         >
                           {isSelected ? `✓ ${rf.label}` : rf.label}
                         </Text>
-                      </TouchableOpacity>
+                      </HoverTouchable>
                     );
                   })}
                 </View>
@@ -639,9 +685,10 @@ export default function CatalogScreen({
                   {PLATFORM_FILTERS.map((plat) => {
                     const isSelected = selectedPlatform === plat;
                     return (
-                      <TouchableOpacity
+                      <HoverTouchable
                         key={plat}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                         onPress={() => {
                           setCurrentPage(1);
                           setSelectedPlatform(plat);
@@ -655,7 +702,7 @@ export default function CatalogScreen({
                         >
                           {isSelected ? `✓ ${plat}` : plat}
                         </Text>
-                      </TouchableOpacity>
+                      </HoverTouchable>
                     );
                   })}
                 </View>
@@ -666,9 +713,10 @@ export default function CatalogScreen({
                   {DIFFICULTY_FILTERS.map((diff) => {
                     const isSelected = selectedDifficulty === diff;
                     return (
-                      <TouchableOpacity
+                      <HoverTouchable
                         key={diff}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                         onPress={() => {
                           setCurrentPage(1);
                           setSelectedDifficulty(diff);
@@ -682,7 +730,7 @@ export default function CatalogScreen({
                         >
                           {isSelected ? `✓ ${diff}` : diff}
                         </Text>
-                      </TouchableOpacity>
+                      </HoverTouchable>
                     );
                   })}
                 </View>
@@ -693,9 +741,10 @@ export default function CatalogScreen({
                   {GENRE_LIST.map((genre) => {
                     const isSelected = selectedGenre === genre;
                     return (
-                      <TouchableOpacity
+                      <HoverTouchable
                         key={genre}
                         style={[styles.genreItem, isSelected && styles.genreItemActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                         onPress={() => {
                           setSearchQuery('');
                           setActiveSearch('');
@@ -711,14 +760,18 @@ export default function CatalogScreen({
                         >
                           {isSelected ? `✓ ${genre}` : genre}
                         </Text>
-                      </TouchableOpacity>
+                      </HoverTouchable>
                     );
                   })}
                 </View>
 
-                <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+                <HoverTouchable
+                  onPress={onNavigateBack}
+                  style={styles.backBtn}
+                  hoverStyle={styles.backHover}
+                >
                   <Text style={styles.backBtnText}>‹ Back</Text>
-                </TouchableOpacity>
+                </HoverTouchable>
                 <View style={{ height: 32 }} />
               </ScrollView>
             </View>
@@ -732,14 +785,15 @@ export default function CatalogScreen({
             {/* Search Bar Row with Hamburger Toggle */}
             <View style={styles.searchBarRow}>
               {/* Hamburger Sidebar Toggle */}
-              <TouchableOpacity
+              <HoverTouchable
                 style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
+                hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => setIsSidebarOpen((prev) => !prev)}
                 accessibilityLabel="Toggle sidebar filters"
               >
                 <Text style={styles.hamburgerIcon}>{isSidebarOpen ? '◀' : '☰'}</Text>
                 <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
-              </TouchableOpacity>
+              </HoverTouchable>
 
               <View style={styles.searchInputWrap}>
                 <TextInput
@@ -752,25 +806,34 @@ export default function CatalogScreen({
                   returnKeyType="search"
                 />
                 {searchQuery.length > 0 && (
-                  <TouchableOpacity onPress={() => setSearchQuery('')}>
+                  <HoverTouchable
+                    onPress={() => setSearchQuery('')}
+                    style={styles.clearSearchBtn}
+                    hoverStyle={styles.clearSearchBtnHover}
+                  >
                     <Text style={styles.clearSearchIcon}>✕</Text>
-                  </TouchableOpacity>
+                  </HoverTouchable>
                 )}
               </View>
 
-              <TouchableOpacity style={styles.searchBtn} onPress={handleSearchSubmit}>
+              <HoverTouchable
+                style={styles.searchBtn}
+                onPress={handleSearchSubmit}
+                hoverStyle={styles.searchBtnHover}
+              >
                 <Text style={styles.searchBtnText}>Search</Text>
-              </TouchableOpacity>
+              </HoverTouchable>
 
-              <TouchableOpacity style={styles.resetBtn} onPress={handleResetFilters}>
+              <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
                 <Text style={styles.resetBtnText}>Reset</Text>
-              </TouchableOpacity>
+              </HoverTouchable>
             </View>
 
             {/* Content Filters (SFW, Official, Playtimes) */}
             <View style={styles.filterTogglesRow}>
-              <TouchableOpacity
+              <HoverTouchable
                 style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+                hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => {
                   setExcludeAdult(!excludeAdult);
                   setCurrentPage(1);
@@ -779,10 +842,11 @@ export default function CatalogScreen({
                 <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
                   {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
                 </Text>
-              </TouchableOpacity>
+              </HoverTouchable>
 
-              <TouchableOpacity
+              <HoverTouchable
                 style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+                hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => {
                   setOfficialOnly(!officialOnly);
                   setCurrentPage(1);
@@ -791,14 +855,15 @@ export default function CatalogScreen({
                 <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
                   {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
                 </Text>
-              </TouchableOpacity>
+              </HoverTouchable>
 
               {PLAYTIME_FILTERS.map((pt) => {
                 const isSelected = playtimeFilter === pt.value;
                 return (
-                  <TouchableOpacity
+                  <HoverTouchable
                     key={pt.label}
                     style={[styles.togglePill, isSelected && styles.togglePillActive]}
+                    hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                     onPress={() => {
                       setPlaytimeFilter(pt.value);
                       setCurrentPage(1);
@@ -807,7 +872,7 @@ export default function CatalogScreen({
                     <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
                       {pt.label}
                     </Text>
-                  </TouchableOpacity>
+                  </HoverTouchable>
                 );
               })}
             </View>
@@ -843,9 +908,13 @@ export default function CatalogScreen({
             ) : errorMsg ? (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{errorMsg}</Text>
-                <TouchableOpacity style={styles.retryBtn} onPress={fetchCatalogGames}>
+                <HoverTouchable
+                  style={styles.retryBtn}
+                  onPress={fetchCatalogGames}
+                  hoverStyle={styles.retryBtnHover}
+                >
                   <Text style={styles.retryText}>Try Again</Text>
-                </TouchableOpacity>
+                </HoverTouchable>
               </View>
             ) : games.length === 0 ? (
               <View style={styles.centerBox}>
@@ -996,23 +1065,23 @@ export default function CatalogScreen({
 
             {/* Pagination Controls */}
             <View style={styles.paginationRow}>
-              <TouchableOpacity
+              <HoverTouchable
                 style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
                 disabled={!hasPrev || currentPage === 1 || isLoading}
                 onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
               >
                 <Text style={styles.pageBtnText}>‹ Previous</Text>
-              </TouchableOpacity>
+              </HoverTouchable>
 
               <Text style={styles.pageIndicator}>Page {currentPage}</Text>
 
-              <TouchableOpacity
+              <HoverTouchable
                 style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
                 disabled={!hasMore || isLoading}
                 onPress={() => setCurrentPage((p) => p + 1)}
               >
                 <Text style={styles.pageBtnText}>Next ›</Text>
-              </TouchableOpacity>
+              </HoverTouchable>
             </View>
           </View>
         </View>
@@ -1032,9 +1101,13 @@ export default function CatalogScreen({
                     <Text style={styles.modalTitle} numberOfLines={1}>
                       {selectedGame.title}
                     </Text>
-                    <TouchableOpacity onPress={() => setSelectedGame(null)}>
+                    <HoverTouchable
+                      onPress={() => setSelectedGame(null)}
+                      style={styles.modalCloseBtn}
+                      hoverStyle={styles.modalCloseBtnHover}
+                    >
                       <Text style={styles.modalCloseText}>✕</Text>
-                    </TouchableOpacity>
+                    </HoverTouchable>
                   </View>
 
                   <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
@@ -1103,9 +1176,10 @@ export default function CatalogScreen({
                           {STATUS_OPTIONS.map((opt) => {
                             const isSelected = savedStatus === opt.value;
                             return (
-                              <TouchableOpacity
+                              <HoverTouchable
                                 key={opt.value}
                                 style={[styles.statusPill, isSelected && styles.statusPillSelected]}
+                                hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                                 onPress={() => handleSaveToLibrary(opt.value)}
                               >
                                 <Text
@@ -1116,19 +1190,23 @@ export default function CatalogScreen({
                                 >
                                   {isSelected ? `✓ ${opt.label}` : opt.label}
                                 </Text>
-                              </TouchableOpacity>
+                              </HoverTouchable>
                             );
                           })}
                         </View>
 
                         {savedStatus && (
-                          <TouchableOpacity style={styles.removeBtn} onPress={handleRemoveFromLibrary}>
+                          <HoverTouchable
+                            style={styles.removeBtn}
+                            onPress={handleRemoveFromLibrary}
+                            hoverStyle={styles.removeBtnHover}
+                          >
                             <Text style={styles.removeBtnText}>🗑 Remove from Library</Text>
-                          </TouchableOpacity>
+                          </HoverTouchable>
                         )}
                       </>
                     ) : (
-                      <TouchableOpacity
+                      <HoverTouchable
                         style={styles.guestStatusPrompt}
                         onPress={() => {
                           setSelectedGame(null);
@@ -1138,7 +1216,7 @@ export default function CatalogScreen({
                         <Text style={styles.guestPromptText}>
                           🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
                         </Text>
-                      </TouchableOpacity>
+                      </HoverTouchable>
                     )}
                   </ScrollView>
                 </View>
@@ -1467,6 +1545,32 @@ const styles = StyleSheet.create({
   pageBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold' },
   pageIndicator: { color: colors.textMuted, fontSize: 12 },
 
+  // ---- Shared hover / press feedback ----
+  hoverBase: { cursor: 'pointer', transitionDuration: '150ms' } as any,
+  hoverDefault: { borderColor: colors.linkText, backgroundColor: colors.surfaceHover } as any,
+  hoverActive: { borderColor: colors.linkText, transform: [{ translateY: -1 }] } as any,
+  pressedState: { opacity: 0.85 },
+  backHover: { backgroundColor: colors.surface, transform: [{ translateX: -2 }] } as any,
+  navItemHover: { backgroundColor: colors.surfaceHover } as any,
+  searchBtnHover: {
+    backgroundColor: colors.primaryHover,
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.45)',
+  } as any,
+  retryBtnHover: { backgroundColor: colors.primaryHover } as any,
+  removeBtnHover: { backgroundColor: colors.dangerBgHover } as any,
+  clearSearchBtn: { borderRadius: 10 },
+  clearSearchBtnHover: { backgroundColor: colors.surfaceHover } as any,
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] } as any,
+
   modalBackdrop: {
     flex: 1,
     backgroundColor: colors.overlayModal,
@@ -1490,7 +1594,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: colors.textMuted, fontSize: 18, fontWeight: 'bold', padding: 4 },
+  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
   modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
 
   modalScoreDiffRow: {

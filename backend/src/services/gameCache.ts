@@ -40,7 +40,14 @@ export async function prepareGame(input: unknown, fetchMetadata: MetadataFetcher
     !game.platforms?.length
   ) {
     try {
-      details = (await fetchMetadata(game.id)) || {};
+      // Never let a slow metadata provider block saving to the library
+      details =
+        (await Promise.race([
+          fetchMetadata(game.id),
+          new Promise<Record<string, any>>((_, reject) =>
+            setTimeout(() => reject(new Error('Metadata lookup timed out')), 5000)
+          ),
+        ])) || {};
     } catch {
       /* allow partial cache */
     }
