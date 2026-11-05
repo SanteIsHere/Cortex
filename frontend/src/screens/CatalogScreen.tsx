@@ -67,6 +67,7 @@ interface DetailedGame extends CatalogGame {
   developers?: string;
 }
 
+
 interface CatalogScreenProps {
   authToken: string | null;
   onNavigateBack: () => void;

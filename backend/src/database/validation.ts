@@ -103,3 +103,11 @@ export const libraryInput = z.object({
 });
 
 export type GameInput = z.infer<typeof gameInputSchema>;
+
+
+
+export const reviewInput = z.object({
+  rating: z.number().int().min(1).max(5),
+  reviewText: z.string().trim().min(1).max(5000),
+  isReviewPublic: z.boolean().default(true),
+});

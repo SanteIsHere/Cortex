@@ -3,6 +3,9 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
+  TextInput,
+  FlatList,
+  TouchableOpacity,
   Image,
   ActivityIndicator,
   SafeAreaView,
@@ -33,6 +36,8 @@ export interface LibraryGame {
   difficulty?: string | null;
   status: LibraryStatus;
   rating?: number | null;
+  review_text?: string | null;
+  is_review_public?: boolean | number;
   user_rating?: number | null;
   rawg_rating?: number | null;
 }
@@ -93,10 +98,10 @@ export default function LibraryScreen({
   const [games, setGames] = useState<LibraryGame[]>(initialMockGames || []);
   const [isLoading, setIsLoading] = useState<boolean>(!initialMockGames);
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
-  const [modalLoading, setModalLoading] = useState<boolean>(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  // UI-only personal ratings keyed by game_id (null = cleared). Overrides the server value.
-  const [userRatings, setUserRatings] = useState<Record<number, number | null>>({});
+  const [reviewRating, setReviewRating] = useState<number>(0);
+  const [reviewText, setReviewText] = useState<string>('');
+  const [isReviewPublic, setIsReviewPublic] = useState<boolean>(true);
+
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -272,6 +277,66 @@ export default function LibraryScreen({
     }
   };
 
+  
+const handleEditGame = (game: LibraryGame) => {
+  setSelectedGame(game);
+  setReviewRating(game.rating ?? 0);
+  setReviewText(game.review_text ?? '');
+  setIsReviewPublic(Boolean(game.is_review_public ?? true));
+};
+
+
+const handleSaveReview = async () => {
+  if (!selectedGame || !authToken) return;
+
+  if (reviewRating < 1 || reviewRating > 5) {
+    alert('Please select a star rating between 1 and 5.');
+    return;
+  }
+
+  if (!reviewText.trim()) {
+    alert('Please write a review before saving.');
+    return;
+  }
+
+  try {
+    const baseUrl =
+      process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+    const res = await fetch(
+      `${baseUrl}/reviews/${selectedGame.game_id}`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          rating: reviewRating,
+          reviewText: reviewText.trim(),
+          isReviewPublic,
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      throw new Error(`Failed to save review (${res.status})`);
+    }
+
+    await fetchLibrary();
+    setSelectedGame(null);
+    alert('Review saved successfully!');
+  } catch (error) {
+    console.warn('Failed to save review:', error);
+    alert('Could not save your review. Please try again.');
+  }
+};
+
+
+  const filteredGames = games.filter((g) =>
+    activeFilter === 'all' ? true : g.status === activeFilter
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
@@ -340,6 +405,15 @@ export default function LibraryScreen({
                         ? `~${game.playtime}h total`
                         : '~10h total';
 
+                {/* Card Actions */}
+                <View style={styles.cardActionsRow}>
+                  <TouchableOpacity style={styles.manageBtn} onPress={() => handleEditGame(item)}>
+                    <Text style={styles.manageBtnText}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.trashBtn} onPress={() => handleRemoveGame(item.game_id)}>
+                    <Text style={styles.trashBtnText}>🗑</Text>
+                  </TouchableOpacity>
+                </View>
                       const genresDisplay = game.genres
                         ? game.genres
                             .split(',')
@@ -588,6 +662,72 @@ export default function LibraryScreen({
                       <Text style={styles.sectionLabel}>Genres</Text>
                       <Text style={styles.metaText}>{selectedGame.genres}</Text>
                     </>
+                  )}
+                  
+                  {/* Game Review Section */}
+                      <Text style={styles.sectionLabel}>Your Review</Text>
+
+                      <Text style={styles.metaText}>Your Rating</Text>
+
+                      <View style={styles.ratingRow}>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <TouchableOpacity
+                          key={star}
+                          onPress={() => setReviewRating(star)}
+                        >
+                          <Text
+                            style={[
+                              styles.ratingStar,
+                              { color: star <= reviewRating ? '#FFD700' : '#777777' },
+                            ]}
+                          >
+                            ★
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    
+{/* Written Review Input */}
+<Text style={styles.metaText}>Write Your Review</Text>
+
+<TextInput
+  style={styles.reviewInput}
+  placeholder="What did you think of this game?"
+  placeholderTextColor={colors.textMuted}
+  value={reviewText}
+  onChangeText={setReviewText}
+  multiline
+  maxLength={5000}
+  textAlignVertical="top"
+/>
+{/* Review Privacy Setting */}
+<TouchableOpacity
+  style={styles.privacyRow}
+  onPress={() => setIsReviewPublic(!isReviewPublic)}
+>
+  <Text style={styles.metaText}>
+    Make Review Public
+  </Text>
+
+  <Text style={styles.privacyCheckbox}>
+    {isReviewPublic ? '☑' : '☐'}
+  </Text>
+</TouchableOpacity>
+
+
+{/* Save Review Button */}
+<TouchableOpacity
+  style={styles.saveReviewBtn}
+  onPress={handleSaveReview}
+>
+  <Text style={styles.saveReviewBtnText}>
+    Save Review
+  </Text>
+</TouchableOpacity>
+
+
+
                   ) : null}
 
                   {selectedGame.platforms ? (
@@ -980,4 +1120,54 @@ const styles = StyleSheet.create({
     transform: [{ translateY: -1 }],
   } as any,
   deleteBtnText: { color: colors.dangerText, fontWeight: 'bold', fontSize: 13 },
+  ratingRow: {
+  flexDirection: 'row',
+  gap: 8,
+  marginTop: 6,
+  marginBottom: 12,
+},
+ratingStar: {
+  fontSize: 32,
+},
+
+  reviewInput: {
+    backgroundColor: colors.surface,
+    color: colors.textPrimary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: 12,
+    minHeight: 100,
+    marginTop: 8,
+    marginBottom: 12,
+    fontSize: 14,
+  },
+
+  privacyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+
+  
+  privacyCheckbox: {
+    fontSize: 24,
+    color: colors.primary,
+  },
+
+  saveReviewBtn: {
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+
+  saveReviewBtnText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
 });
