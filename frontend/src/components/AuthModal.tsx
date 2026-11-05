@@ -24,16 +24,12 @@ interface AuthModalProps {
   visible: boolean;
   onClose: () => void;
   onLoginSuccess: (token: string, userName?: string) => void;
-  onAdminLogin?: () => void;
-  onAdminDirectAuth?: (token: string, displayName: string) => Promise<boolean>;
 }
 
 export default function AuthModal({
   visible,
   onClose,
   onLoginSuccess,
-  onAdminLogin,
-  onAdminDirectAuth,
 }: AuthModalProps) {
   const [isRegister, setIsRegister] = useState<boolean>(false);
   const [firstName, setFirstName] = useState<string>('');
@@ -42,7 +38,6 @@ export default function AuthModal({
   const [password, setPassword] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [googleLoading, setGoogleLoading] = useState<boolean>(false);
-  const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const lastNameRef = useRef<TextInput>(null);
@@ -81,7 +76,7 @@ export default function AuthModal({
   };
 
   const handleSubmit = async () => {
-    if (loading || googleLoading || adminLoading) return;
+    if (loading || googleLoading) return;
 
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -118,7 +113,6 @@ export default function AuthModal({
       }
 
       const token = await userCredential.user.getIdToken();
-
       const resolvedFirst = isRegister
         ? trimmedFirst
         : userCredential.user.displayName?.split(' ')[0] || '';
@@ -171,63 +165,11 @@ export default function AuthModal({
       console.error('Google Sign-In Error:', err);
       if (err.code === 'auth/popup-closed-by-user') {
         setErrorMessage('Google Sign-In was cancelled.');
-      } else if (err.code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Another sign-in window is already open.');
       } else {
         setErrorMessage(err.message || 'Failed to authenticate with Google.');
       }
     } finally {
       setGoogleLoading(false);
-    }
-  };
-
-  const handleAdminSubmit = async () => {
-    const trimmedEmail = email.trim();
-    const trimmedPassword = password.trim();
-
-    if (!trimmedEmail && !trimmedPassword && onAdminLogin) {
-      onAdminLogin();
-      return;
-    }
-
-    if (!trimmedEmail || !trimmedPassword) {
-      setErrorMessage('Enter your admin email and password to access diagnostics.');
-      return;
-    }
-
-    if (!auth) {
-      setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
-      return;
-    }
-
-    setAdminLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
-      const token = await userCredential.user.getIdToken();
-      const displayName = userCredential.user.displayName || 'Admin';
-
-      if (onAdminDirectAuth) {
-        const isAuthorized = await onAdminDirectAuth(token, displayName);
-        if (!isAuthorized) {
-          setErrorMessage('Access Denied: Account lacks administrative privileges.');
-          return;
-        }
-      }
-      onClose();
-    } catch (err: any) {
-      let message = err.message || 'Admin authentication failed.';
-      if (
-        err.code === 'auth/invalid-credential' ||
-        err.code === 'auth/wrong-password' ||
-        err.code === 'auth/user-not-found'
-      ) {
-        message = 'Invalid admin email or password.';
-      }
-      setErrorMessage(message);
-    } finally {
-      setAdminLoading(false);
     }
   };
 
@@ -326,7 +268,7 @@ export default function AuthModal({
               hovered && styles.primaryBtnHover,
             ]}
             onPress={handleSubmit}
-            disabled={loading || googleLoading || adminLoading}
+            disabled={loading || googleLoading}
           >
             {loading ? (
               <ActivityIndicator color={colors.white} />
@@ -347,7 +289,7 @@ export default function AuthModal({
               hovered && styles.googleBtnHover,
             ]}
             onPress={handleGoogleSignIn}
-            disabled={loading || googleLoading || adminLoading}
+            disabled={loading || googleLoading}
           >
             {googleLoading ? (
               <ActivityIndicator color={colors.textPrimary} size="small" />
@@ -372,21 +314,6 @@ export default function AuthModal({
               </Text>
             </TouchableOpacity>
           </View>
-
-          <Pressable
-            style={({ hovered }: any) => [
-              styles.adminBtn,
-              hovered && styles.adminBtnHover,
-            ]}
-            onPress={handleAdminSubmit}
-            disabled={loading || googleLoading || adminLoading}
-          >
-            {adminLoading ? (
-              <ActivityIndicator color={colors.badgeText} size="small" />
-            ) : (
-              <Text style={styles.adminBtnText}>⚙️ Admin / Diagnostics Login</Text>
-            )}
-          </Pressable>
         </Pressable>
       </Pressable>
     </Modal>
@@ -409,10 +336,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     padding: 24,
-    shadowColor: '#000',
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
-    elevation: 10,
   },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brandTitle: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary },
@@ -423,23 +346,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
+  },
   modalCloseBtnHover: {
     backgroundColor: colors.danger,
     transform: [{ scale: 1.15 }],
-  } as any,
+  },
   modalCloseText: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
   brandSub: { color: colors.textMuted, fontSize: 12, marginTop: 4, marginBottom: 14 },
   errorText: { color: colors.danger, fontSize: 12, marginBottom: 10, textAlign: 'center' },
-  nameRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  nameField: {
-    flex: 1,
-  },
+  nameRow: { flexDirection: 'row', gap: 10 },
+  nameField: { flex: 1 },
   label: { color: colors.textBody, fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 6 },
   input: {
     backgroundColor: colors.surface,
@@ -458,31 +374,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     marginTop: 12,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
+  },
   primaryBtnHover: {
     backgroundColor: colors.primaryHover,
     transform: [{ translateY: -1 }],
-  } as any,
+  },
   primaryBtnText: { color: colors.white, fontWeight: '700', fontSize: 14 },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 14,
-    gap: 10,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerText: {
-    color: colors.textSubtle,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 14, gap: 10 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: colors.border },
+  dividerText: { color: colors.textSubtle, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   googleBtn: {
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -491,51 +391,16 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
+  },
   googleBtnHover: {
     borderColor: colors.linkText,
     backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
-  } as any,
-  googleBtnInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
   },
-  googleIconText: {
-    color: colors.accentSky,
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-  googleBtnText: {
-    color: colors.textPrimary,
-    fontWeight: '600',
-    fontSize: 13,
-  },
+  googleBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  googleIconText: { color: colors.accentSky, fontWeight: 'bold', fontSize: 15 },
+  googleBtnText: { color: colors.textPrimary, fontWeight: '600', fontSize: 13 },
   footerRow: { alignItems: 'center', marginTop: 16 },
   switchText: { color: colors.textMuted, fontSize: 12 },
   highlightText: { color: colors.linkText, fontWeight: 'bold' },
-  adminBtn: {
-    marginTop: 14,
-    paddingVertical: 9,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.primaryHover,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  adminBtnHover: {
-    backgroundColor: colors.primarySubtle,
-    borderColor: colors.linkText,
-  } as any,
-  adminBtnText: {
-    color: colors.badgeText,
-    fontSize: 12,
-    fontWeight: '700',
-  },
 });

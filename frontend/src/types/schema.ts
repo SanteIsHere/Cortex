@@ -1,9 +1,3 @@
-
-// Shared Data Models, 11-Table 3NF Database Entities, & API Payload Contracts
-
-// ==========================================
-// 1. Core Enumerations & Domain Types
-// ==========================================
 export type UserRole = 'user' | 'admin';
 export type PreferredDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Any';
 export type GameDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Variable';
@@ -11,11 +5,6 @@ export type LibraryStatus = 'bookmarked' | 'backlog' | 'playing' | 'completed' |
 export type UserSentiment = 'liked' | 'neutral' | 'disliked';
 export type ApiCatalogSource = 'rawg' | 'igdb' | 'custom';
 
-// ==========================================
-// 2. The 11 Database Tables (3NF Entities)
-// ==========================================
-
-// Table 1: users
 export interface User {
   user_id: number;
   email: string;
@@ -28,7 +17,6 @@ export interface User {
   last_login?: string | null;
 }
 
-// Table 2: user_preferences (1:1 with users)
 export interface UserPreferences {
   preference_id: number;
   user_id: number;
@@ -38,19 +26,16 @@ export interface UserPreferences {
   updated_at: string;
 }
 
-// Table 3: genres (Master Lookup)
 export interface Genre {
   genre_id: number;
   name: string;
 }
 
-// Table 4: platforms (Master Lookup)
 export interface Platform {
   platform_id: number;
   name: string;
 }
 
-// Table 5: games (Cached Game Catalog)
 export interface GameCatalog {
   game_id: number;
   external_api_id: string;
@@ -65,34 +50,32 @@ export interface GameCatalog {
   developer?: string | null;
   publisher?: string | null;
   release_date?: string | null;
+  metacritic?: number | null;
+  website?: string | null;
+  rawg_rating?: number | null;
   created_at: string;
 }
 
-// Table 6: game_genres (Junction: Game <-> Genre)
 export interface GameGenre {
   game_id: number;
   genre_id: number;
 }
 
-// Table 7: game_platforms (Junction: Game <-> Platform)
 export interface GamePlatform {
   game_id: number;
   platform_id: number;
 }
 
-// Table 8: user_preferred_genres (Junction: User <-> Genre)
 export interface UserPreferredGenre {
   user_id: number;
   genre_id: number;
 }
 
-// Table 9: user_platforms (Junction: User <-> Platform)
 export interface UserPlatform {
   user_id: number;
   platform_id: number;
 }
 
-// Table 10: recommendations
 export interface Recommendation {
   recommendation_id: number;
   user_id: number;
@@ -102,23 +85,18 @@ export interface Recommendation {
   created_at: string;
 }
 
-// Table 11: user_game_library
 export interface UserGameLibrary {
   library_id: number;
   user_id: number;
   game_id: number;
   status: LibraryStatus;
-  rating?: number | null; // 1-5 Star Score
+  rating?: number | null;
   sentiment?: UserSentiment;
   review_text?: string | null;
   is_review_public: boolean;
   added_at: string;
   updated_at: string;
 }
-
-// ==========================================
-// 3. API Response DTOs & Hydrated UI Contracts
-// ==========================================
 
 export interface HealthCheckResponse {
   status: string;
@@ -147,9 +125,10 @@ export interface CatalogGameCardItem {
   library_status?: LibraryStatus | null;
   match_reason?: string;
   rating?: number | null;
+  rawg_rating?: number | null;
+  user_rating?: number | null;
 }
 
-// These endpoints return flat joined rows, not a nested game object.
 export interface UserLibraryItemResponse extends UserGameLibrary {
   external_api_id: string;
   title: string;
@@ -159,7 +138,10 @@ export interface UserLibraryItemResponse extends UserGameLibrary {
   playtime?: number | null;
   metacritic?: number | null;
   website?: string | null;
+  rawg_rating?: number | null;
+  user_rating?: number | null;
 }
+
 export interface RecommendationResponse extends Recommendation {
   external_api_id: string;
   title: string;
@@ -169,4 +151,5 @@ export interface RecommendationResponse extends Recommendation {
   playtime?: number | null;
   metacritic?: number | null;
   website?: string | null;
+  rawg_rating?: number | null;
 }
