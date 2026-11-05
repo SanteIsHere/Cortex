@@ -68,15 +68,26 @@ export function loadDifficultyData(): void {
   );
 }
 
-export function getGameDifficulty(
-  title: string
-): GameDifficultyRatings | null {
-  const exactMatch = difficultyDatabase.get(title.trim().toLowerCase());
+export function getGameDifficulty(title: string): GameDifficultyRatings | null {
+  if (!title) return null;
+  const cleanTitle = title.trim().toLowerCase();
+
+  // 1. Direct exact lookup
+  const exactMatch = difficultyDatabase.get(cleanTitle);
   if (exactMatch) return exactMatch;
 
-  const matches = normalizedDatabase.get(normalizeTitle(title));
+  // 2. Normalized title lookup
+  const normalized = normalizeTitle(cleanTitle);
+  const matches = normalizedDatabase.get(normalized);
+  if (matches && matches.length > 0) return matches[0];
 
-  return matches?.length === 1 ? matches[0] : null;
+  // 3. Subtitle / base title fallback (e.g., "Dark Souls: Remastered" -> "Dark Souls")
+  const baseTitle = cleanTitle.split(/[:\-\–\—\(\]]/)[0].trim();
+  const baseNormalized = normalizeTitle(baseTitle);
+  const baseMatches = normalizedDatabase.get(baseNormalized);
+  if (baseMatches && baseMatches.length > 0) return baseMatches[0];
+
+  return null;
 }
 
 

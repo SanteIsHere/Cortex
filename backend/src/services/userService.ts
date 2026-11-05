@@ -48,10 +48,12 @@ export function userService(pool: Pool) {
   async function sync(uid: string, email: string, input: unknown) {
     const profile = validate(profileSchema, input);
     const result = await ensure(uid, email, profile);
-    // Existing email and role are authoritative; neither is overwritten by profile input.
+
+    // Update first_name, last_name, AND email in MySQL
     await pool.execute(
-      'UPDATE users SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), last_login = CURRENT_TIMESTAMP WHERE firebase_id = ? AND BINARY firebase_id = BINARY ? AND is_active = TRUE',
-      [profile.first_name || null, profile.last_name || null, uid, uid]);
+      'UPDATE users SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), email = COALESCE(?, email), last_login = CURRENT_TIMESTAMP WHERE firebase_id = ? AND BINARY firebase_id = BINARY ? AND is_active = TRUE',
+      [profile.first_name || null, profile.last_name || null, email, uid, uid]
+    );
     const user = await find(uid);
     if (!user) throw new DatabaseError(500, 'USER_PERSISTENCE_FAILED', 'Could not retrieve persisted user.');
     return { user: active(user), created: result.created };

@@ -73,12 +73,12 @@ function parseFilterOptions(req: Request) {
 }
 
 app.get('/api/games', async (req: Request, res: Response) => {
-  const genres = (req.query.genres as string) || (req.query.genre as string) || 'action';
+  const genres = (req.query.genres as string) || (req.query.genre as string) || undefined;
   const pagination = parsePagination(req) || { page: 1, pageSize: 20 };
   const filterOptions = parseFilterOptions(req);
 
   try {
-    const data = await browseGames(genres.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
+    const data = await browseGames(genres?.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
     res.json(data);
   } catch (error) {
     console.error('RAWG genre browse failed:', error);

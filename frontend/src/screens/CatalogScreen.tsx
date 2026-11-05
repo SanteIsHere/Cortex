@@ -1,614 +1,1691 @@
-// frontend/src/screens/CatalogScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   FlatList,
-  ActivityIndicator,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
   Image,
+  ActivityIndicator,
+  SafeAreaView,
+  StyleSheet,
+  ScrollView,
+  Platform,
   Modal,
+  Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
-import GameCard from '../components/GameCard';
-import { normalizeToGameCard } from '../utils/gameAdapter';
-import { CatalogGameCardItem } from '../types/schema';
 
-interface CatalogScreenProps {
-  authToken?: string | null;
-  onNavigateBack: () => void;
-  onRequireAuth?: () => void;
-  onToggleLibrary?: (
-    gameId: number | string,
-    nextSavedState: boolean,
-    gameObj?: CatalogGameCardItem
-  ) => Promise<boolean | void> | boolean | void;
+/**
+ * Drop-in replacement for TouchableOpacity that adds web hover feedback.
+ * - `hoverStyle` is applied while the pointer is over the element (default: subtle indigo highlight)
+ * - nothing happens on hover while `disabled`
+ */
+interface HoverTouchableProps {
+  style?: any;
+  hoverStyle?: any;
+  disabled?: boolean;
+  onPress?: (e: any) => void;
+  accessibilityLabel?: string;
+  children?: React.ReactNode;
 }
 
-const CATALOG_GENRES = [
-  { label: 'Action', slug: 'action' },
-  { label: 'RPG', slug: 'role-playing-games-rpg' },
-  { label: 'Strategy', slug: 'strategy' },
-  { label: 'Shooter', slug: 'shooter' },
-  { label: 'Adventure', slug: 'adventure' },
-  { label: 'Puzzle', slug: 'puzzle' },
-  { label: 'Racing', slug: 'racing' },
-  { label: 'Sports', slug: 'sports' },
-  { label: 'Platformer', slug: 'platformer' },
-  { label: 'Fighting', slug: 'fighting' },
-  { label: 'Indie', slug: 'indie' },
+function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: HoverTouchableProps) {
+  return (
+    <Pressable
+      {...rest}
+      disabled={disabled}
+      style={({ hovered, pressed }: any) => [
+        styles.hoverBase,
+        style,
+        hovered && !disabled && (hoverStyle || styles.hoverDefault),
+        pressed && !disabled && styles.pressedState,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
+
+interface CatalogGame {
+  external_api_id: string;
+  title: string;
+  genre: string;
+  platforms: string;
+  cover_image_url: string | null;
+  release_date: string | null;
+  playtime?: number;
+  age_rating?: string | null;
+  difficulty?: string | null;
+  rating?: number | null;
+  rawg_rating?: number | null;
+}
+
+interface DetailedGame extends CatalogGame {
+  description?: string;
+  developers?: string;
+}
+
+interface CatalogScreenProps {
+  authToken: string | null;
+  onNavigateBack: () => void;
+  onNavigateToChat?: () => void;
+  onNavigateToLibrary?: () => void;
+  onRequireAuth?: () => void;
+}
+
+const GENRE_LIST = [
+  'All Genres',
+  'Action',
+  'Adventure',
+  'RPG',
+  'Shooter',
+  'Strategy',
+  'Sports',
+  'Racing',
+  'Puzzle',
+  'Indie',
+  'Platformer',
+  'Fighting',
 ];
+
+// Note: 'All Genres' intentionally has no slug - it omits the genre filter entirely.
+const GENRE_SLUGS: Record<string, string> = {
+  'Action': 'action',
+  'Adventure': 'adventure',
+  'RPG': 'role-playing-games-rpg',
+  'Shooter': 'shooter',
+  'Strategy': 'strategy',
+  'Sports': 'sports',
+  'Racing': 'racing',
+  'Puzzle': 'puzzle',
+  'Indie': 'indie',
+  'Platformer': 'platformer',
+  'Fighting': 'fighting',
+};
+
+const PLATFORM_FILTERS = [
+  'All',
+  'PC',
+  'PlayStation',
+  'Xbox',
+  'Nintendo',
+  'iOS',
+  'Android',
+];
+
+const DIFFICULTY_FILTERS = ['All', 'Easy', 'Medium', 'Hard'];
+
+const RATING_FILTERS = [
+  { label: 'All Ratings', value: 'All' },
+  { label: '★ 4.5+', value: '4.5' },
+  { label: '★ 4.0+', value: '4.0' },
+  { label: '★ 3.5+', value: '3.5' },
+  { label: '★ 3.0+', value: '3.0' },
+];
+
+const PLAYTIME_FILTERS = [
+  { label: 'All Playtimes', value: '' },
+  { label: '⏱ Short (< 10h)', value: '1,10' },
+  { label: '⏱ Medium (10-30h)', value: '10,30' },
+  { label: '⏱ Long (30h+)', value: '30,100' },
+];
+
+const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
+  { label: 'Backlog', value: 'backlog' },
+  { label: 'Playing', value: 'playing' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Dropped', value: 'dropped' },
+];
+
+function sanitizeNumericId(val: string | number): string {
+  const str = String(val).replace(/^[^\d]+/, '').trim();
+  const match = str.match(/\d+/);
+  return match ? match[0] : '101';
+}
+
+function getDifficultyBadge(diff?: string | null) {
+  const d = (diff || 'Medium').toLowerCase().trim();
+  if (d.includes('easy') || d.includes('simple')) {
+    return { label: 'Easy', icon: '🟢', color: '#4ADE80', bg: colors.successBackground };
+  }
+  if (d.includes('hard') || d.includes('tough') || d.includes('unforgiving')) {
+    return { label: 'Hard', icon: '🔥', color: '#FCA5A5', bg: colors.dangerBg };
+  }
+  return { label: 'Medium', icon: '⚡', color: '#FDE047', bg: '#78350F44' };
+}
+
+function getEstimatedSessionTime(playtimeHours?: number | null, genre: string = ''): string {
+  const pt = playtimeHours || 0;
+  const gLower = genre.toLowerCase();
+
+  if (gLower.includes('puzzle') || gLower.includes('casual') || gLower.includes('arcade')) {
+    return '15 - 30m';
+  }
+  if (pt <= 6 && pt > 0) {
+    return '20 - 40m';
+  }
+  if (pt > 6 && pt <= 15) {
+    return '30 - 45m';
+  }
+  if (gLower.includes('rpg') || gLower.includes('strategy') || pt > 30) {
+    return '60 - 90m';
+  }
+  return '45 - 60m';
+}
+
+function parsePlatforms(platforms: any): { label: string; icon: string }[] {
+  let list: string[] = [];
+  if (Array.isArray(platforms)) {
+    list = platforms.map((p) => (typeof p === 'string' ? p : p?.platform?.name || p?.name || ''));
+  } else if (typeof platforms === 'string') {
+    list = platforms.split(',').map((s) => s.trim());
+  }
+
+  const seen = new Set<string>();
+  const badges: { label: string; icon: string }[] = [];
+
+  for (const raw of list) {
+    if (!raw) continue;
+    const lower = raw.toLowerCase();
+    let badge: { label: string; icon: string } | null = null;
+    if (lower.includes('pc') || lower.includes('windows') || lower.includes('linux')) {
+      badge = { label: 'PC', icon: '💻' };
+    } else if (lower.includes('playstation 5') || lower === 'ps5') {
+      badge = { label: 'PS5', icon: '🎮' };
+    } else if (lower.includes('playstation 4') || lower === 'ps4') {
+      badge = { label: 'PS4', icon: '🎮' };
+    } else if (lower.includes('playstation') || lower.includes('ps')) {
+      badge = { label: 'PlayStation', icon: '🎮' };
+    } else if (lower.includes('series') || lower.includes('xbox one') || lower.includes('xbox')) {
+      badge = { label: 'Xbox', icon: '🎮' };
+    } else if (lower.includes('switch') || lower.includes('nintendo') || lower.includes('3ds') || lower.includes('ds')) {
+      badge = { label: 'Nintendo', icon: '🕹️' };
+    } else if (lower.includes('ios') || lower.includes('iphone') || lower.includes('ipad')) {
+      badge = { label: 'iOS', icon: '📱' };
+    } else if (lower.includes('android')) {
+      badge = { label: 'Android', icon: '📱' };
+    }
+
+    if (badge && !seen.has(badge.label)) {
+      seen.add(badge.label);
+      badges.push(badge);
+    }
+  }
+
+  return badges.slice(0, 3);
+}
+
+function matchesPlatformFilter(platformStr: string = '', filter: string): boolean {
+  if (filter === 'All') return true;
+  const pLower = platformStr.toLowerCase();
+  const fLower = filter.toLowerCase();
+
+  if (fLower === 'playstation') {
+    return pLower.includes('playstation') || pLower.includes('ps');
+  }
+  if (fLower === 'xbox') {
+    return pLower.includes('xbox');
+  }
+  if (fLower === 'nintendo') {
+    return (
+      pLower.includes('nintendo') ||
+      pLower.includes('switch') ||
+      pLower.includes('wii') ||
+      pLower.includes('ds') ||
+      pLower.includes('3ds') ||
+      pLower.includes('game boy') ||
+      pLower.includes('gamecube') ||
+      pLower.includes('n64')
+    );
+  }
+  if (fLower === 'pc') {
+    return pLower.includes('pc') || pLower.includes('windows') || pLower.includes('linux');
+  }
+  return pLower.includes(fLower);
+}
 
 export default function CatalogScreen({
   authToken,
   onNavigateBack,
+  onNavigateToChat,
+  onNavigateToLibrary,
   onRequireAuth,
-  onToggleLibrary,
 }: CatalogScreenProps) {
-  const [games, setGames] = useState<CatalogGameCardItem[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [page, setPage] = useState<number>(1);
-  const [hasMore, setHasMore] = useState<boolean>(false);
-  const [totalCount, setTotalCount] = useState<number>(0);
+  const [games, setGames] = useState<CatalogGame[]>([]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
 
   // Filter States
+  const [selectedGenre, setSelectedGenre] = useState<string>('All Genres');
+  const [selectedPlatform, setSelectedPlatform] = useState<string>('All');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<string>('All');
+  const [selectedRating, setSelectedRating] = useState<string>('All');
+  const [playtimeFilter, setPlaytimeFilter] = useState<string>('');
+  const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
+  const [officialOnly, setOfficialOnly] = useState<boolean>(true);
+
+  // Search State
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSearch, setActiveSearch] = useState<string>('');
-  const [selectedGenre, setSelectedGenre] = useState<string>('action');
-  const [officialOnly, setOfficialOnly] = useState<boolean>(true);
-  const [excludeAdult, setExcludeAdult] = useState<boolean>(true);
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [hasPrev, setHasPrev] = useState<boolean>(false);
+
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Modal State
-  const [inspectedGame, setInspectedGame] = useState<CatalogGameCardItem | null>(null);
-  const [loadingDetails, setLoadingDetails] = useState<boolean>(false);
+  const [selectedGame, setSelectedGame] = useState<DetailedGame | null>(null);
+  const [modalLoading, setModalLoading] = useState<boolean>(false);
+  const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
 
-  const fetchCatalog = async (targetPage: number = 1) => {
-    setLoading(true);
+  const [savedExternalIds, setSavedExternalIds] = useState<Set<string>>(new Set());
+  const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
+
+  const fetchUserLibraryIds = async () => {
+    if (!authToken) {
+      setSavedExternalIds(new Set());
+      return;
+    }
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    try {
+      const res = await fetch(`${baseUrl}/library`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = new Set<string>();
+        (data.library || []).forEach((item: any) => {
+          const extId = String(item.external_api_id || item.game?.external_api_id || '');
+          if (extId) ids.add(extId);
+        });
+        setSavedExternalIds(ids);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch library IDs:', err);
+    }
+  };
+
+  const fetchCatalogGames = async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
     try {
-      let url = '';
-      if (activeSearch.trim()) {
-        url = `${baseUrl}/games/search?query=${encodeURIComponent(
-          activeSearch.trim()
-        )}&page=${targetPage}&page_size=20&exclude_adult=${excludeAdult}&official_only=${officialOnly}`;
-      } else {
-        url = `${baseUrl}/games?genres=${encodeURIComponent(
-          selectedGenre
-        )}&page=${targetPage}&page_size=20&exclude_adult=${excludeAdult}&official_only=${officialOnly}`;
+      const params = new URLSearchParams({
+        page: String(currentPage),
+        page_size: '20',
+        exclude_adult: String(excludeAdult),
+        official_only: String(officialOnly),
+      });
+
+      if (playtimeFilter) {
+        params.set('playtime', playtimeFilter);
       }
 
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      let endpoint = '';
+      if (activeSearch.trim()) {
+        params.set('query', activeSearch.trim());
+        endpoint = `${baseUrl}/games/search?${params.toString()}`;
+      } else {
+        // "All Genres" omits the genre param so the backend returns games from every genre
+        if (selectedGenre !== 'All Genres') {
+          params.set('genres', GENRE_SLUGS[selectedGenre] || selectedGenre.toLowerCase());
+        }
+        endpoint = `${baseUrl}/games?${params.toString()}`;
+      }
 
-      const normalized = (data.games || []).map((g: any) => normalizeToGameCard(g));
-      setGames(normalized);
-      setPage(data.pagination?.page || targetPage);
-      setHasMore(Boolean(data.pagination?.hasMore));
-      setTotalCount(data.pagination?.total || 0);
-    } catch (err) {
-      console.warn('Failed to fetch catalog games:', err);
+      const res = await fetch(endpoint);
+      if (!res.ok) {
+        throw new Error(`Catalog request failed with status ${res.status}`);
+      }
+      const data = await res.json();
+      const rawList: CatalogGame[] = data.games || [];
+
+      let filtered = rawList;
+      if (selectedRating !== 'All') {
+        const minRating = parseFloat(selectedRating);
+        if (!isNaN(minRating)) {
+          filtered = filtered.filter((g) => {
+            const score = g.rawg_rating ?? g.rating;
+            return typeof score === 'number' && score >= minRating;
+          });
+        }
+      }
+
+      if (selectedPlatform !== 'All') {
+        filtered = filtered.filter((g) => matchesPlatformFilter(g.platforms, selectedPlatform));
+      }
+
+      if (selectedDifficulty !== 'All') {
+        filtered = filtered.filter(
+          (g) => (g.difficulty || 'Medium').toLowerCase() === selectedDifficulty.toLowerCase()
+        );
+      }
+
+      setGames(filtered);
+      setHasMore(data.pagination?.hasMore || false);
+      setHasPrev(data.pagination?.hasPrev || false);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load catalog games.');
       setGames([]);
     } finally {
-      setLoading(false);
+      setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCatalog(1);
-  }, [activeSearch, selectedGenre, officialOnly, excludeAdult]);
+    fetchUserLibraryIds();
+  }, [authToken]);
+
+  useEffect(() => {
+    fetchCatalogGames();
+  }, [
+    selectedGenre,
+    selectedPlatform,
+    selectedDifficulty,
+    selectedRating,
+    excludeAdult,
+    officialOnly,
+    playtimeFilter,
+    activeSearch,
+    currentPage,
+  ]);
 
   const handleSearchSubmit = () => {
+    setCurrentPage(1);
     setActiveSearch(searchQuery.trim());
-    setPage(1);
   };
 
-  const handleResetCatalog = () => {
+  const handleResetFilters = () => {
     setSearchQuery('');
     setActiveSearch('');
-    setSelectedGenre('action');
-    setPage(1);
+    setSelectedGenre('All Genres');
+    setSelectedPlatform('All');
+    setSelectedDifficulty('All');
+    setSelectedRating('All');
+    setPlaytimeFilter('');
+    setExcludeAdult(true);
+    setOfficialOnly(true);
+    setCurrentPage(1);
   };
 
-  const handlePageChange = (newPage: number) => {
-    if (newPage < 1) return;
-    setPage(newPage);
-    fetchCatalog(newPage);
-  };
+  const handleOpenDetails = async (gameSummary: CatalogGame) => {
+    setSelectedGame({
+      ...gameSummary,
+      description: 'Loading detailed game information...',
+    });
+    setSavedStatus(savedExternalIds.has(String(gameSummary.external_api_id)) ? 'backlog' : null);
+    setModalLoading(true);
 
-  // Open modal immediately and fetch the game's full synopsis from RAWG
-  const handleOpenDetails = async (game: CatalogGameCardItem) => {
-    setInspectedGame(game);
-
-    if (game.description) return;
-
-    const externalId = game.external_api_id || String(game.id);
-    if (!externalId) return;
-
-    setLoadingDetails(true);
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const res = await fetch(`${baseUrl}/games/${encodeURIComponent(externalId)}`);
+      const res = await fetch(`${baseUrl}/games/${gameSummary.external_api_id}`);
       if (res.ok) {
-        const details = await res.json();
-        if (details?.description) {
-          setInspectedGame((prev) =>
-            prev && (prev.external_api_id === externalId || String(prev.id) === externalId)
-              ? { ...prev, description: details.description }
-              : prev
-          );
+        const fullDetails = await res.json();
+        setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : fullDetails));
+      }
+    } catch {
+      // Retain card summary on lookup failure
+    } finally {
+      setModalLoading(false);
+    }
+  };
+
+  const handleSaveToLibrary = async (status: LibraryStatus = 'backlog') => {
+    if (!authToken) {
+      setSelectedGame(null);
+      if (onRequireAuth) onRequireAuth();
+      return;
+    }
+
+    if (!selectedGame) return;
+    setSavedStatus(status);
+
+    try {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const numericId = sanitizeNumericId(selectedGame.external_api_id);
+      await fetch(`${baseUrl}/library`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          status,
+          game: {
+            id: numericId,
+            name: selectedGame.title,
+            description_raw: selectedGame.description || null,
+            background_image: selectedGame.cover_image_url || null,
+            cover_image_url: selectedGame.cover_image_url || null,
+            released: selectedGame.release_date || null,
+            playtime: selectedGame.playtime || null,
+            rating: selectedGame.rawg_rating ?? selectedGame.rating ?? null,
+            rawg_rating: selectedGame.rawg_rating ?? selectedGame.rating ?? null,
+            genres: selectedGame.genre
+              ? selectedGame.genre.split(', ').map((name) => ({ name }))
+              : [{ name: 'Action' }],
+            platforms: selectedGame.platforms
+              ? selectedGame.platforms.split(', ').map((name) => ({ platform: { name } }))
+              : [{ platform: { name: 'PC' } }],
+          },
+        }),
+      });
+
+      setSavedExternalIds((prev) => new Set(prev).add(String(selectedGame.external_api_id)));
+    } catch (err) {
+      console.warn('Failed to save to library:', err);
+    }
+  };
+
+  const handleRemoveFromLibrary = async () => {
+    if (!authToken || !selectedGame) return;
+    const extId = String(selectedGame.external_api_id);
+
+    try {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const libRes = await fetch(`${baseUrl}/library`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (libRes.ok) {
+        const libData = await libRes.json();
+        const entry = (libData.library || []).find(
+          (item: any) => String(item.external_api_id || item.game?.external_api_id) === extId
+        );
+        if (entry?.game_id) {
+          await fetch(`${baseUrl}/library/${entry.game_id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${authToken}` },
+          });
+          setSavedExternalIds((prev) => {
+            const next = new Set(prev);
+            next.delete(extId);
+            return next;
+          });
+          setSavedStatus(null);
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch detailed game synopsis:', err);
+      console.warn('Failed to remove from library:', err);
+    }
+  };
+
+  // Quick add / remove directly from a catalog card
+  const handleToggleLibrary = async (item: CatalogGame) => {
+    if (!authToken) {
+      onRequireAuth?.();
+      return;
+    }
+
+    const extId = String(item.external_api_id);
+    if (togglingIds.has(extId)) return;
+
+    setTogglingIds((prev) => new Set(prev).add(extId));
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    };
+
+    try {
+      if (savedExternalIds.has(extId)) {
+        const libRes = await fetch(`${baseUrl}/library`, { headers });
+        if (libRes.ok) {
+          const libData = await libRes.json();
+          const entry = (libData.library || []).find(
+            (g: any) => String(g.external_api_id || g.game?.external_api_id) === extId
+          );
+          if (entry?.game_id) {
+            const delRes = await fetch(`${baseUrl}/library/${entry.game_id}`, {
+              method: 'DELETE',
+              headers,
+            });
+            if (delRes.ok) {
+              setSavedExternalIds((prev) => {
+                const next = new Set(prev);
+                next.delete(extId);
+                return next;
+              });
+            }
+          }
+        }
+      } else {
+        const res = await fetch(`${baseUrl}/library`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            status: 'backlog',
+            game: {
+              id: sanitizeNumericId(extId),
+              name: item.title,
+              background_image: item.cover_image_url || null,
+              cover_image_url: item.cover_image_url || null,
+              released: item.release_date || null,
+              playtime: item.playtime || null,
+              rating: item.rawg_rating ?? item.rating ?? null,
+              rawg_rating: item.rawg_rating ?? item.rating ?? null,
+              genres: item.genre
+                ? item.genre.split(', ').map((name) => ({ name }))
+                : [{ name: 'Action' }],
+              platforms: item.platforms
+                ? item.platforms.split(', ').map((name) => ({ platform: { name } }))
+                : [{ platform: { name: 'PC' } }],
+            },
+          }),
+        });
+        if (res.ok) {
+          setSavedExternalIds((prev) => new Set(prev).add(extId));
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to toggle library from catalog card:', err);
     } finally {
-      setLoadingDetails(false);
+      setTogglingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(extId);
+        return next;
+      });
+    }
+  };
+
+  const handleLibraryClick = () => {
+    if (!authToken) {
+      onRequireAuth?.();
+    } else {
+      onNavigateToLibrary?.();
     }
   };
 
   return (
-    <SafeAreaView style={styles.root}>
-      {/* Top Header Bar */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>‹ Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Game Discovery Catalog</Text>
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.container}>
+        {/* Top Header */}
+        <View style={styles.topHeader}>
+          <HoverTouchable
+            onPress={onNavigateBack}
+            style={styles.backButton}
+            hoverStyle={styles.backHover}
+          >
+            <Text style={styles.backButtonText}>‹ Back</Text>
+          </HoverTouchable>
+          <Text style={styles.pageTitle}>Discovery Catalog</Text>
+          <View style={{ width: 48 }} />
         </View>
 
-        {activeSearch || selectedGenre !== 'action' ? (
-          <TouchableOpacity style={styles.resetHeaderBtn} onPress={handleResetCatalog}>
-            <Text style={styles.resetHeaderBtnText}>🔄 Reset All</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
+        <View style={styles.contentLayout}>
+          {/* Constrained 18% Left Sidebar */}
+          {isSidebarOpen && (
+            <View style={styles.sidebarContainer}>
+              <ScrollView style={styles.sidebarScroll} showsVerticalScrollIndicator={false}>
+                <Text style={styles.brandTitle}>The Cortex</Text>
 
-      <View style={styles.mainLayout}>
-        {/* Left Sidebar: Curation & Genre Filters */}
-        <View style={styles.sidebar}>
-          <Text style={styles.filterSectionTitle}>Content Curation</Text>
-          <View style={styles.curationButtonGroup}>
-            <TouchableOpacity
-              style={[styles.curationBtn, officialOnly && styles.curationBtnActive]}
-              onPress={() => setOfficialOnly(!officialOnly)}
-            >
-              <Text
-                style={[
-                  styles.curationBtnText,
-                  officialOnly && styles.curationBtnTextActive,
-                ]}
-              >
-                {officialOnly ? '🏆 Official Only' : '👾 Fan Games Visible'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.curationBtn, excludeAdult && styles.curationBtnActive]}
-              onPress={() => setExcludeAdult(!excludeAdult)}
-            >
-              <Text
-                style={[
-                  styles.curationBtnText,
-                  excludeAdult && styles.curationBtnTextActive,
-                ]}
-              >
-                {excludeAdult ? '🛡️ SFW Only' : '⚠️ Adult Visible'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={[styles.filterSectionTitle, { marginTop: 18 }]}>Genres</Text>
-          <ScrollView style={styles.genreListScroll} showsVerticalScrollIndicator={false}>
-            {CATALOG_GENRES.map((g) => {
-              const isSelected = selectedGenre === g.slug && !activeSearch;
-              return (
-                <TouchableOpacity
-                  key={g.slug}
-                  style={[styles.genreTab, isSelected && styles.genreTabActive]}
-                  onPress={() => {
-                    setActiveSearch('');
-                    setSearchQuery('');
-                    setSelectedGenre(g.slug);
-                    setPage(1);
-                  }}
+                <Text style={styles.navHeading}>DISCOVER</Text>
+                <HoverTouchable
+                  style={[styles.navItem, styles.navItemActive]}
+                  hoverStyle={styles.navItemHover}
                 >
-                  <Text
-                    style={[styles.genreTabText, isSelected && styles.genreTabTextActive]}
+                  <Text style={[styles.navText, styles.navTextActive]}>Browse Games</Text>
+                </HoverTouchable>
+
+                {onNavigateToChat && (
+                  <HoverTouchable
+                    style={styles.navItem}
+                    onPress={onNavigateToChat}
+                    hoverStyle={styles.navItemHover}
                   >
-                    {isSelected ? `✓ ${g.label}` : g.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+                    <Text style={styles.navText}>Recommendations</Text>
+                  </HoverTouchable>
+                )}
 
-        {/* Right Main Grid Container */}
-        <View style={styles.contentArea}>
-          {/* Search Bar Row with Clear & Reset Buttons */}
-          <View style={styles.searchRow}>
-            <View style={styles.searchInputContainer}>
-              <Text style={styles.searchIcon}>🔍</Text>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search games (e.g. Witcher, Mario, Halo)..."
-                placeholderTextColor={colors.textSubtle}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onSubmitEditing={handleSearchSubmit}
-                returnKeyType="search"
-              />
-              {searchQuery.length > 0 ? (
-                <TouchableOpacity
-                  style={styles.clearInputBtn}
-                  onPress={() => {
-                    setSearchQuery('');
-                    if (activeSearch) {
-                      setActiveSearch('');
-                      setPage(1);
-                    }
-                  }}
-                  accessibilityLabel="Clear search input"
+                <HoverTouchable
+                  style={styles.navItem}
+                  onPress={handleLibraryClick}
+                  hoverStyle={styles.navItemHover}
                 >
-                  <Text style={styles.clearInputText}>✕</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-
-            <TouchableOpacity style={styles.searchSubmitBtn} onPress={handleSearchSubmit}>
-              <Text style={styles.searchSubmitBtnText}>Search</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.resetBtn} onPress={handleResetCatalog}>
-              <Text style={styles.resetBtnText}>🔄 Reset</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Active Search Banner */}
-          {activeSearch ? (
-            <View style={styles.activeQueryBanner}>
-              <Text style={styles.activeQueryText}>
-                Showing search results for <Text style={{ fontWeight: 'bold' }}>"{activeSearch}"</Text> ({totalCount} found)
-              </Text>
-              <TouchableOpacity onPress={handleResetCatalog}>
-                <Text style={styles.clearSearchLink}>✕ Clear Search</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-
-          {/* Catalog Cards Grid */}
-          {loading ? (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.loadingText}>Curating titles from RAWG...</Text>
-            </View>
-          ) : (
-            <FlatList
-              data={games}
-              keyExtractor={(item) => String(item.external_api_id || item.id)}
-              numColumns={3}
-              columnWrapperStyle={styles.gridRow}
-              contentContainerStyle={styles.gridContent}
-              renderItem={({ item }) => (
-                <View style={styles.gridCardWrapper}>
-                  <GameCard
-                    game={item}
-                    onPressDetails={handleOpenDetails}
-                    onToggleLibrary={onToggleLibrary}
-                  />
-                </View>
-              )}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyTitle}>No games found</Text>
-                  <Text style={styles.emptySubText}>
-                    {activeSearch
-                      ? `We couldn't find any verified official releases matching "${activeSearch}".`
-                      : 'No games match the current combination of filters.'}
+                  <Text style={styles.navText}>
+                    {authToken ? 'My Library' : 'My Library 🔒'}
                   </Text>
-                  <TouchableOpacity style={styles.emptyResetBtn} onPress={handleResetCatalog}>
-                    <Text style={styles.emptyResetBtnText}>Reset Search & Browse Catalog</Text>
-                  </TouchableOpacity>
+                </HoverTouchable>
+
+                {/* Minimum Rating Filters */}
+                <Text style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
+                <View style={styles.pillStack}>
+                  {RATING_FILTERS.map((rf) => {
+                    const isSelected = selectedRating === rf.value;
+                    return (
+                      <HoverTouchable
+                        key={rf.value}
+                        style={[styles.smallPill, isSelected && styles.smallPillActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                        onPress={() => {
+                          setCurrentPage(1);
+                          setSelectedRating(rf.value);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.smallPillText,
+                            isSelected && styles.smallPillTextActive,
+                          ]}
+                        >
+                          {isSelected ? `✓ ${rf.label}` : rf.label}
+                        </Text>
+                      </HoverTouchable>
+                    );
+                  })}
                 </View>
-              }
-            />
-          )}
 
-          {/* Pagination Footer */}
-          {!loading && games.length > 0 ? (
-            <View style={styles.paginationBar}>
-              <TouchableOpacity
-                style={[styles.pageBtn, page <= 1 && styles.pageBtnDisabled]}
-                disabled={page <= 1}
-                onPress={() => handlePageChange(page - 1)}
-              >
-                <Text style={styles.pageBtnText}>‹ Previous</Text>
-              </TouchableOpacity>
+                {/* Platform Filters */}
+                <Text style={[styles.navHeading, { marginTop: 18 }]}>PLATFORMS</Text>
+                <View style={styles.chipsWrap}>
+                  {PLATFORM_FILTERS.map((plat) => {
+                    const isSelected = selectedPlatform === plat;
+                    return (
+                      <HoverTouchable
+                        key={plat}
+                        style={[styles.smallChip, isSelected && styles.smallChipActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                        onPress={() => {
+                          setCurrentPage(1);
+                          setSelectedPlatform(plat);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.smallChipText,
+                            isSelected && styles.smallChipTextActive,
+                          ]}
+                        >
+                          {isSelected ? `✓ ${plat}` : plat}
+                        </Text>
+                      </HoverTouchable>
+                    );
+                  })}
+                </View>
 
-              <Text style={styles.pageIndicator}>Page {page}</Text>
+                {/* Difficulty Filters */}
+                <Text style={[styles.navHeading, { marginTop: 18 }]}>DIFFICULTY</Text>
+                <View style={styles.chipsWrap}>
+                  {DIFFICULTY_FILTERS.map((diff) => {
+                    const isSelected = selectedDifficulty === diff;
+                    return (
+                      <HoverTouchable
+                        key={diff}
+                        style={[styles.smallChip, isSelected && styles.smallChipActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                        onPress={() => {
+                          setCurrentPage(1);
+                          setSelectedDifficulty(diff);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.smallChipText,
+                            isSelected && styles.smallChipTextActive,
+                          ]}
+                        >
+                          {isSelected ? `✓ ${diff}` : diff}
+                        </Text>
+                      </HoverTouchable>
+                    );
+                  })}
+                </View>
 
-              <TouchableOpacity
-                style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
-                disabled={!hasMore}
-                onPress={() => handlePageChange(page + 1)}
-              >
-                <Text style={styles.pageBtnText}>Next ›</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-        </View>
-      </View>
+                {/* Genre Selection */}
+                <Text style={[styles.navHeading, { marginTop: 18 }]}>GENRES</Text>
+                <View style={styles.genreListScroll}>
+                  {GENRE_LIST.map((genre) => {
+                    const isSelected = selectedGenre === genre;
+                    return (
+                      <HoverTouchable
+                        key={genre}
+                        style={[styles.genreItem, isSelected && styles.genreItemActive]}
+                        hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                        onPress={() => {
+                          setSearchQuery('');
+                          setActiveSearch('');
+                          setSelectedGenre(genre);
+                          setCurrentPage(1);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.genreText,
+                            isSelected && styles.genreTextActive,
+                          ]}
+                        >
+                          {isSelected ? `✓ ${genre}` : genre}
+                        </Text>
+                      </HoverTouchable>
+                    );
+                  })}
+                </View>
 
-      {/* Inspect Game Details Modal with Overview / Synopsis Section */}
-      {inspectedGame && (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setInspectedGame(null)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle} numberOfLines={1}>
-                  {inspectedGame.title}
-                </Text>
-                <TouchableOpacity onPress={() => setInspectedGame(null)}>
-                  <Text style={styles.modalCloseText}>✕</Text>
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-                {inspectedGame.cover_image_url && (
-                  <Image
-                    source={{ uri: inspectedGame.cover_image_url }}
-                    style={styles.modalBanner}
-                    resizeMode="cover"
-                  />
-                )}
-
-                <Text style={styles.modalSectionLabel}>Platforms</Text>
-                <Text style={styles.modalMetaText}>
-                  {inspectedGame.platforms.join(', ') || 'Multiplatform'}
-                </Text>
-
-                <Text style={styles.modalSectionLabel}>Genres</Text>
-                <Text style={styles.modalMetaText}>
-                  {inspectedGame.genres.join(', ') || 'Action'}
-                </Text>
-
-                {inspectedGame.playtime ? (
-                  <>
-                    <Text style={styles.modalSectionLabel}>Average Completion</Text>
-                    <Text style={styles.modalMetaText}>~{inspectedGame.playtime} hours</Text>
-                  </>
-                ) : null}
-
-                {/* Restored Overview / Synopsis Section */}
-                <Text style={styles.modalSectionLabel}>Overview / Synopsis</Text>
-                {loadingDetails && !inspectedGame.description ? (
-                  <View style={styles.synopsisLoadingRow}>
-                    <ActivityIndicator size="small" color={colors.primary} />
-                    <Text style={styles.synopsisLoadingText}>Fetching synopsis...</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.modalMetaText}>
-                    {inspectedGame.description || 'No synopsis available for this title.'}
-                  </Text>
-                )}
-
-                {inspectedGame.match_reason ? (
-                  <>
-                    <Text style={styles.modalSectionLabel}>Match Context</Text>
-                    <Text style={styles.modalMetaText}>{inspectedGame.match_reason}</Text>
-                  </>
-                ) : null}
+                <HoverTouchable
+                  onPress={onNavigateBack}
+                  style={styles.backBtn}
+                  hoverStyle={styles.backHover}
+                >
+                  <Text style={styles.backBtnText}>‹ Back</Text>
+                </HoverTouchable>
+                <View style={{ height: 32 }} />
               </ScrollView>
             </View>
+          )}
+
+          {/* Main Content Pane */}
+          <View style={styles.mainPane}>
+            <Text style={styles.mainHeading}>Discover Games</Text>
+            <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
+
+            {/* Search Bar Row with Hamburger Toggle */}
+            <View style={styles.searchBarRow}>
+              {/* Hamburger Sidebar Toggle */}
+              <HoverTouchable
+                style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
+                hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
+                onPress={() => setIsSidebarOpen((prev) => !prev)}
+                accessibilityLabel="Toggle sidebar filters"
+              >
+                <Text style={styles.hamburgerIcon}>{isSidebarOpen ? '◀' : '☰'}</Text>
+                <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
+              </HoverTouchable>
+
+              <View style={styles.searchInputWrap}>
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search games..."
+                  placeholderTextColor={colors.textSubtle}
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  onSubmitEditing={handleSearchSubmit}
+                  returnKeyType="search"
+                />
+                {searchQuery.length > 0 && (
+                  <HoverTouchable
+                    onPress={() => setSearchQuery('')}
+                    style={styles.clearSearchBtn}
+                    hoverStyle={styles.clearSearchBtnHover}
+                  >
+                    <Text style={styles.clearSearchIcon}>✕</Text>
+                  </HoverTouchable>
+                )}
+              </View>
+
+              <HoverTouchable
+                style={styles.searchBtn}
+                onPress={handleSearchSubmit}
+                hoverStyle={styles.searchBtnHover}
+              >
+                <Text style={styles.searchBtnText}>Search</Text>
+              </HoverTouchable>
+
+              <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+                <Text style={styles.resetBtnText}>Reset</Text>
+              </HoverTouchable>
+            </View>
+
+            {/* Content Filters (SFW, Official, Playtimes) */}
+            <View style={styles.filterTogglesRow}>
+              <HoverTouchable
+                style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+                hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
+                onPress={() => {
+                  setExcludeAdult(!excludeAdult);
+                  setCurrentPage(1);
+                }}
+              >
+                <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
+                  {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
+                </Text>
+              </HoverTouchable>
+
+              <HoverTouchable
+                style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+                hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
+                onPress={() => {
+                  setOfficialOnly(!officialOnly);
+                  setCurrentPage(1);
+                }}
+              >
+                <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
+                  {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
+                </Text>
+              </HoverTouchable>
+
+              {PLAYTIME_FILTERS.map((pt) => {
+                const isSelected = playtimeFilter === pt.value;
+                return (
+                  <HoverTouchable
+                    key={pt.label}
+                    style={[styles.togglePill, isSelected && styles.togglePillActive]}
+                    hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                    onPress={() => {
+                      setPlaytimeFilter(pt.value);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
+                      {pt.label}
+                    </Text>
+                  </HoverTouchable>
+                );
+              })}
+            </View>
+
+            {/* Active Header Title */}
+            <View style={styles.resultsHeaderRow}>
+              <Text style={styles.genreHeading}>
+                {activeSearch
+                  ? `Search Results for "${activeSearch}"`
+                  : selectedGenre === 'All Genres'
+                  ? 'All Games'
+                  : `${selectedGenre} Games`}
+              </Text>
+              <View style={styles.activeFiltersGroup}>
+                {selectedPlatform !== 'All' && (
+                  <Text style={styles.activeFilterNote}>🎮 {selectedPlatform}</Text>
+                )}
+                {selectedDifficulty !== 'All' && (
+                  <Text style={styles.activeFilterNote}>⚡ {selectedDifficulty}</Text>
+                )}
+                {selectedRating !== 'All' && (
+                  <Text style={styles.activeFilterNote}>★ {selectedRating}+</Text>
+                )}
+              </View>
+            </View>
+
+            {/* Games Grid (3 cols when open, 4 cols when maximized) */}
+            {isLoading ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={styles.loadingText}>Fetching more games...</Text>
+              </View>
+            ) : errorMsg ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{errorMsg}</Text>
+                <HoverTouchable
+                  style={styles.retryBtn}
+                  onPress={fetchCatalogGames}
+                  hoverStyle={styles.retryBtnHover}
+                >
+                  <Text style={styles.retryText}>Try Again</Text>
+                </HoverTouchable>
+              </View>
+            ) : games.length === 0 ? (
+              <View style={styles.centerBox}>
+                <Text style={styles.emptyTitle}>No Games Found</Text>
+                <Text style={styles.emptySub}>
+                  Try adjusting your search terms, difficulty, or relaxing the rating filter.
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                key={isSidebarOpen ? 'catalog-grid-3' : 'catalog-grid-4'}
+                data={games}
+                numColumns={Platform.OS === 'web' ? (isSidebarOpen ? 3 : 4) : 2}
+                keyExtractor={(item) => String(item.external_api_id)}
+                contentContainerStyle={styles.gridContent}
+                style={styles.flatList}
+                renderItem={({ item }) => {
+                  const score = item.rawg_rating ?? item.rating;
+                  const diffInfo = getDifficultyBadge(item.difficulty);
+                  const platformsList = parsePlatforms(item.platforms);
+                  const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
+                  const totalCompletion = item.playtime ? `~${item.playtime}h total` : '~10h total';
+                  const isSaved = savedExternalIds.has(String(item.external_api_id));
+                  const isToggling = togglingIds.has(String(item.external_api_id));
+
+                  return (
+                    <View
+                      style={[
+                        styles.cardWrapper,
+                        isSidebarOpen ? styles.cardWrapper3Col : styles.cardWrapper4Col,
+                      ]}
+                    >
+                      <Pressable
+                        style={({ hovered }: any) => [
+                          styles.gameCard,
+                          hovered && styles.gameCardHover,
+                        ]}
+                        onPress={() => handleOpenDetails(item)}
+                      >
+                        {item.cover_image_url ? (
+                          <Image
+                            source={{ uri: item.cover_image_url }}
+                            style={styles.cardCover}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={[styles.cardCover, styles.placeholderCover]}>
+                            <Text style={{ fontSize: 24 }}>🎮</Text>
+                          </View>
+                        )}
+
+                        <View style={styles.cardHeaderRow}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          {typeof score === 'number' && score > 0 ? (
+                            <View style={styles.cardRatingBadge}>
+                              <Text style={styles.cardRatingText}>★ {Number(score).toFixed(1)}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        <Text style={styles.cardMeta} numberOfLines={1}>
+                          {item.genre || 'Action'}
+                        </Text>
+
+                        {/* Tags Row */}
+                        <View style={styles.cardTagsRow}>
+                          <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
+                            <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
+                              {diffInfo.icon} {diffInfo.label}
+                            </Text>
+                          </View>
+
+                          <View style={styles.cardTag}>
+                            <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
+                              ⏱ ~{sessionTime} session
+                            </Text>
+                          </View>
+
+                          <View style={styles.cardTag}>
+                            <Text style={[styles.cardTagText, { color: colors.warning }]}>
+                              ⌛ {totalCompletion}
+                            </Text>
+                          </View>
+
+                          {platformsList.map((p) => (
+                            <View key={p.label} style={styles.cardTag}>
+                              <Text style={styles.cardTagText}>
+                                {p.icon} {p.label}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+
+                        {/* Details + Library Actions */}
+                        <View style={styles.cardActionsRow}>
+                          <Pressable
+                            style={({ hovered }: any) => [
+                              styles.cardDetailsBtn,
+                              hovered && styles.cardDetailsBtnHover,
+                            ]}
+                            onPress={(e: any) => {
+                              e?.stopPropagation?.();
+                              handleOpenDetails(item);
+                            }}
+                          >
+                            <Text style={styles.cardDetailsBtnText}>Details</Text>
+                          </Pressable>
+
+                          <Pressable
+                            style={({ hovered }: any) => [
+                              styles.cardLibraryBtn,
+                              isSaved
+                                ? styles.cardLibraryBtnSaved
+                                : styles.cardLibraryBtnUnsaved,
+                              hovered &&
+                                (isSaved
+                                  ? styles.cardLibraryBtnSavedHover
+                                  : styles.cardLibraryBtnUnsavedHover),
+                            ]}
+                            disabled={isToggling}
+                            onPress={(e: any) => {
+                              e?.stopPropagation?.();
+                              handleToggleLibrary(item);
+                            }}
+                          >
+                            {isToggling ? (
+                              <ActivityIndicator size="small" color={colors.white} />
+                            ) : (
+                              <Text
+                                style={[
+                                  styles.cardLibraryBtnText,
+                                  isSaved && styles.cardLibraryBtnSavedText,
+                                ]}
+                              >
+                                {isSaved ? 'Remove' : '+ Library'}
+                              </Text>
+                            )}
+                          </Pressable>
+                        </View>
+                      </Pressable>
+                    </View>
+                  );
+                }}
+              />
+            )}
+
+            {/* Pagination Controls */}
+            <View style={styles.paginationRow}>
+              <HoverTouchable
+                style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
+                disabled={!hasPrev || currentPage === 1 || isLoading}
+                onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              >
+                <Text style={styles.pageBtnText}>‹ Previous</Text>
+              </HoverTouchable>
+
+              <Text style={styles.pageIndicator}>Page {currentPage}</Text>
+
+              <HoverTouchable
+                style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
+                disabled={!hasMore || isLoading}
+                onPress={() => setCurrentPage((p) => p + 1)}
+              >
+                <Text style={styles.pageBtnText}>Next ›</Text>
+              </HoverTouchable>
+            </View>
           </View>
-        </Modal>
-      )}
+        </View>
+
+        {/* Details Modal */}
+        {selectedGame && (() => {
+          const score = selectedGame.rawg_rating ?? selectedGame.rating;
+          const diffInfo = getDifficultyBadge(selectedGame.difficulty);
+          const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
+          const totalCompletion = selectedGame.playtime ? `${selectedGame.playtime} hours` : 'Estimated ~10 hours';
+
+          return (
+            <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
+              <View style={styles.modalBackdrop}>
+                <View style={styles.modalContent}>
+                  <View style={styles.modalHeaderRow}>
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {selectedGame.title}
+                    </Text>
+                    <HoverTouchable
+                      onPress={() => setSelectedGame(null)}
+                      style={styles.modalCloseBtn}
+                      hoverStyle={styles.modalCloseBtnHover}
+                    >
+                      <Text style={styles.modalCloseText}>✕</Text>
+                    </HoverTouchable>
+                  </View>
+
+                  <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+                    {selectedGame.cover_image_url ? (
+                      <Image
+                        source={{ uri: selectedGame.cover_image_url }}
+                        style={styles.modalCover}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+
+                    {modalLoading ? (
+                      <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
+                    ) : null}
+
+                    {/* Community Score & Difficulty Pill Row */}
+                    <View style={styles.modalScoreDiffRow}>
+                      {typeof score === 'number' && score > 0 ? (
+                        <View style={styles.modalRatingRow}>
+                          <Text style={styles.modalRatingText}>
+                            ★ {Number(score).toFixed(1)} / 5
+                          </Text>
+                          <Text style={styles.modalRatingSource}>Community Score</Text>
+                        </View>
+                      ) : null}
+
+                      <View style={[styles.modalDiffPill, { backgroundColor: diffInfo.bg }]}>
+                        <Text style={[styles.modalDiffText, { color: diffInfo.color }]}>
+                          {diffInfo.icon} {diffInfo.label} Difficulty
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Time Commitment Section */}
+                    <Text style={styles.modalSectionLabel}>Time Commitment</Text>
+                    <View style={styles.modalTimeCommitmentRow}>
+                      <View style={styles.modalTimeBox}>
+                        <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
+                        <Text style={styles.modalTimeBoxValue}>⏱ ~{sessionTime}</Text>
+                        <Text style={styles.modalTimeBoxSub}>Typical play sitting</Text>
+                      </View>
+                      <View style={styles.modalTimeBox}>
+                        <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
+                        <Text style={styles.modalTimeBoxValue}>⌛ {totalCompletion}</Text>
+                        <Text style={styles.modalTimeBoxSub}>Main storyline</Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.modalSectionLabel}>Genres</Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.genre || 'Action'}</Text>
+
+                    <Text style={styles.modalSectionLabel}>Platforms</Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.platforms || 'Multiplatform'}</Text>
+
+                    {selectedGame.description ? (
+                      <>
+                        <Text style={styles.modalSectionLabel}>Overview</Text>
+                        <Text style={styles.modalBodyText}>{selectedGame.description}</Text>
+                      </>
+                    ) : null}
+
+                    {authToken ? (
+                      <>
+                        <Text style={styles.modalSectionLabel}>Set Library Status</Text>
+                        <View style={styles.statusPillGroup}>
+                          {STATUS_OPTIONS.map((opt) => {
+                            const isSelected = savedStatus === opt.value;
+                            return (
+                              <HoverTouchable
+                                key={opt.value}
+                                style={[styles.statusPill, isSelected && styles.statusPillSelected]}
+                                hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+                                onPress={() => handleSaveToLibrary(opt.value)}
+                              >
+                                <Text
+                                  style={[
+                                    styles.statusPillText,
+                                    isSelected && styles.statusPillTextSelected,
+                                  ]}
+                                >
+                                  {isSelected ? `✓ ${opt.label}` : opt.label}
+                                </Text>
+                              </HoverTouchable>
+                            );
+                          })}
+                        </View>
+
+                        {savedStatus && (
+                          <HoverTouchable
+                            style={styles.removeBtn}
+                            onPress={handleRemoveFromLibrary}
+                            hoverStyle={styles.removeBtnHover}
+                          >
+                            <Text style={styles.removeBtnText}>🗑 Remove from Library</Text>
+                          </HoverTouchable>
+                        )}
+                      </>
+                    ) : (
+                      <HoverTouchable
+                        style={styles.guestStatusPrompt}
+                        onPress={() => {
+                          setSelectedGame(null);
+                          onRequireAuth?.();
+                        }}
+                      >
+                        <Text style={styles.guestPromptText}>
+                          🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
+                        </Text>
+                      </HoverTouchable>
+                    )}
+                  </ScrollView>
+                </View>
+              </View>
+            </Modal>
+          );
+        })()}
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  header: {
+  safeArea: { flex: 1, backgroundColor: colors.background, width: '100%', height: '100%' },
+  container: { flex: 1, backgroundColor: colors.background, width: '100%', height: '100%' },
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: colors.sidebarBackground,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.surface,
+    backgroundColor: colors.sidebarBackground,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  backBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  backBtnText: { color: colors.linkText, fontSize: 13, fontWeight: '700' },
-  headerTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
-  resetHeaderBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
-  resetHeaderBtnText: { color: colors.accentSky, fontSize: 12, fontWeight: '700' },
+  backButton: { padding: 4 },
+  backButtonText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
+  pageTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: 'bold' },
 
-  mainLayout: { flex: 1, flexDirection: 'row' },
+  contentLayout: { flex: 1, flexDirection: 'row', width: '100%', height: '100%' },
 
-  // Left Sidebar
-  sidebar: {
-    width: 210,
+  sidebarContainer: {
+    width: '18%',
+    minWidth: 190,
+    maxWidth: 240,
+    flexGrow: 0,
+    flexShrink: 0,
+    height: '100%',
     backgroundColor: colors.sidebarBackground,
     borderRightWidth: 1,
     borderRightColor: colors.surface,
-    padding: 16,
   },
-  filterSectionTitle: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+  sidebarScroll: {
+    flex: 1,
+    padding: 14,
+  },
+  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold', marginBottom: 18 },
+  navHeading: {
+    color: colors.textSubtle,
+    fontSize: 10,
+    fontWeight: 'bold',
     marginBottom: 8,
+    letterSpacing: 0.8,
   },
-  curationButtonGroup: { gap: 6 },
-  curationBtn: {
+  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4 },
+  navItemActive: { backgroundColor: colors.surface },
+  navText: { color: colors.textMuted, fontSize: 13, fontWeight: '500' },
+  navTextActive: { color: colors.textPrimary, fontWeight: 'bold' },
+
+  pillStack: { gap: 4, marginBottom: 6 },
+  smallPill: {
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 6,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
   },
-  curationBtnActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
-  curationBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  curationBtnTextActive: { color: colors.badgeText, fontWeight: '700' },
+  smallPillActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  smallPillText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  smallPillTextActive: { color: colors.badgeText, fontWeight: 'bold' },
 
-  genreListScroll: { flex: 1, marginTop: 4 },
-  genreTab: {
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    marginBottom: 4,
-    backgroundColor: 'transparent',
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 8 },
+  smallChip: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  genreTabActive: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.linkText },
-  genreTabText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  genreTabTextActive: { color: colors.white, fontWeight: '700' },
+  smallChipActive: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
+  smallChipText: { color: colors.textMuted, fontSize: 10, fontWeight: '600' },
+  smallChipTextActive: { color: colors.white, fontWeight: 'bold' },
 
-  // Right Content Area
-  contentArea: { flex: 1, padding: 16 },
-  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 12, alignItems: 'center' },
-  searchInputContainer: {
+  genreListScroll: { gap: 2 },
+  genreItem: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    marginBottom: 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  genreItemActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  genreText: { color: colors.textMuted, fontSize: 12 },
+  genreTextActive: { color: colors.badgeText, fontWeight: 'bold' },
+  backBtn: { marginTop: 14, paddingVertical: 8 },
+  backBtnText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
+
+  mainPane: { flex: 1, padding: 18, height: '100%', overflow: 'hidden' },
+  mainHeading: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
+  mainSub: { color: colors.textMuted, fontSize: 13, marginTop: 2, marginBottom: 14 },
+
+  searchBarRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
+  hamburgerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    cursor: 'pointer',
+  } as any,
+  hamburgerBtnActive: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primaryLight,
+  },
+  hamburgerIcon: { color: colors.textPrimary, fontSize: 12 },
+  hamburgerText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
+
+  searchInputWrap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
     paddingHorizontal: 12,
   },
-  searchIcon: { fontSize: 14, marginRight: 6 },
   searchInput: {
     flex: 1,
-    paddingVertical: 10,
-    color: colors.textPrimary,
+    paddingVertical: 8,
+    color: colors.white,
     fontSize: 13,
   },
-  clearInputBtn: { padding: 4 },
-  clearInputText: { color: colors.textSubtle, fontSize: 14, fontWeight: 'bold' },
-  searchSubmitBtn: {
+  clearSearchIcon: { color: colors.textSubtle, fontSize: 14, padding: 4 },
+  searchBtn: {
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  searchSubmitBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+    paddingVertical: 9,
+    borderRadius: 8,
+    cursor: 'pointer',
+  } as any,
+  searchBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
   resetBtn: {
-    backgroundColor: colors.surfaceModal,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: colors.borderLight,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  resetBtnText: { color: colors.accentSky, fontSize: 13, fontWeight: '700' },
+    borderColor: colors.border,
+    cursor: 'pointer',
+  } as any,
+  resetBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
 
-  activeQueryBanner: {
+  filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  togglePill: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  togglePillActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  toggleText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  toggleTextActive: { color: colors.badgeText },
+
+  resultsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  genreHeading: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold' },
+  activeFiltersGroup: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  activeFilterNote: {
+    color: colors.ratingYellow,
+    fontSize: 11,
+    fontWeight: '700',
+    backgroundColor: colors.primarySubtle,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+
+  flatList: { flex: 1 },
+  gridContent: { paddingBottom: 16 },
+
+  cardWrapper: { padding: 4 },
+  cardWrapper3Col: { flex: 1 / 3, maxWidth: '33.333%' },
+  cardWrapper4Col: { flex: 1 / 4, maxWidth: '25%' },
+
+  gameCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    cursor: 'pointer',
+    transitionProperty: 'transform, border-color, box-shadow',
+    transitionDuration: '180ms',
+  } as any,
+  gameCardHover: {
+    borderColor: colors.linkText,
+    transform: [{ translateY: -3 }],
+    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
+  } as any,
+
+  cardCover: { width: '100%', height: 115, borderRadius: 6, backgroundColor: colors.surfaceModal },
+  placeholderCover: { justifyContent: 'center', alignItems: 'center' },
+  cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 6,
+    gap: 4,
+  },
+  cardTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold', flex: 1 },
+  cardRatingBadge: {
+    backgroundColor: colors.primarySubtle,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+  },
+  cardRatingText: { color: colors.ratingYellow, fontSize: 10, fontWeight: 'bold' },
+  cardMeta: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
+
+  cardTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6, alignItems: 'center' },
+  cardTag: {
     backgroundColor: colors.surfaceModal,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.accentSky,
-    marginBottom: 12,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  activeQueryText: { color: colors.textBody, fontSize: 12 },
-  clearSearchLink: { color: colors.linkText, fontSize: 12, fontWeight: 'bold' },
+  cardTagText: { fontSize: 9, fontWeight: '600', color: colors.textBody },
 
-  loadingBox: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
-  loadingText: { color: colors.textMuted, fontSize: 13 },
+  cardActionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  cardDetailsBtn: {
+    flex: 1,
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  cardDetailsBtnHover: {
+    backgroundColor: colors.border,
+    borderColor: colors.linkText,
+  } as any,
+  cardDetailsBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
+  cardLibraryBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  cardLibraryBtnUnsaved: { backgroundColor: colors.primary },
+  cardLibraryBtnUnsavedHover: { backgroundColor: colors.primaryHover } as any,
+  cardLibraryBtnSaved: {
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  cardLibraryBtnSavedHover: { backgroundColor: colors.dangerBgHover } as any,
+  cardLibraryBtnText: { color: colors.white, fontSize: 11, fontWeight: '700' },
+  cardLibraryBtnSavedText: { color: colors.dangerText },
 
-  gridContent: { paddingBottom: 20 },
-  gridRow: { gap: 12 },
-  gridCardWrapper: { flex: 1 / 3 },
+  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 40 },
+  loadingText: { color: colors.textMuted, marginTop: 12, fontSize: 13 },
+  emptyTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
+  emptySub: { color: colors.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 360 },
 
-  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60, gap: 10 },
-  emptyTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
-  emptySubText: { color: colors.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 380, lineHeight: 18 },
-  emptyResetBtn: {
-    marginTop: 8,
+  errorBox: {
+    backgroundColor: colors.surface,
+    padding: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  errorText: { color: colors.danger, marginBottom: 10 },
+  retryBtn: {
     backgroundColor: colors.primary,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 6,
   },
-  emptyResetBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+  retryText: { color: colors.white, fontWeight: 'bold' },
 
-  paginationBar: {
+  paginationRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 12,
     gap: 16,
+    paddingVertical: 10,
     borderTopWidth: 1,
     borderTopColor: colors.surface,
   },
   pageBtn: {
     backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
   },
   pageBtnDisabled: { opacity: 0.4 },
-  pageBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
-  pageIndicator: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  pageBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold' },
+  pageIndicator: { color: colors.textMuted, fontSize: 12 },
 
-  modalOverlay: {
+  // ---- Shared hover / press feedback ----
+  hoverBase: { cursor: 'pointer', transitionDuration: '150ms' } as any,
+  hoverDefault: { borderColor: colors.linkText, backgroundColor: colors.surfaceHover } as any,
+  hoverActive: { borderColor: colors.linkText, transform: [{ translateY: -1 }] } as any,
+  pressedState: { opacity: 0.85 },
+  backHover: { backgroundColor: colors.surface, transform: [{ translateX: -2 }] } as any,
+  navItemHover: { backgroundColor: colors.surfaceHover } as any,
+  searchBtnHover: {
+    backgroundColor: colors.primaryHover,
+    transform: [{ translateY: -1 }],
+    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.45)',
+  } as any,
+  retryBtnHover: { backgroundColor: colors.primaryHover } as any,
+  removeBtnHover: { backgroundColor: colors.dangerBgHover } as any,
+  clearSearchBtn: { borderRadius: 10 },
+  clearSearchBtnHover: { backgroundColor: colors.surfaceHover } as any,
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] } as any,
+
+  modalBackdrop: {
     flex: 1,
     backgroundColor: colors.overlayModal,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
-  modalCard: {
+  modalContent: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 450,
     backgroundColor: colors.surfaceModal,
     borderRadius: 14,
     padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  modalTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: 'bold', flex: 1, marginRight: 8 },
-  modalCloseText: { color: colors.textMuted, fontSize: 16, fontWeight: 'bold' },
-  modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
-  modalSectionLabel: { color: colors.linkText, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginTop: 8, marginBottom: 3 },
-  modalMetaText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
-  synopsisLoadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
-  synopsisLoadingText: { color: colors.textMuted, fontSize: 12 },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
+  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
+  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+
+  modalScoreDiffRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modalRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  modalRatingText: { color: colors.ratingYellow, fontWeight: 'bold', fontSize: 14 },
+  modalRatingSource: { color: colors.textMuted, fontSize: 12 },
+
+  modalDiffPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalDiffText: { fontSize: 11, fontWeight: '700' },
+
+  modalSectionLabel: {
+    color: colors.linkText,
+    fontSize: 11,
+    fontWeight: 'bold',
+    marginTop: 10,
+    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
+
+  modalTimeCommitmentRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 6,
+  },
+  modalTimeBox: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalTimeBoxLabel: {
+    color: colors.textSubtle,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  modalTimeBoxValue: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: 'bold',
+    marginTop: 2,
+  },
+  modalTimeBoxSub: {
+    color: colors.textMuted,
+    fontSize: 10,
+    marginTop: 2,
+  },
+
+  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  statusPill: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  statusPillTextSelected: { color: colors.white },
+  removeBtn: {
+    marginTop: 12,
+    backgroundColor: colors.dangerBg,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  removeBtnText: { color: colors.dangerText, fontWeight: 'bold', fontSize: 12 },
+  guestStatusPrompt: {
+    backgroundColor: colors.surface,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

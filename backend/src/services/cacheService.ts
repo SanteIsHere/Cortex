@@ -9,6 +9,8 @@ export interface RawgGameInput {
   cover_image_url?: string | null;
   released?: string | null;
   playtime?: number | null;
+  rawg_rating?: number | null;
+  rating?: number | null;
   genres?: { id?: number; name: string }[];
   platforms?: { platform: { id?: number; name: string } }[];
 }
@@ -16,31 +18,30 @@ export interface RawgGameInput {
 export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
   const externalId = String(game.id);
 
-  // Check if game is already cached in MySQL
   const [existingGames]: any = await pool.query(
-    "SELECT game_id, cover_image_url FROM games WHERE api_source = 'rawg' AND external_api_id = ?",
+    "SELECT game_id, cover_image_url, rawg_rating FROM games WHERE api_source = 'rawg' AND external_api_id = ?",
     [externalId]
   );
 
   let coverImage = game.background_image || game.cover_image_url || null;
+  let rawgRating = game.rawg_rating ?? game.rating ?? null;
 
   if (existingGames.length > 0) {
     const existing = existingGames[0];
-    // Backfill image if previously cached as null
-    if (!existing.cover_image_url && coverImage) {
+    if ((!existing.cover_image_url && coverImage) || (existing.rawg_rating == null && rawgRating != null)) {
       await pool.query(
-        "UPDATE games SET cover_image_url = ? WHERE game_id = ?",
-        [coverImage, existing.game_id]
+        'UPDATE games SET cover_image_url = COALESCE(cover_image_url, ?), rawg_rating = COALESCE(rawg_rating, ?) WHERE game_id = ?',
+        [coverImage, rawgRating, existing.game_id]
       );
     }
     return existing.game_id;
   }
 
-  // Fallback metadata lookup from RAWG if cover image was not provided
-  if (!coverImage) {
+  if (!coverImage || rawgRating == null) {
     try {
       const details = await getGameDetails(externalId);
-      coverImage = details.cover_image_url || null;
+      coverImage = coverImage || details.cover_image_url || null;
+      rawgRating = rawgRating ?? details.rating ?? null;
       if (!game.description_raw) {
         game.description_raw = details.description;
       }
@@ -52,22 +53,21 @@ export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
     }
   }
 
-  // Insert into games table
   const [insertResult]: any = await pool.query(
-    `INSERT INTO games (external_api_id, api_source, title, description, cover_image_url, average_playtime_hours)
-     VALUES (?, 'rawg', ?, ?, ?, ?)`,
+    `INSERT INTO games (external_api_id, api_source, title, description, cover_image_url, average_playtime_hours, rawg_rating)
+     VALUES (?, 'rawg', ?, ?, ?, ?, ?)`,
     [
       externalId,
       game.name,
       game.description_raw || null,
       coverImage,
       game.playtime || null,
+      rawgRating,
     ]
   );
 
   const gameId = insertResult.insertId;
 
-  // Resolve and link genres
   if (game.genres && game.genres.length > 0) {
     for (const g of game.genres) {
       await pool.query('INSERT IGNORE INTO genres (name) VALUES (?)', [g.name]);
@@ -81,7 +81,6 @@ export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
     }
   }
 
-  // Resolve and link platforms
   if (game.platforms && game.platforms.length > 0) {
     for (const p of game.platforms) {
       const platformName = p.platform?.name;
