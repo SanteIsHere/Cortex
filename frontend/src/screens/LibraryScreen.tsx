@@ -56,35 +56,16 @@ const COLUMNS: { key: LibraryStatus; title: string; color: string; icon: string 
 ];
 
 /**
- * 1-5 star selector. Purely presentational: it reports taps through `onChange`
- * (tapping the current rating again clears it) and previews the rating on hover.
+ * Read-only 1-5 star display of the rating saved with the user's review.
+ * Ratings are set in the game modal's "Your Review" section.
  */
-function StarRating({
-  value,
-  onChange,
-}: {
-  value: number | null;
-  onChange: (rating: number | null) => void;
-}) {
-  const [hoverValue, setHoverValue] = useState<number | null>(null);
-  const shown = hoverValue ?? value ?? 0;
-
+function StarDisplay({ value }: { value: number | null }) {
   return (
     <View style={styles.starRow} accessibilityLabel={value ? `Your rating: ${value} of 5` : 'Not rated yet'}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Pressable
-          key={n}
-          style={({ hovered }: any) => [styles.starBtn, hovered && styles.starBtnHover]}
-          onHoverIn={() => setHoverValue(n)}
-          onHoverOut={() => setHoverValue(null)}
-          onPress={(e) => {
-            e.stopPropagation();
-            onChange(n === value ? null : n);
-          }}
-          accessibilityLabel={`Rate ${n} star${n > 1 ? 's' : ''}`}
-        >
-          <Text style={[styles.star, n <= shown ? styles.starFilled : styles.starEmpty]}>★</Text>
-        </Pressable>
+        <Text key={n} style={[styles.star, value && n <= value ? styles.starFilled : styles.starEmpty]}>
+          ★
+        </Text>
       ))}
     </View>
   );
@@ -101,7 +82,8 @@ export default function LibraryScreen({
   const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState<string>('');
   const [isReviewPublic, setIsReviewPublic] = useState<boolean>(true);
-
+  const [modalLoading, setModalLoading] = useState<boolean>(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -136,6 +118,9 @@ export default function LibraryScreen({
 
   const handleOpenGameModal = async (game: LibraryGame) => {
     setSelectedGame(game);
+    setReviewRating(game.rating ?? 0);
+    setReviewText(game.review_text ?? '');
+    setIsReviewPublic(Boolean(game.is_review_public ?? true));
     if (!game.external_api_id || initialMockGames) return;
 
     setModalLoading(true);
@@ -244,19 +229,11 @@ export default function LibraryScreen({
     }
   };
 
+  // The rating saved with the user's review (PUT /api/reviews/:gameId writes it to
+  // user_game_library.rating, which GET /api/library returns as `rating` / `user_rating`).
   const getUserRating = (g: LibraryGame): number | null => {
-    const local = userRatings[g.game_id];
-    if (local !== undefined) return local;
-    const raw = g.user_rating ?? g.rating;
+    const raw = g.rating ?? g.user_rating;
     return raw != null && Number(raw) > 0 ? Number(raw) : null;
-  };
-
-  // TODO(backend): persist the rating. The user_game_library table already has a
-  // `rating` column (1-5) that GET /api/library returns as `rating` / `user_rating`.
-  // Suggested endpoint: PATCH /api/library/:gameId/rating  body: { rating: 1-5 | null }
-  // Right now this only updates local UI state, so it resets on reload.
-  const handleRateGame = (gameId: number, rating: number | null) => {
-    setUserRatings((prev) => ({ ...prev, [gameId]: rating }));
   };
 
   const handleRemoveGame = async (gameId: number) => {
@@ -276,14 +253,6 @@ export default function LibraryScreen({
       fetchLibrary();
     }
   };
-
-  
-const handleEditGame = (game: LibraryGame) => {
-  setSelectedGame(game);
-  setReviewRating(game.rating ?? 0);
-  setReviewText(game.review_text ?? '');
-  setIsReviewPublic(Boolean(game.is_review_public ?? true));
-};
 
 
 const handleSaveReview = async () => {
@@ -332,10 +301,6 @@ const handleSaveReview = async () => {
   }
 };
 
-
-  const filteredGames = games.filter((g) =>
-    activeFilter === 'all' ? true : g.status === activeFilter
-  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -405,15 +370,6 @@ const handleSaveReview = async () => {
                         ? `~${game.playtime}h total`
                         : '~10h total';
 
-                {/* Card Actions */}
-                <View style={styles.cardActionsRow}>
-                  <TouchableOpacity style={styles.manageBtn} onPress={() => handleEditGame(item)}>
-                    <Text style={styles.manageBtnText}>Edit</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.trashBtn} onPress={() => handleRemoveGame(item.game_id)}>
-                    <Text style={styles.trashBtnText}>🗑</Text>
-                  </TouchableOpacity>
-                </View>
                       const genresDisplay = game.genres
                         ? game.genres
                             .split(',')
@@ -478,10 +434,7 @@ const handleSaveReview = async () => {
 
                             <View style={styles.userRatingRow}>
                               <Text style={styles.userRatingLabel}>YOUR RATING</Text>
-                              <StarRating
-                                value={userRating}
-                                onChange={(n) => handleRateGame(game.game_id, n)}
-                              />
+                              <StarDisplay value={userRating} />
                             </View>
 
                             {/* Row 1: Difficulty & Avg Session Time Badges */}
@@ -662,73 +615,53 @@ const handleSaveReview = async () => {
                       <Text style={styles.sectionLabel}>Genres</Text>
                       <Text style={styles.metaText}>{selectedGame.genres}</Text>
                     </>
-                  )}
-                  
-                  {/* Game Review Section */}
-                      <Text style={styles.sectionLabel}>Your Review</Text>
-
-                      <Text style={styles.metaText}>Your Rating</Text>
-
-                      <View style={styles.ratingRow}>
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <TouchableOpacity
-                          key={star}
-                          onPress={() => setReviewRating(star)}
-                        >
-                          <Text
-                            style={[
-                              styles.ratingStar,
-                              { color: star <= reviewRating ? '#FFD700' : '#777777' },
-                            ]}
-                          >
-                            ★
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-
-                    
-{/* Written Review Input */}
-<Text style={styles.metaText}>Write Your Review</Text>
-
-<TextInput
-  style={styles.reviewInput}
-  placeholder="What did you think of this game?"
-  placeholderTextColor={colors.textMuted}
-  value={reviewText}
-  onChangeText={setReviewText}
-  multiline
-  maxLength={5000}
-  textAlignVertical="top"
-/>
-{/* Review Privacy Setting */}
-<TouchableOpacity
-  style={styles.privacyRow}
-  onPress={() => setIsReviewPublic(!isReviewPublic)}
->
-  <Text style={styles.metaText}>
-    Make Review Public
-  </Text>
-
-  <Text style={styles.privacyCheckbox}>
-    {isReviewPublic ? '☑' : '☐'}
-  </Text>
-</TouchableOpacity>
-
-
-{/* Save Review Button */}
-<TouchableOpacity
-  style={styles.saveReviewBtn}
-  onPress={handleSaveReview}
->
-  <Text style={styles.saveReviewBtnText}>
-    Save Review
-  </Text>
-</TouchableOpacity>
-
-
-
                   ) : null}
+
+                  {/* Game Review Section */}
+                  <Text style={styles.sectionLabel}>Your Review</Text>
+
+                  <Text style={styles.metaText}>Your Rating</Text>
+                  <View style={styles.ratingRow}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <TouchableOpacity key={star} onPress={() => setReviewRating(star)}>
+                        <Text
+                          style={[
+                            styles.ratingStar,
+                            { color: star <= reviewRating ? colors.ratingYellow : colors.border },
+                          ]}
+                        >
+                          ★
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {/* Written Review Input */}
+                  <Text style={styles.metaText}>Write Your Review</Text>
+                  <TextInput
+                    style={styles.reviewInput}
+                    placeholder="What did you think of this game?"
+                    placeholderTextColor={colors.textMuted}
+                    value={reviewText}
+                    onChangeText={setReviewText}
+                    multiline
+                    maxLength={5000}
+                    textAlignVertical="top"
+                  />
+
+                  {/* Review Privacy Setting */}
+                  <TouchableOpacity
+                    style={styles.privacyRow}
+                    onPress={() => setIsReviewPublic(!isReviewPublic)}
+                  >
+                    <Text style={styles.metaText}>Make Review Public</Text>
+                    <Text style={styles.privacyCheckbox}>{isReviewPublic ? '☑' : '☐'}</Text>
+                  </TouchableOpacity>
+
+                  {/* Save Review Button */}
+                  <TouchableOpacity style={styles.saveReviewBtn} onPress={handleSaveReview}>
+                    <Text style={styles.saveReviewBtnText}>Save Review</Text>
+                  </TouchableOpacity>
 
                   {selectedGame.platforms ? (
                     <>
@@ -924,14 +857,8 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   userRatingLabel: { color: colors.textSubtle, fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
-  starRow: { flexDirection: 'row', alignItems: 'center' },
-  starBtn: {
-    paddingHorizontal: 1.5,
-    cursor: 'pointer',
-    transitionDuration: '120ms',
-  } as any,
-  starBtnHover: { transform: [{ scale: 1.2 }] } as any,
-  star: { fontSize: 17, lineHeight: 20 },
+  starRow: { flexDirection: 'row', alignItems: 'center', gap: 1 },
+  star: { fontSize: 15, lineHeight: 18 },
   starFilled: { color: colors.ratingYellow },
   starEmpty: { color: colors.border },
   badgeRow: {
