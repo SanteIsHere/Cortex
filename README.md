@@ -151,7 +151,8 @@ Phase 4 (Polish & Refinement) runs through December 8, 2026. Remaining work:
 
 ## AI Assistance
 
-The team used Claude (Anthropic) to review this repository and help update its documentation (README, ARCHITECTURE, RESOURCES, WORKFLOW and the environment templates). All application code and design decisions are the team's own work unless noted in commit history or pull requests. [Add any other AI tools team members used during development.]
+
+Team members used AI tools during this project, as encouraged by the course, including IDE-integrated coding assistants and AI chat assistants (such as Claude and Gemini), for code suggestions, debugging, and documentation drafting. All AI-assisted code and content was reviewed and tested by the team.
 
 ---
 
