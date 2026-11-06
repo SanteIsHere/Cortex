@@ -3,78 +3,20 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getGameRecommendation } from '../services/geminiService';
 import { searchGames, browseGames, getGameDetails } from '../services/rawgService';
-import { buildDifficultyContext, getGameDifficulty } from '../services/difficultyService';
+import { buildDifficultyContext, knownGameDifficulty } from '../services/difficultyService';
 import {
-  getRawgGenreSlug,
   detectGenreFromMessage,
 } from '../services/genreService';
 import pool from '../config/dbConn';
 import { cacheGameByDemand } from '../services/cacheService';
 import { auth } from '../config/firebase';
+import { recommendationContext } from '../services/recommendationContext';
+import { resolveRecommendedGame } from '../services/recommendationEnrichment';
 import { getOrCreateUser } from './auth';
 
 export const recommendationsRouter = Router();
 
-async function getDifficultyContextForGenre(
-  genre: string | null | undefined,
-  preferredDifficulty: 'Easy' | 'Normal' | 'Hard' | 'Any'
-): Promise<string> {
-  const genreSlug = getRawgGenreSlug(genre);
-
-  if (!genreSlug || preferredDifficulty === 'Any') {
-    return '';
-  }
-
-  try {
-    const results = await browseGames(genreSlug, 1, 40);
-
-    return buildDifficultyContext(
-      results.games.map((game) => ({ title: game.title })),
-      preferredDifficulty
-    );
-  } catch (error) {
-    console.warn('Difficulty context lookup failed:', error);
-    return '';
-  }
-}
-
-async function getUserFullPreferences(userId: number) {
-  const [prefRows]: any = await pool.query(
-    `SELECT preferred_difficulty, available_time_minutes
-     FROM user_preferences
-     WHERE user_id = ?
-     LIMIT 1`,
-    [userId]
-  );
-
-  const [platRows]: any = await pool.query(
-    `SELECT p.name
-     FROM user_platforms up
-     JOIN platforms p ON up.platform_id = p.platform_id
-     WHERE up.user_id = ?`,
-    [userId]
-  );
-
-  const [genreRows]: any = await pool.query(
-    `SELECT g.name
-     FROM user_preferred_genres upg
-     JOIN genres g ON upg.genre_id = g.genre_id
-     WHERE upg.user_id = ?`,
-    [userId]
-  );
-
-  const preferredDifficulty: 'Easy' | 'Normal' | 'Hard' | 'Any' =
-    ['Easy', 'Normal', 'Hard'].includes(prefRows[0]?.preferred_difficulty)
-      ? prefRows[0].preferred_difficulty
-      : 'Any';
-
-  return {
-    preferredDifficulty,
-    availableTimeMinutes: prefRows[0]?.available_time_minutes ?? null,
-    userPlatforms: platRows.map((r: any) => r.name as string),
-    favoriteGenres: genreRows.map((r: any) => r.name as string),
-  };
-}
+const { getDifficultyContextForGenre, getUserFullPreferences } = recommendationContext(pool, browseGames, buildDifficultyContext);
 
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
@@ -142,10 +84,8 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
 
     if (geminiResult.gameTitle) {
       try {
-        const rawgResults = await searchGames(geminiResult.gameTitle);
-        if (rawgResults.games && rawgResults.games.length > 0) {
-          const bestMatch = rawgResults.games[0];
-          gameData = await getGameDetails(bestMatch.external_api_id);
+        gameData = await resolveRecommendedGame(geminiResult.gameTitle, { searchGames, getGameDetails });
+        if (gameData) {
           internalGameId = await cacheGameByDemand({
             id: gameData.external_api_id,
             name: gameData.title,
@@ -181,14 +121,9 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
     let recDifficulty = 'Medium';
     const candidateTitle = gameData?.title || geminiResult.gameTitle;
     if (candidateTitle) {
-      const diffData = getGameDifficulty(candidateTitle);
-      if (diffData) {
-        const easy = diffData.simple + diffData.easy;
-        const normal = diffData.justRight;
-        const hard = diffData.tough + diffData.unforgiving;
-        if (hard > normal && hard > easy) recDifficulty = 'Hard';
-        else if (easy > normal && easy > hard) recDifficulty = 'Easy';
-        else recDifficulty = 'Medium';
+      const label = knownGameDifficulty(candidateTitle);
+      if (label) {
+        recDifficulty = label;
       } else if (preferredDifficulty && preferredDifficulty !== 'Any') {
         recDifficulty = preferredDifficulty === 'Normal' ? 'Medium' : preferredDifficulty;
       }

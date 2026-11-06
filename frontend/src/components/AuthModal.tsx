@@ -1,5 +1,5 @@
 // frontend/src/components/AuthModal.tsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -19,11 +19,15 @@ import {
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import { colors } from '../themes/colors';
+import { RequestInterrupted, RequestScope, type RequestAttempt } from '../services/boundedRequest';
+import { synchronizeLogin } from '../services/chatLogin';
 
 interface AuthModalProps {
   visible: boolean;
   onClose: () => void;
-  onLoginSuccess: (token: string, userName?: string) => void;
+  onLoginSuccess: (token: string, userName: string | undefined, uid: string) => void;
+  onAuthAttemptStart?: () => void;
+  onAuthAttemptEnd?: () => void;
   onAdminLogin?: () => void;
   onAdminDirectAuth?: (token: string, displayName: string) => Promise<boolean>;
 }
@@ -32,6 +36,8 @@ export default function AuthModal({
   visible,
   onClose,
   onLoginSuccess,
+  onAuthAttemptStart,
+  onAuthAttemptEnd,
   onAdminLogin,
   onAdminDirectAuth,
 }: AuthModalProps) {
@@ -45,43 +51,46 @@ export default function AuthModal({
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const authAttemptActive = useRef(false);
+  const requests = useRef(new RequestScope());
   const lastNameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
 
-  const syncAndComplete = async (token: string, fName: string, lName: string) => {
+  const beginAttempt = () => {
+    const attempt = requests.current.begin();
+    authAttemptActive.current = true; onAuthAttemptStart?.(); return attempt;
+  };
+  const releaseAttempt = () => {
+    authAttemptActive.current = false;
+    setLoading(false); setGoogleLoading(false); setAdminLoading(false); onAuthAttemptEnd?.();
+  };
+  const finishAttempt = (attempt: RequestAttempt) => { if (requests.current.finish(attempt)) releaseAttempt(); };
+  const cancelAttempt = () => { if (requests.current.cancel()) releaseAttempt(); };
+  const cancelAndClose = () => { cancelAttempt(); onClose(); };
+  useEffect(() => { if (!visible) cancelAttempt(); }, [visible]);
+  useEffect(() => () => { if (requests.current.cancel()) onAuthAttemptEnd?.(); }, []);
+
+  const syncAndComplete = async (token: string, fName: string, lName: string, uid: string, attempt: RequestAttempt) => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-    let finalDisplayName = `${fName} ${lName}`.trim() || 'Gamer';
-
-    try {
-      const syncRes = await fetch(`${baseUrl}/auth/sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          first_name: fName.trim(),
-          last_name: lName.trim(),
-        }),
+    await synchronizeLogin(async signal => {
+      const response = await fetch(`${baseUrl}/auth/sync`, {
+        method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ first_name: fName.trim(), last_name: lName.trim() }),
       });
-
-      if (syncRes.ok) {
-        const syncData = await syncRes.json();
-        if (syncData.user?.first_name) {
-          finalDisplayName = `${syncData.user.first_name} ${syncData.user.last_name || ''}`.trim();
-        }
-      }
-    } catch (syncErr) {
-      console.warn('[AuthModal] Failed to reach backend sync endpoint:', syncErr);
-    }
-
-    onLoginSuccess(token, finalDisplayName);
-    onClose();
+      if (!response.ok) throw new Error('Account synchronization failed. Please retry signing in.');
+      const data = await response.json();
+      if (!data.user) throw new Error('Account synchronization could not be confirmed. Please retry.');
+      return data.user.first_name ? `${data.user.first_name} ${data.user.last_name || ''}`.trim()
+        : `${fName} ${lName}`.trim() || 'Gamer';
+    }, () => requests.current.current(attempt) && auth?.currentUser?.uid === uid, displayName => {
+      onLoginSuccess(token, displayName, uid);
+      onClose();
+    }, { signal: attempt.signal });
   };
 
   const handleSubmit = async () => {
-    if (loading || googleLoading || adminLoading) return;
+    if (authAttemptActive.current || loading || googleLoading || adminLoading) return;
 
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -103,6 +112,7 @@ export default function AuthModal({
       return;
     }
 
+    const attempt = beginAttempt();
     setLoading(true);
     setErrorMessage(null);
 
@@ -110,6 +120,7 @@ export default function AuthModal({
       let userCredential;
       if (isRegister) {
         userCredential = await createUserWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
+        if (!requests.current.current(attempt)) return;
         await updateProfile(userCredential.user, {
           displayName: `${trimmedFirst} ${trimmedLast}`,
         });
@@ -117,7 +128,9 @@ export default function AuthModal({
         userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
       }
 
+      if (!requests.current.current(attempt)) return;
       const token = await userCredential.user.getIdToken();
+      if (!requests.current.current(attempt)) return;
 
       const resolvedFirst = isRegister
         ? trimmedFirst
@@ -126,9 +139,10 @@ export default function AuthModal({
         ? trimmedLast
         : userCredential.user.displayName?.split(' ').slice(1).join(' ') || '';
 
-      await syncAndComplete(token, resolvedFirst, resolvedLast);
+      await syncAndComplete(token, resolvedFirst, resolvedLast, userCredential.user.uid, attempt);
     } catch (err: any) {
-      let message = err.message || 'Authentication failed.';
+      if (!requests.current.current(attempt)) return;
+      let message = err instanceof RequestInterrupted ? 'Account synchronization timed out. It may have completed; sign in again to verify.' : err.message || 'Authentication failed.';
       if (
         err.code === 'auth/invalid-credential' ||
         err.code === 'auth/wrong-password' ||
@@ -144,30 +158,36 @@ export default function AuthModal({
       }
       setErrorMessage(message);
     } finally {
-      setLoading(false);
+      finishAttempt(attempt);
     }
   };
 
   const handleGoogleSignIn = async () => {
+    if (authAttemptActive.current || loading || googleLoading || adminLoading) return;
     if (!auth) {
       setErrorMessage('Firebase is not configured. Verify EXPO_PUBLIC_FIREBASE_API_KEY in frontend/.env');
       return;
     }
 
+    const attempt = beginAttempt();
     setGoogleLoading(true);
     setErrorMessage(null);
 
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
+      if (!requests.current.current(attempt)) return;
       const token = await result.user.getIdToken();
+      if (!requests.current.current(attempt)) return;
 
       const nameParts = (result.user.displayName || '').trim().split(' ');
       const gFirst = nameParts[0] || 'Gamer';
       const gLast = nameParts.slice(1).join(' ') || 'User';
 
-      await syncAndComplete(token, gFirst, gLast);
+      await syncAndComplete(token, gFirst, gLast, result.user.uid, attempt);
     } catch (err: any) {
+      if (!requests.current.current(attempt)) return;
+      if (err instanceof RequestInterrupted) { setErrorMessage('Account synchronization timed out. It may have completed; sign in again to verify.'); return; }
       console.error('Google Sign-In Error:', err);
       if (err.code === 'auth/popup-closed-by-user') {
         setErrorMessage('Google Sign-In was cancelled.');
@@ -177,11 +197,12 @@ export default function AuthModal({
         setErrorMessage(err.message || 'Failed to authenticate with Google.');
       }
     } finally {
-      setGoogleLoading(false);
+      finishAttempt(attempt);
     }
   };
 
   const handleAdminSubmit = async () => {
+    if (authAttemptActive.current || loading || googleLoading || adminLoading) return;
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
 
@@ -200,16 +221,20 @@ export default function AuthModal({
       return;
     }
 
+    const attempt = beginAttempt();
     setAdminLoading(true);
     setErrorMessage(null);
 
     try {
       const userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, trimmedPassword);
+      if (!requests.current.current(attempt)) return;
       const token = await userCredential.user.getIdToken();
+      if (!requests.current.current(attempt)) return;
       const displayName = userCredential.user.displayName || 'Admin';
 
       if (onAdminDirectAuth) {
         const isAuthorized = await onAdminDirectAuth(token, displayName);
+        if (!requests.current.current(attempt)) return;
         if (!isAuthorized) {
           setErrorMessage('Access Denied: Account lacks administrative privileges.');
           return;
@@ -217,6 +242,7 @@ export default function AuthModal({
       }
       onClose();
     } catch (err: any) {
+      if (!requests.current.current(attempt)) return;
       let message = err.message || 'Admin authentication failed.';
       if (
         err.code === 'auth/invalid-credential' ||
@@ -227,13 +253,13 @@ export default function AuthModal({
       }
       setErrorMessage(message);
     } finally {
-      setAdminLoading(false);
+      finishAttempt(attempt);
     }
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancelAndClose}>
+      <Pressable style={styles.backdrop} onPress={cancelAndClose}>
         <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
           <View style={styles.headerRow}>
             <Text style={styles.brandTitle}>{isRegister ? 'Create Account' : 'Welcome Back'}</Text>
@@ -242,7 +268,7 @@ export default function AuthModal({
                 styles.modalCloseBtn,
                 hovered && styles.modalCloseBtnHover,
               ]}
-              onPress={onClose}
+              onPress={cancelAndClose}
             >
               <Text style={styles.modalCloseText}>✕</Text>
             </Pressable>

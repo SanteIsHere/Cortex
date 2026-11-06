@@ -10,6 +10,7 @@ import pool from './config/dbConn';
 import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
 import { preferencesRouter } from './routes/preferences';
+import { chatRouter } from './routes/chat';
 import { loadDifficultyData } from './services/difficultyService';
 
 
@@ -23,6 +24,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/recommendations', recommendationsRouter);
 app.use('/api/preferences', preferencesRouter);
+app.use('/api/chat', chatRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({

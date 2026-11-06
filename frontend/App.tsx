@@ -1,5 +1,5 @@
 // frontend/App.tsx
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Pressable, Alert } from 'react-native';
 import HomeScreen from './src/screens/HomeScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
@@ -10,11 +10,41 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import AuthModal from './src/components/AuthModal';
 import { colors } from './src/themes/colors';
 
+import { onIdTokenChanged, signOut } from 'firebase/auth';
+import { auth } from './src/services/firebase';
+import { chatMayStart } from './src/services/chatLogin';
+import { bindGuestSaveIntent, createGuestSaveIntent, guestSaveForOwner, type GuestSaveIntent } from './src/services/guestSaveIntent';
+import { newChatRequestId } from './src/services/chatStorage';
+
 export type ScreenType = 'home' | 'library' | 'catalog' | 'status' | 'profile';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loginInProgress, setLoginInProgress] = useState(false);
+  const [chatLoginRevision, setChatLoginRevision] = useState(0);
+  const [guestSaveIntent, setGuestSaveIntent] = useState<GuestSaveIntent | null>(null);
+  const identityEpoch = useRef(0);
+  const identityUid = useRef<string | null>(null);
+  useEffect(() => {
+    if (!auth) { setAuthReady(true); return; }
+    return onIdTokenChanged(auth, async user => {
+      const epoch = ++identityEpoch.current;
+      if (identityUid.current !== (user?.uid ?? null)) {
+        if (identityUid.current !== null) setGuestSaveIntent(null);
+        identityUid.current = user?.uid ?? null;
+        setAuthToken(null); setAuthUid(user?.uid ?? null); setUserRole('user');
+        setUserName(user?.displayName || 'Gamer');
+      }
+      try {
+        const token = user ? await user.getIdToken() : null;
+        if (epoch === identityEpoch.current) setAuthToken(token);
+      } catch { if (epoch === identityEpoch.current) setAuthToken(null); }
+      finally { if (epoch === identityEpoch.current) setAuthReady(true); }
+    });
+  }, []);
   const [userName, setUserName] = useState<string>('Gamer');
   const [userRole, setUserRole] = useState<'user' | 'admin'>('user');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
@@ -24,8 +54,12 @@ export default function App() {
     setIsAuthModalOpen(true);
   };
 
-  const handleLoginSuccess = async (token: string, name?: string) => {
-    setAuthToken(token);
+  const handleLoginSuccess = async (token: string, name: string | undefined, uid: string) => {
+    if (auth?.currentUser?.uid !== uid) return;
+    // AuthModal invokes this only after explicit SQL synchronization succeeds.
+    setGuestSaveIntent(intent => bindGuestSaveIntent(intent, uid));
+    setChatLoginRevision(revision => revision + 1);
+    setAuthUid(uid); setAuthToken(token);
     if (name && name.trim()) {
       setUserName(name.trim());
     }
@@ -37,16 +71,19 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (auth?.currentUser?.uid !== uid) return;
         setUserRole(data.role === 'admin' ? 'admin' : 'user');
       }
     } catch {
-      setUserRole('user');
+      if (auth?.currentUser?.uid === uid) setUserRole('user');
     }
 
-    setIsAuthModalOpen(false);
+    if (auth?.currentUser?.uid === uid) setIsAuthModalOpen(false);
   };
 
   const handleLogout = () => {
+    ++identityEpoch.current; identityUid.current = null; setAuthUid(null); setGuestSaveIntent(null);
+    if (auth) void signOut(auth).catch(() => Alert.alert('Sign out incomplete', 'Please retry signing out.'));
     setAuthToken(null);
     setUserName('Gamer');
     setUserRole('user');
@@ -167,7 +204,18 @@ export default function App() {
 
       {/* 3. AI Recommendation Chat Modal (Vector) */}
       <ChatModal
+        key={authUid ?? (authReady ? 'guest' : 'restoring')}
         visible={isChatOpen}
+        authUid={authUid}
+        authRestoring={!chatMayStart(true, authReady, loginInProgress)}
+        loginRevision={chatLoginRevision}
+        guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
+        onGuestSaveRequested={card => {
+          if (auth?.currentUser) return;
+          setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
+          handleOpenLogin();
+        }}
+        onDismissGuestSave={id => setGuestSaveIntent(intent => intent?.id === id ? null : intent)}
         onClose={() => setIsChatOpen(false)}
         authToken={authToken}
         onRequireAuth={handleOpenLogin}
@@ -182,7 +230,6 @@ export default function App() {
         <CatalogScreen
           authToken={authToken}
           onNavigateBack={() => setCurrentScreen('home')}
-          onNavigateToLibrary={() => setCurrentScreen('library')}
           onRequireAuth={handleOpenLogin}
         />
       )}
@@ -208,7 +255,12 @@ export default function App() {
       {/* Global Authentication Modal */}
       <AuthModal
         visible={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setGuestSaveIntent(intent => intent?.ownerUid ? intent : null);
+        }}
+        onAuthAttemptStart={() => setLoginInProgress(true)}
+        onAuthAttemptEnd={() => setLoginInProgress(false)}
         onLoginSuccess={handleLoginSuccess}
       />
 

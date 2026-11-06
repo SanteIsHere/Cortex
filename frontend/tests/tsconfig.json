@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "typeRoots": [
+      "../node_modules/@types",
+      "../../backend/node_modules/@types"
+    ]
+  },
+  "include": [
+    "*.test.ts"
+  ],
+  "exclude": []
+}

@@ -171,3 +171,14 @@ export function buildDifficultyContext(
     })
     .join('\n');
 }
+
+/** Evidence-backed label only; callers decide their own legacy fallback policy. */
+export function knownGameDifficulty(title: string): 'Easy' | 'Medium' | 'Hard' | null {
+  const data = getGameDifficulty(title);
+  if (!data) return null;
+  const easy = data.simple + data.easy, normal = data.justRight, hard = data.tough + data.unforgiving;
+  if (![easy, normal, hard].every(Number.isFinite)) return null;
+  if (hard > normal && hard > easy) return 'Hard';
+  if (easy > normal && easy > hard) return 'Easy';
+  return 'Medium';
+}

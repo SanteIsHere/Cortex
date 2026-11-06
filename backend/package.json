@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "test:chat": "tsx --test tests/chat.test.ts tests/chat-turns.test.ts tests/chat-recovery.test.ts tests/chat-vector.test.ts tests/chat-enrichment.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.24.0",

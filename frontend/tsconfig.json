@@ -1,5 +1,6 @@
 {
   "extends": "expo/tsconfig.base",
+  "exclude": ["tests"],
   "compilerOptions": {
     "strict": true,
     "jsx": "react-native", // Enable react-native jsx

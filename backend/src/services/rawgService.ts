@@ -1,5 +1,5 @@
 // backend/src/services/rawgService.ts
-import { getGameDifficulty } from './difficultyService';
+import { knownGameDifficulty } from './difficultyService';
 
 interface RawgNamedItem {
   id?: number;
@@ -108,16 +108,7 @@ const NINTENDO_EXCLUSIVE_FRANCHISES = [
 ];
 
 function resolveDifficultyFromTitle(title: string): string {
-  const diffData = getGameDifficulty(title);
-  if (diffData) {
-    const easy = diffData.simple + diffData.easy;
-    const normal = diffData.justRight;
-    const hard = diffData.tough + diffData.unforgiving;
-    if (hard > normal && hard > easy) return 'Hard';
-    if (easy > normal && easy > hard) return 'Easy';
-    return 'Medium';
-  }
-  return 'Medium';
+  return knownGameDifficulty(title) ?? 'Medium';
 }
 
 const getCatalogPage = async (
