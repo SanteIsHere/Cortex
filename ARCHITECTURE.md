@@ -1,6 +1,6 @@
 # System Architecture & Technical Specifications
 
-This document outlines the system architecture, directory boundaries, framework responsibilities, and technical configurations for both the Frontend and Backend tiers as specified in Section 5 of the SRS document.
+This document outlines the system architecture, directory boundaries, framework responsibilities, and technical configurations for both the Frontend and Backend tiers, as specified in Section 5 of the SRS (v3.0).
 
 ---
 
@@ -8,83 +8,119 @@ This document outlines the system architecture, directory boundaries, framework 
 
 The platform implements a Decoupled Client-Server (REST API) architecture:
 
-* Presentation Tier (React Native with Expo): Cross-platform mobile/web client communicating strictly with the backend via HTTPS exchanging structured JSON payloads.
-* Application Logic Tier (Node.js with Express): Central API gateway handling request parsing, payload validation, external service orchestration (Google Gemini API, RAWG API), and database persistence.
-* Persistence & Identity Tier: Relational storage hosted on MySQL 8.0 alongside Firebase Authentication for client identity management and server-side JWT verification.
+* **Presentation Tier (React Native with Expo):** Cross-platform mobile/web client communicating strictly with the backend via HTTPS, exchanging structured JSON payloads.
+* **Application Logic Tier (Node.js with Express):** Central API gateway handling request parsing, Zod validation, external service orchestration (Google Gemini, RAWG, IGDB), difficulty lookups, and database persistence.
+* **Persistence & Identity Tier:** Relational storage on a MySQL 8.0-compatible database hosted on **TiDB Cloud**, alongside Firebase Authentication for client identity and server-side JWT verification.
+
+### External services
+
+| Service | Role | Notes |
+|---|---|---|
+| Google Gemini API | Powers Vector, which returns up to 3 ranked recommendations as structured JSON | Called only from the backend |
+| RAWG API | Primary game catalog and metadata | Results cached in the `games` table |
+| IGDB API (via Twitch OAuth) | Fallback catalog when RAWG fails | Token cached in memory; requests time out after 6 s |
+| Game difficulty dataset | Community difficulty votes for about 3,000 games | `backend/data/game_difficulty.csv`, loaded at server start. Source: [Video Games: Gameplay, Reviews, Sentiment Scores](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores) (aaronrmartin, Kaggle) |
+| Firebase Authentication | Email/password and Google sign-in | Backend verifies ID tokens with `firebase-admin` |
+| TiDB Cloud | MySQL 8.0-compatible database | Port 4000, TLS required |
+
+### Recommendation request flow
+
+1. The client sends `POST /api/recommendations/chat` with the user's message (plus a Firebase token when signed in).
+2. The auth middleware verifies the token, if one is present.
+3. If personalization is on, the backend loads the user's saved preferences: platforms, genres, difficulty and time budget.
+4. Genre detection selects difficulty reference data from the dataset.
+5. Gemini returns up to three ranked recommendations in JSON.
+6. Each recommendation is enriched with RAWG metadata (IGDB on failure), cached, and logged to `recommendations` for signed-in users.
+7. If Gemini is unreachable, the API returns HTTP 500 with the error code `VECTOR_UNREACHABLE`, and the client shows a friendly message.
 
 ---
 
-## 2. Directory Structure Blueprint
+## 2. Directory Structure
 
 ```text
-VideoGameRecApp-CSC400/
+Cortex/
 ├── frontend/
-│   ├── assets/               # Splash screens, icons, and static image assets
 │   ├── src/
-│   │   ├── components/       # Reusable UI elements (cards, badges, modals, inputs)
-│   │   ├── screens/          # Primary views (Login, AI Chat, Catalog, Details)
-│   │   ├── services/         # Client API fetch wrappers and React Query hooks
-│   │   └── types/            # TypeScript interfaces matching database models & API contracts
-│   ├── App.tsx               # Root application router and screen layout container
-│   ├── index.ts              # Expo root application register entry point
+│   │   ├── components/       # Reusable UI (AuthModal, ChatModal, GameCard, Badge)
+│   │   ├── screens/          # Home, Catalog, Library, Profile, AdminStatus
+│   │   ├── services/         # Firebase client initialization
+│   │   ├── themes/           # Color tokens
+│   │   ├── types/            # TypeScript interfaces matching API contracts
+│   │   ├── utils/            # Data adapters (RAWG/IGDB payload → game card)
+│   │   └── mocks/            # Mock data for UI development
+│   ├── App.tsx               # Root component, navigation and auth state
+│   ├── index.ts              # Expo entry point (registerRootComponent)
 │   ├── app.json              # Expo configuration manifest
 │   ├── babel.config.js       # Babel preset configuration
-│   ├── tailwind.config.js    # Tailwind theme & content paths (NativeWind)
-│   ├── package.json          # Frontend packages and Metro scripts
+│   ├── package.json          # Frontend packages and Expo scripts
 │   ├── tsconfig.json         # TypeScript configuration for React Native
 │   └── .env.example          # Public frontend environment variables template
 │
 └── backend/
+    ├── data/
+    │   └── game_difficulty.csv   # Difficulty dataset (about 3,000 games)
+    ├── database/
+    │   ├── schema.sql            # Current full schema (use for new databases)
+    │   └── migrations/           # Numbered upgrade scripts for existing databases
     ├── src/
-    │   ├── config/           # Database connection pool & Firebase Admin SDK initialization
-    │   ├── middleware/       # JWT token authentication and Zod request body validation
-    │   ├── routes/           # Express REST endpoints (/auth, /users, /games, /recommendations)
-    │   ├── services/         # Gemini API prompt orchestration & RAWG service
-    │   ├── types/            # Server-side TypeScript interfaces & Zod validation schemas
-    │   └── server.ts         # Express server initialization, middleware pipeline, and port listener
-    ├── package.json          # Backend packages and dev scripts
-    ├── tsconfig.json         # TypeScript compiler configuration for Node.js
-    └── .env.example          # Backend credentials template (Database, API keys, secrets)
+    │   ├── config/           # MySQL connection pool and Firebase Admin SDK setup
+    │   ├── database/         # Transactions, Zod validation, typed DB errors
+    │   ├── middleware/       # Firebase JWT authentication
+    │   ├── routes/           # Express routers: auth, preferences, library, reviews, recommendations, metadata
+    │   ├── services/         # Gemini, RAWG, IGDB, difficulty, genre, caching, library, reviews, users
+    │   ├── types/            # Server-side TypeScript types
+    │   └── server.ts         # Express app, middleware pipeline, catalog routes, listener
+    ├── package.json          # Backend packages and scripts
+    ├── tsconfig.json         # TypeScript compiler configuration
+    └── .env.example          # Backend credentials template
 ```
 
-> Note on Environment Files: Actual .env files contain local secrets and are strictly ignored by version control (.gitignore). Developers must instantiate their local environment configurations from the provided .env.example templates.
+> **Environment files:** Real `.env` files contain secrets and are ignored by Git. Create your local configuration from the `.env.example` templates.
 
 ---
 
-## 3. Core Architectural Frameworks & Rationale
+## 3. Core Frameworks & Rationale
 
-Exact dependency manifests and version locks are managed directly in backend/package.json and frontend/package.json. Below is the architectural role of each primary library:
+Exact versions are locked in `backend/package.json` and `frontend/package.json`.
 
-### Backend Services
-* Express & CORS: Provides RESTful HTTP routing, request pipelines, and handles Cross-Origin Resource Sharing with the client.
-* Zod: Enforces runtime schema validation and sanitization on incoming HTTP request payloads before reaching controllers.
-* dotenv: Ingests local .env variables into process.env during server initialization.
-* mysql2: Manages high-performance connection pooling and parameterized SQL queries to prevent SQL injection.
-* firebase-admin: Decodes and validates client-provided Firebase JWT Bearer tokens to enforce role-based access control (user vs. admin).
-* @google/genai: Official Google Gen AI SDK used to orchestrate prompts and generate structured recommendation payloads from Gemini.
-* tsx: TypeScript execution engine providing fast development iteration and file watching without requiring manual build compilation steps.
+### Backend
+* **Express & CORS:** REST routing, request pipeline and cross-origin access for the client.
+* **Zod:** Runtime validation and sanitization of request payloads and data written to the database.
+* **dotenv:** Loads `.env` variables into `process.env` at startup.
+* **mysql2:** Connection pooling and parameterized SQL queries (prevents SQL injection).
+* **firebase-admin:** Verifies Firebase ID tokens and supports role-based access (`user` / `admin`).
+* **@google/genai:** Official Gemini SDK used for structured recommendation output.
+* **csv-parse:** Loads the difficulty dataset at startup.
+* **tsx:** Runs TypeScript directly with file watching during development.
 
-### Frontend Client
-* Expo & React Native: Framework for declarative, cross-platform mobile and web rendering from a unified TypeScript codebase.
-* react-dom, react-native-web, @expo/metro-runtime: Metro web runtime adapters enabling execution and testing inside desktop web browsers.
-* NativeWind & Tailwind CSS: Compiles utility-first CSS classes directly into React Native style primitives for consistent design tokens.
-* @tanstack/react-query: Manages client-side asynchronous data fetching, cache invalidation, and server-state synchronization.
-* Firebase: Client authentication SDK handling Google OAuth 2.0 flows and managing client-side session tokens.
+### Frontend
+* **Expo & React Native:** Cross-platform mobile and web rendering from one TypeScript codebase.
+* **react-dom, react-native-web, @expo/metro-runtime:** Run the app in desktop browsers.
+* **NativeWind & Tailwind CSS:** Utility-class styling compiled to React Native styles.
+* **Firebase (client SDK):** Email/password and Google sign-in, and session persistence.
+* *@tanstack/react-query is installed but not currently used; data fetching uses `fetch` with React state.*
 
 ---
 
-## 4. Environment Blueprints
-Environment template files to store API keys and other secrets are stored at the root of `/backend` and `/frontend`.
+## 4. Environment Configuration
+
+Templates live at `backend/.env.example` and `frontend/.env.example`. The backend needs database, Gemini, Firebase Admin, RAWG and Twitch (IGDB) credentials; the frontend needs the API URL and the Firebase web config.
 
 ---
 
 ## 5. Architectural Gotchas & Troubleshooting
 
 ### 1. SDK 52 Root Entry Point (index.ts)
-Expo SDK 52 requires a root frontend/index.ts registering the root component to support web and native runtimes. Register the root component via registerRootComponent(App) from 'expo'.
+Expo SDK 52 requires a root `frontend/index.ts` that registers the root component for web and native runtimes, via `registerRootComponent(App)` from `expo`.
 
 ### 2. NativeWind PostCSS / Metro Bundling Conflicts
-NativeWind runs PostCSS transformations that can collide with Metro's synchronous web bundling. If you encounter errors regarding async plugins, ensure frontend/babel.config.js uses standard presets and start Metro with a clean cache (npx expo start -c).
+NativeWind's PostCSS transformations can collide with Metro's web bundling. If you see errors about async plugins, check that `frontend/babel.config.js` uses the standard presets and start Metro with a clean cache: `npx expo start -c`.
 
 ### 3. Server-Side Execution of Gemini SDK
-The @google/genai library must remain strictly on the backend. Calling Gemini directly from the Expo client exposes your GEMINI_API_KEY in client-side bundles and bypasses user library filtering.
+`@google/genai` must stay on the backend. Calling Gemini from the Expo client would expose `GEMINI_API_KEY` in the client bundle.
+
+### 4. Schema vs. Migrations
+`backend/database/schema.sql` always reflects the full current schema, so use it to create a new database. Use the numbered files in `migrations/` only to upgrade an existing database, in order. When you change the schema, update **both** `schema.sql` and add a new migration.
+
+### 5. TiDB Cloud Connections
+TiDB Cloud listens on port **4000** and requires TLS. Connection errors such as `ER_SECURE_TRANSPORT_REQUIRED` mean TLS is missing; check `backend/src/config/dbConn.ts` and your `.env` values.
