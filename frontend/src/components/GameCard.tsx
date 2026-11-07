@@ -3,13 +3,13 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  Image,
   StyleSheet,
   Pressable,
   ActivityIndicator,
 } from 'react-native';
 import { CatalogGameCardItem } from '../types/schema';
 import { colors } from '../themes/colors';
+import CoverArt from './CoverArt';
 
 export interface GameCardProps {
   game: CatalogGameCardItem;
@@ -187,11 +187,7 @@ export default function GameCard({
       onPress={() => onPressDetails?.(game)}
     >
       {game.cover_image_url ? (
-        <Image
-          source={{ uri: game.cover_image_url }}
-          style={styles.coverImage}
-          resizeMode="cover"
-        />
+        <CoverArt uri={game.cover_image_url} style={styles.coverImage} />
       ) : (
         <View style={styles.coverPlaceholder}>
           <Text style={{ fontSize: 24 }}>🎮</Text>

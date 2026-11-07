@@ -1,6 +1,6 @@
-import { Pool, RowDataPacket } from 'mysql2/promise'; // For SQL database interactions
+import type { Pool, RowDataPacket } from 'mysql2/promise';
 
-// Model for one past recommendation, joined with cached game data
+/** One past recommendation, joined with its cached game data (US015). */
 export interface RecentRecommendationRow {
   recommendation_id: number;
   rank_position: number;
@@ -19,14 +19,14 @@ export interface RecentRecommendationRow {
   platforms: string | null;
 }
 
-// Recommendation results limits
 export const RECENT_RECOMMENDATIONS_DEFAULT_LIMIT = 10;
 export const RECENT_RECOMMENDATIONS_MAX_LIMIT = 20;
 
-
 /**
- * This function queries the SQL database to retrieve a user's recent
- * game recommendations.
+ * Returns the user's most recent recommendations, newest first.
+ *
+ * Vector often recommends the same game more than once, so each game appears
+ * only once, using its most recent recommendation (and that recommendation's reason).
  */
 export async function getRecentRecommendations(
   pool: Pool,

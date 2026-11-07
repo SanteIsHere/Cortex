@@ -32,6 +32,13 @@ export default function App() {
   // Modal Visibility State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isChatModalOpen, setIsChatModalOpen] = useState<boolean>(false);
+  // Bumped whenever the Vector chat closes so the Home screen refreshes recent recommendations (US015)
+  const [recommendationsRefreshKey, setRecommendationsRefreshKey] = useState<number>(0);
+
+  const handleCloseChat = () => {
+    setIsChatModalOpen(false);
+    setRecommendationsRefreshKey((key) => key + 1);
+  };
 
   const handleOpenLogin = () => {
     setIsAuthModalOpen(true);
@@ -190,6 +197,8 @@ export default function App() {
           }}
           onNavigateToProfile={() => setCurrentScreen('profile')}
           onNavigateToAdmin={() => setCurrentScreen('admin')}
+          onOpenVector={() => setIsChatModalOpen(true)}
+          recommendationsRefreshKey={recommendationsRefreshKey}
           onNavigateToLogin={handleOpenLogin}
           onOpenLoginModal={handleOpenLogin}
           onLogout={handleLogout}
@@ -262,7 +271,7 @@ export default function App() {
       <ChatModal
         visible={isChatModalOpen}
         authToken={authToken}
-        onClose={() => setIsChatModalOpen(false)}
+        onClose={handleCloseChat}
         onRequireAuth={() => {
           setIsChatModalOpen(false);
           handleOpenLogin();

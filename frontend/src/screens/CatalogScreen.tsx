@@ -4,7 +4,6 @@ import {
   Text,
   TextInput,
   FlatList,
-  Image,
   ActivityIndicator,
   SafeAreaView,
   StyleSheet,
@@ -12,8 +11,10 @@ import {
   Platform,
   Modal,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import CoverArt from '../components/CoverArt';
 
 /**
  * Drop-in replacement for TouchableOpacity that adds web hover feedback.
@@ -247,6 +248,10 @@ function matchesPlatformFilter(platformStr: string = '', filter: string): boolea
   return pLower.includes(fLower);
 }
 
+// Target card width (px) for the catalog grid: large enough to read the banner art,
+// small enough to fit 5-6 cards per row on a desktop screen.
+const CATALOG_CARD_TARGET_WIDTH = 280;
+
 export default function CatalogScreen({
   authToken,
   onNavigateBack,
@@ -256,6 +261,13 @@ export default function CatalogScreen({
 }: CatalogScreenProps) {
   const [games, setGames] = useState<CatalogGame[]>([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+
+  // Fit as many columns as the screen allows so cards stay close to the Home screen's
+  // card size (~220px) instead of stretching across 3-4 fixed columns.
+  const { width: windowWidth } = useWindowDimensions();
+  const sidebarWidth = isSidebarOpen ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
+  const gridWidth = windowWidth - sidebarWidth - 32;
+  const numColumns = Platform.OS === 'web' ? Math.max(2, Math.floor(gridWidth / CATALOG_CARD_TARGET_WIDTH)) : 2;
 
   // Filter States
   const [selectedGenre, setSelectedGenre] = useState<string>('All Genres');
@@ -926,9 +938,9 @@ export default function CatalogScreen({
               </View>
             ) : (
               <FlatList
-                key={isSidebarOpen ? 'catalog-grid-3' : 'catalog-grid-4'}
+                key={`catalog-grid-${numColumns}`}
                 data={games}
-                numColumns={Platform.OS === 'web' ? (isSidebarOpen ? 3 : 4) : 2}
+                numColumns={numColumns}
                 keyExtractor={(item) => String(item.external_api_id)}
                 contentContainerStyle={styles.gridContent}
                 style={styles.flatList}
@@ -945,7 +957,7 @@ export default function CatalogScreen({
                     <View
                       style={[
                         styles.cardWrapper,
-                        isSidebarOpen ? styles.cardWrapper3Col : styles.cardWrapper4Col,
+                        { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` },
                       ]}
                     >
                       <Pressable
@@ -956,11 +968,7 @@ export default function CatalogScreen({
                         onPress={() => handleOpenDetails(item)}
                       >
                         {item.cover_image_url ? (
-                          <Image
-                            source={{ uri: item.cover_image_url }}
-                            style={styles.cardCover}
-                            resizeMode="cover"
-                          />
+                          <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
                         ) : (
                           <View style={[styles.cardCover, styles.placeholderCover]}>
                             <Text style={{ fontSize: 24 }}>🎮</Text>
@@ -1113,11 +1121,7 @@ export default function CatalogScreen({
 
                   <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
                     {selectedGame.cover_image_url ? (
-                      <Image
-                        source={{ uri: selectedGame.cover_image_url }}
-                        style={styles.modalCover}
-                        resizeMode="cover"
-                      />
+                      <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
                     ) : null}
 
                     {modalLoading ? (
@@ -1414,8 +1418,6 @@ const styles = StyleSheet.create({
   gridContent: { paddingBottom: 16 },
 
   cardWrapper: { padding: 4 },
-  cardWrapper3Col: { flex: 1 / 3, maxWidth: '33.333%' },
-  cardWrapper4Col: { flex: 1 / 4, maxWidth: '25%' },
 
   gameCard: {
     flex: 1,
@@ -1434,7 +1436,14 @@ const styles = StyleSheet.create({
     boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
   } as any,
 
-  cardCover: { width: '100%', height: 115, borderRadius: 6, backgroundColor: colors.surfaceModal },
+  // Catalog art is mostly portrait box covers. A 4:3 frame keeps it large, and the
+  // frame scales with the card instead of a fixed 115px height that cropped it.
+  cardCover: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    borderRadius: 6,
+    backgroundColor: colors.surfaceModal,
+  },
   placeholderCover: { justifyContent: 'center', alignItems: 'center' },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -1596,7 +1605,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
   modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
 
   modalScoreDiffRow: {
     flexDirection: 'row',
