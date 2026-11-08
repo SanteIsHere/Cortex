@@ -11,7 +11,7 @@ import { conversationPageInput, decodeConversationCursor, encodeConversationCurs
 const alice = { uid: 'alice' }, bob = { uid: 'bob' };
 const status = (code: string) => (error: any) => error.code === code;
 const input = (expectedLastTurnNo = 0) => ({ requestId: randomUUID(), expectedLastTurnNo, message: 'A relaxing game', filter: null });
-const reply = { reply: 'Try this game.', recommendation: null };
+const reply = { reply: 'Try this game.', recommendations: [] };
 async function conversation(f: ReturnType<typeof fixture>) {
   return (await f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId;
 }
@@ -73,7 +73,7 @@ test('expired lease can be reclaimed only by its request; stale and late workers
   await assert.rejects(f.service.fail(alice, id, request.requestId, first.attemptId), status('STALE_ATTEMPT'));
   await f.service.complete(alice, id, request.requestId, retry.attemptId, reply);
   // Already completed replay is read-only, even from an obsolete worker.
-  assert.equal((await f.service.complete(alice, id, request.requestId, first.attemptId, { reply: 'late', recommendation: null })).messages[1].content, reply.reply);
+  assert.equal((await f.service.complete(alice, id, request.requestId, first.attemptId, { reply: 'late', recommendations: [] })).messages[1].content, reply.reply);
 });
 test('three attempts maximum; exhausted expired turn is failed and releases the conversation', async () => {
   const f = fixture(), id = await conversation(f), request = input();
@@ -92,15 +92,18 @@ test('old failed turns cannot be retried after a later turn', async () => {
   await f.service.complete(alice, id, second.requestId, reserved.attemptId, reply);
   await assert.rejects(f.service.retry(alice, id, request), status('TURN_SUPERSEDED'));
 });
-test('invalid provider result is failed durably; valid optional recommendation is persisted', async () => {
-  const f = fixture(async () => ({ reply: 'hello', recommendation: { gameId: 101, title: 'incomplete' } }));
+test('invalid provider result is failed durably; valid ranked recommendations are persisted', async () => {
+  const f = fixture(async () => ({ reply: 'hello', recommendations: [{ gameId: 101, title: 'incomplete' }] }));
   const id = await conversation(f), request = input();
   assert.equal((await f.service.send(alice, id, request)).messages[1].errorCode, 'PROVIDER_INVALID');
   const reserved = await f.service.retry(alice, id, request);
   const snapshot = { gameId: null, external_api_id: '42', title: 'Game', rating: 4,
     sessionLength: '30 mins', platforms: ['PC'], matchRationale: 'Fits your request' };
-  const complete = await f.service.complete(alice, id, request.requestId, reserved.attemptId, { reply: 'Try Game', recommendation: snapshot });
-  assert.deepEqual(complete.messages[1].recommendation, snapshot);
+  const second = { ...snapshot, external_api_id: '43', title: 'Second', rankPosition: 2, playtime: 12, difficulty: 'Hard' as const };
+  const complete = await f.service.complete(alice, id, request.requestId, reserved.attemptId, { reply: 'Try Game', recommendations: [snapshot, second] });
+  assert.deepEqual(complete.messages[1].recommendations, [snapshot, second]);
+  assert.deepEqual((await f.service.messages(alice, id)).messages[1].recommendations, [snapshot, second]);
+  assert.throws(() => validate(providerReply, { reply: 'x', recommendations: [snapshot, snapshot, snapshot, snapshot] }));
 });
 test('turn operations are owner-scoped and never provision missing SQL accounts', async () => {
   const f = fixture(async () => reply), id = await conversation(f), request = input();
@@ -120,8 +123,9 @@ test('turn operations are owner-scoped and never provision missing SQL accounts'
 test('stored malformed roles, JSON, state, UUIDs, and timestamps are rejected safely', async () => {
   for (const corrupt of [
     (row: any) => { row.role = 'system'; },
-    (row: any) => { row.recommendation = '{bad'; },
-    (row: any) => { row.recommendation = JSON.stringify({ title: 'wrong shape' }); },
+    (row: any) => { row.recommendations = '{bad'; },
+    (row: any) => { row.recommendations = JSON.stringify({ title: 'wrong shape' }); },
+    (row: any) => { row.recommendations = JSON.stringify([{ title: 'wrong shape' }]); },
     (row: any) => { row.status = 'unknown'; },
     (row: any) => { row.messageId = 'invalid'; },
     (row: any) => { row.createdAt = '0999-01-01T00:00:00.000Z'; },
@@ -229,7 +233,7 @@ test('strict stored lease flags, recommendation byte bounds and turn overflow', 
   const oversized = { gameId: null, title: 'Game', rating: 4, sessionLength: '30 mins',
     platforms: Array.from({ length: 30 }, () => 'é'.repeat(100)),
     matchRationale: 'é'.repeat(4000), description: 'é'.repeat(12000) };
-  assert.throws(() => validate(providerReply, { reply: 'hello', recommendation: oversized }));
+  assert.throws(() => validate(providerReply, { reply: 'hello', recommendations: [oversized] }));
   const other = fixture(), otherId = await conversation(other);
   other.conversations[0].lastTurnNo = 4294967295;
   await assert.rejects(other.service.reserve(alice, otherId, input()), status('STALE_CONVERSATION'));

@@ -10,7 +10,7 @@ import { chatService } from '../src/services/chatService';
 import { createChatRouter } from '../src/routes/chatRouter';
 import { transaction } from '../src/database/transaction';
 const alice = { uid: 'alice' }, bob = { uid: 'bob' };
-const reply = { reply: 'A durable answer', recommendation: null };
+const reply = { reply: 'A durable answer', recommendations: [] };
 const input = (expectedLastTurnNo = 0) => ({ requestId: randomUUID(), expectedLastTurnNo, message: 'A quiet puzzle game', filter: '< 30 Mins' });
 const code = (expected: string) => (error: any) => error.code === expected;
 async function create(f: ReturnType<typeof fixture>) {
@@ -44,7 +44,7 @@ test('restored filtered request retries from persisted data only after client/pr
   assert.equal(calls, 1); assert.equal(f.messages.length, 2); assert.equal(f.conversations[0].lastTurnNo, 1);
   assert.deepEqual(f.messages.map(m => m.requestHash), hashBefore);
   assert.equal(f.messages[1].attemptCount, 2);
-  releaseOld({ reply: 'obsolete answer', recommendation: null });
+  releaseOld({ reply: 'obsolete answer', recommendations: [] });
   assert.equal((await oldWorker).messages[1].content, reply.reply);
   assert.equal(f.messages[1].content, reply.reply);
 });

@@ -156,7 +156,7 @@ export class PersistentChatController {
     if (turn.status !== 'pending') this.outgoing.delete(requestId);
     this.savePending(turn.status === 'pending' ? requestId : null);
   }
-  async send(message: string, filter: string | null) {
+  async send(message: string, filter: string | null, ignoreUserPreferences = false) {
     const text = message.trim();
     if (!chatCanSend(this.state) || !text || text.length > 4000) return false;
     const epoch = this.epoch;
@@ -166,11 +166,12 @@ export class PersistentChatController {
       catch (error) { this.failure(error, epoch); if (this.valid(epoch)) this.patch({ busy: false }); return false; }
     }
     const active = this.state.active!;
-    const input: SendChatInput = { requestId: this.uuid(), expectedLastTurnNo: active.lastTurnNo, message: text, filter };
+    const input: SendChatInput = { requestId: this.uuid(), expectedLastTurnNo: active.lastTurnNo, message: text, filter,
+      ...(ignoreUserPreferences ? { ignoreUserPreferences: true } : {}) };
     this.outgoing.set(input.requestId, input);
     this.patch({ busy: true, pending: { requestId: input.requestId, status: 'uncertain' }, error: null,
       messages: [...this.state.messages, { messageId: input.requestId, conversationId: active.conversationId, turnNo: active.lastTurnNo + 1,
-        role: 'user', requestId: input.requestId, status: 'completed', content: text, recommendation: null, errorCode: null,
+        role: 'user', requestId: input.requestId, status: 'completed', content: text, recommendations: [], errorCode: null,
         createdAt: new Date().toISOString(), completedAt: new Date().toISOString() }] });
     this.savePending(input.requestId);
     try {

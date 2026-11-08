@@ -1,4 +1,4 @@
-import { storedMessage, storedJson, storedTimestamp } from '../database/chatValidation';
+import { storedMessage, storedJson, storedRecommendations, storedTimestamp } from '../database/chatValidation';
 import { chatRequestContext, generationContext, vectorResult, GenerationContext } from '../database/vectorValidation';
 import { chatRequestHash } from '../database/chatRequestHash';
 import { VECTOR_MODEL, VECTOR_SYSTEM_INSTRUCTION, VectorContent, VectorGenerationRequest } from './vectorPrompt';
@@ -17,7 +17,7 @@ export function completedExchanges(rows: unknown[], input: ChatProviderInput): C
       const { ownerUserId, requestContext, requestHash, ...dto } = raw as Record<string, unknown>;
       if (ownerUserId !== input.ownerUserId || dto.conversationId !== input.conversationId ||
         typeof dto.turnNo !== 'number' || dto.turnNo >= input.turnNo || dto.requestId === input.requestId) continue;
-      const parsed = storedMessage.safeParse({ ...dto, recommendation: storedJson(dto.recommendation),
+      const parsed = storedMessage.safeParse({ ...dto, recommendations: storedRecommendations(dto.recommendations),
         createdAt: storedTimestamp(dto.createdAt), completedAt: storedTimestamp(dto.completedAt) });
       if (!parsed.success || parsed.data.status !== 'completed' || typeof requestHash !== 'string') continue;
       const context = chatRequestContext.safeParse(storedJson(requestContext, 16384));
@@ -32,7 +32,7 @@ export function completedExchanges(rows: unknown[], input: ChatProviderInput): C
     if (pair.length !== 2 || !user || !assistant || user.message.requestId !== assistant.message.requestId ||
       user.hash !== assistant.hash || JSON.stringify(user.context) !== JSON.stringify(assistant.context) ||
       user.context.expectedLastTurnNo !== turnNo - 1 || chatRequestHash({ message: user.message.content!, filter: user.context.filter,
-        expectedLastTurnNo: user.context.expectedLastTurnNo }) !== user.hash) continue;
+        expectedLastTurnNo: user.context.expectedLastTurnNo, ignoreUserPreferences: user.context.ignoreUserPreferences === true }) !== user.hash) continue;
     exchanges.push({ turnNo, user: user.message, assistant: assistant.message, filter: user.context.filter });
   }
   return exchanges.sort((a, b) => a.turnNo - b.turnNo).slice(-MAX_CONTEXT_EXCHANGES);
@@ -49,13 +49,15 @@ export function buildVectorRequest(input: ChatProviderInput, rawContext: Generat
   if (size() > MAX_VECTOR_PROMPT_BYTES) throw new ChatProviderError('PROVIDER_INVALID');
   // Retain the newest whole exchanges that fit. Never split a user/model pair.
   for (const exchange of history.slice(-MAX_CONTEXT_EXCHANGES).reverse()) {
-    const card = exchange.assistant.recommendation;
-    // Historical model examples use exactly the flat JSON contract requested from Gemini.
+    // Historical model examples use exactly the ranked JSON contract requested from Gemini.
     const modelContent = vectorResult.safeParse({ reply: exchange.assistant.content,
-      gameTitle: card?.title ?? null,
-      gameGenre: card?.genre?.split(',')[0].trim().slice(0, 100) || null,
-      matchRationale: card?.matchRationale ?? null, sessionLength: card?.sessionLength ?? null,
-      platforms: card?.platforms.map(name => name.trim()).filter(Boolean) ?? [],
+      recommendations: exchange.assistant.recommendations.map((card, index) => ({
+        rankPosition: card.rankPosition ?? index + 1,
+        gameTitle: card.title,
+        gameGenre: card.genre?.split(',')[0].trim().slice(0, 100) || null,
+        matchRationale: card.matchRationale ?? null, sessionLength: card.sessionLength ?? null,
+        platforms: card.platforms.map(name => name.trim()).filter(Boolean),
+      })),
     });
     if (!modelContent.success) continue;
     const pair: VectorContent[] = [

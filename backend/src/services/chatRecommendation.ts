@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CHAT_RECOMMENDATION_MAX_BYTES, recommendationSnapshot } from '../database/chatValidation';
 import { ChatProviderError } from './chatProviderError';
 import type { ChatRecommendationSnapshot } from '../types/chat';
+import type { HydratedRecommendation } from './recommendationHydration';
 
 /** Prefix-only truncation; no invented suffix or split Unicode surrogate pairs. */
 export function boundedMetadataText(value: unknown, maxUnits: number, maxBytes: number): string | undefined {
@@ -71,4 +72,37 @@ export function fitRecommendationSnapshot(input: ChatRecommendationSnapshot): Ch
   const parsed = recommendationSnapshot.safeParse(card);
   if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
   return parsed.data;
+}
+
+/**
+ * Bounded, validated snapshot of one hydrated card for chat_messages.recommendation_snapshot.
+ * Returns null (card dropped) rather than failing the whole turn when a card cannot be stored.
+ */
+export function snapshotFromHydrated(card: HydratedRecommendation): ChatRecommendationSnapshot | null {
+  const metadata = sanitizeRawgMetadata({
+    external_api_id: card.rawgExternalId, title: card.title, description: card.description,
+    genre: card.genre, cover_image_url: card.coverUrl, platforms: card.platforms, rating: card.rating,
+  });
+  const title = metadata?.title ?? boundedMetadataText(card.title, 255, 1020);
+  if (!metadata || !title) return null;
+  const playtime = typeof card.playtime === 'number' && Number.isInteger(card.playtime) && card.playtime >= 0 && card.playtime <= 100000
+    ? card.playtime : null;
+  try {
+    return fitRecommendationSnapshot({
+      recommendationId: card.recommendationId && card.recommendationId > 0 ? card.recommendationId : null,
+      rankPosition: card.rankPosition >= 1 && card.rankPosition <= 3 ? card.rankPosition : undefined,
+      gameId: cachedGameId.safeParse(card.internalGameId).success ? card.internalGameId : null,
+      external_api_id: metadata.externalId,
+      title, rating: metadata.rating,
+      sessionLength: boundedMetadataText(card.sessionLength, 100, 400) ?? null,
+      platforms: metadata.platforms,
+      matchRationale: boundedMetadataText(card.matchRationale, 4000, 16000) ?? null,
+      difficulty: card.difficulty, playtime,
+      ...(metadata.description ? { description: metadata.description } : {}),
+      ...(metadata.genre ? { genre: metadata.genre } : {}),
+      ...(metadata.coverUrl ? { coverUrl: metadata.coverUrl } : {}),
+    });
+  } catch {
+    return null;
+  }
 }

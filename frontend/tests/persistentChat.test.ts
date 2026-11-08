@@ -17,7 +17,7 @@ function turn(status: ChatTurn['status'] = 'completed', requestId = id(90), n = 
   const message = (role: 'user' | 'assistant'): PersistentMessage => ({ messageId: id(n * 10 + (role === 'user' ? 1 : 2)),
     conversationId, requestId, turnNo: n, role, status: role === 'user' ? 'completed' : status,
     content: role === 'user' ? 'Something for Steam Deck' : status === 'completed' ? 'Try this game.' : null,
-    recommendation: role === 'assistant' && status === 'completed' ? card : null,
+    recommendations: role === 'assistant' && status === 'completed' ? [{ ...card, platforms: [...card.platforms] }] : [],
     errorCode: role === 'assistant' && status === 'failed' ? 'PROVIDER_FAILED' : null,
     createdAt: time, completedAt: role === 'user' || status !== 'pending' ? time : null });
   return { conversationId, requestId, turnNo: n, status, messages: [message('user'), message('assistant')] };
@@ -284,8 +284,11 @@ test('uncertainty after retry preserves ID and never silently creates another re
 });
 test('API rejects malformed, duplicate-role and mismatched-owner-conversation payloads safely', async () => {
   const bad = turn(); bad.messages[1].role = 'user';
-  const unsafe = turn(); (unsafe.messages[1].recommendation as any).description = { injected: true };
-  for (const payload of [bad, unsafe, turn('completed', id(90), 1, id(2))]) {
+  const unsafe = turn(); (unsafe.messages[1].recommendations[0] as any).description = { injected: true };
+  const tooMany = turn(); tooMany.messages[1].recommendations = [card, card, card, card];
+  const badRank = turn(); (badRank.messages[1].recommendations[0] as any).rankPosition = 7;
+  const legacy = turn(); (legacy.messages[1] as any).recommendation = card; delete (legacy.messages[1] as any).recommendations;
+  for (const payload of [bad, unsafe, tooMany, badRank, legacy, turn('completed', id(90), 1, id(2))]) {
     const api = createChatApi('https://mock.invalid/api', async () => 'fake', (async () => new Response(JSON.stringify(payload))) as typeof fetch);
     await assert.rejects(api.turn(id(1), id(90), new AbortController().signal), e => e instanceof ChatApiError && e.code === 'INVALID_RESPONSE');
   }
@@ -587,4 +590,21 @@ test('layout-generated scroll events cannot cancel bottom following; explicit us
   assert.equal(policy.onSize(1700),null);
   policy.update('layout',[...renderTurn(1),...renderTurn(2)]);
   assert.deepEqual(policy.onSize(2000),{kind:'bottom'});
+});
+
+test('saved chat sends the personalization toggle and renders ranked cards in rank order', async () => {
+  const sent: SendChatInput[] = [];
+  const ranked = turn(); ranked.messages[1].recommendations = [
+    { ...card, title: 'Third', rankPosition: 3 }, { ...card, title: 'First', rankPosition: 1, playtime: 12, rating: 4.5 }, { ...card, title: 'Second', rankPosition: 2 }];
+  const f = fixture({ send: async (_id, input) => { sent.push(input); return { ...ranked, requestId: input.requestId, messages: ranked.messages.map(m => ({ ...m, requestId: input.requestId })) }; } });
+  await f.controller.start();
+  assert.equal(await f.controller.send('anything', null, true), true);
+  assert.equal(sent[0].ignoreUserPreferences, true);
+  const rendered = persistentMessage(f.controller.getSnapshot().messages[1]);
+  assert.deepEqual(rendered.recommendations?.map(c => c.title), ['First', 'Second', 'Third']);
+  assert.equal(rendered.recommendations?.[0].playtime, 12);
+  await f.controller.send('tailored', null);
+  assert.equal('ignoreUserPreferences' in sent[1], false);
+  const api = createChatApi('https://mock.invalid/api', async () => 'fake', (async () => new Response(JSON.stringify(ranked))) as typeof fetch);
+  assert.equal((await api.turn(id(1), id(90), new AbortController().signal)).messages[1].recommendations.length, 3);
 });

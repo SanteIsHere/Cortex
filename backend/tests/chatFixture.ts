@@ -49,7 +49,7 @@ export function fixture(provider?: ChatProvider) {
       if (!conversations.some(c => c.conversationId === id && c.owner === owner)) return [{ affectedRows: 0 }];
       if (messages.some(m => m.conversationId === id && m.role === role && (m.turnNo === turnNo || m.requestId === requestId))) throw { code: 'ER_DUP_ENTRY' };
       messages.push({ messageId, conversationId: id, turnNo, role, requestId, requestHash, status, content,
-        requestContext, attemptCount, recommendation: null, errorCode: null, createdAt: timestamp(), completedAt: role === 'user' ? timestamp() : null });
+        requestContext, attemptCount, recommendations: null, errorCode: null, createdAt: timestamp(), completedAt: role === 'user' ? timestamp() : null });
       return [{ affectedRows: 1 }];
     }
     if (sql.startsWith('UPDATE chat_messages')) {
@@ -60,7 +60,7 @@ export function fixture(provider?: ChatProvider) {
       const row = messages.find(m => m.conversationId === id && m.requestId === requestId && m.role === 'assistant');
       if (!row) return [{ affectedRows: 0 }];
       if (retry) { row.status = 'pending'; row.errorCode = null; row.completedAt = null; row.attemptCount++; }
-      else { [row.status, row.content, row.recommendation, row.errorCode] = args; row.completedAt = timestamp(); }
+      else { [row.status, row.content, row.recommendations, row.errorCode] = args; row.completedAt = timestamp(); }
       return [{ affectedRows: 1 }];
     }
     if (sql.startsWith('UPDATE chat_conversations')) {
@@ -145,7 +145,7 @@ export function fixture(provider?: ChatProvider) {
   const service = chatService(pool as unknown as Pool, users, provider);
   function seedTurn(id: string, turnNo: number) {
     for (const role of ['user', 'assistant'] as const) messages.push({ messageId: randomUUID(), conversationId: id,
-      turnNo, role, requestId: randomUUID(), status: 'completed', content: role, recommendation: null,
+      turnNo, role, requestId: randomUUID(), status: 'completed', content: role, recommendations: null,
       errorCode: null, createdAt: timestamp(), completedAt: timestamp() });
   }
   return { service, conversations, messages, calls, seedTurn, pool, users,

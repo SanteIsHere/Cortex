@@ -21,11 +21,12 @@ import { validate, libraryInput } from '../src/database/validation';
 import type { ChatProviderInput } from '../src/types/chat';
 const alice = { uid: 'alice' };
 const defaults = { preferredDifficulty: 'Easy' as const, availableTimeMinutes: 45, userPlatforms: ['PC'], favoriteGenres: ['Puzzle'] };
-const llm = { reply: 'Try Woodle.', gameTitle: 'Woodle', gameGenre: 'Puzzle', matchRationale: 'Fits your time.', sessionLength: '20 mins', platforms: ['PC'] };
+const candidate = { rankPosition: 1, gameTitle: 'Woodle', gameGenre: 'Puzzle', matchRationale: 'Fits your time.', sessionLength: '20 mins', platforms: ['PC'] };
+const llm = { reply: 'Try Woodle.', recommendations: [candidate] };
 const context: GenerationContext = { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
   preferences: defaults, effectiveFilter: '< 30 Mins', difficultyContext: 'Woodle: Easy match 80%' };
 const input = (): ChatProviderInput => ({ ownerUserId: 1, conversationId: randomUUID(), requestId: randomUUID(), attemptId: randomUUID(),
-  turnNo: 50, message: 'CURRENT_UNIQUE_MESSAGE', filter: '< 30 Mins' });
+  turnNo: 50, message: 'CURRENT_UNIQUE_MESSAGE', filter: '< 30 Mins', ignoreUserPreferences: false });
 const code = (expected: string) => (error: any) => error.code === expected;
 function pair(current: ChatProviderInput, turnNo: number, filter: string | null = null) {
   const requestId = randomUUID(), message = `user turn ${turnNo}`;
@@ -33,10 +34,11 @@ function pair(current: ChatProviderInput, turnNo: number, filter: string | null 
   const requestHash = chatRequestHash({ message, ...requestContext });
   return ['user', 'assistant'].map(role => ({ ownerUserId: current.ownerUserId, conversationId: current.conversationId,
     messageId: randomUUID(), turnNo, requestId, role, status: 'completed', content: role === 'user' ? message : `assistant turn ${turnNo}`,
-    recommendation: null, errorCode: null, createdAt: '2026-11-04T12:00:00.000000Z', completedAt: '2026-11-04T12:00:00.000000Z', requestHash, requestContext }));
+    recommendations: null as unknown, errorCode: null, createdAt: '2026-11-04T12:00:00.000000Z', completedAt: '2026-11-04T12:00:00.000000Z', requestHash, requestContext }));
 }
 function harness(current = input()) {
   const requests: VectorGenerationRequest[] = [], preferenceOwners: number[] = [];
+  const recorded: { userId: number; gameId: number; rankPosition: number }[] = [], cached: string[] = [];
   let frozen: GenerationContext | undefined;
   const deps: GeminiChatDependencies = {
     store: {
@@ -47,12 +49,16 @@ function harness(current = input()) {
     async preferences(ownerId) { preferenceOwners.push(ownerId); return defaults; },
     async difficultyContext(genre, difficulty) { assert.equal(genre, 'Puzzle'); assert.equal(difficulty, 'Easy'); return context.difficultyContext; },
     async generate(request) { requests.push(structuredClone(request)); return { text: JSON.stringify(llm) }; },
-    rawg: { async searchGames() { return { games: [{ external_api_id: '42' }] }; }, async getGameDetails(id) {
-      assert.equal(id, '42'); return { external_api_id: '42', title: 'Woodle', description: 'A real synopsis.', genre: 'Puzzle', platforms: 'PC, Switch',
-        cover_image_url: 'https://example.test/game.png', rating: 4.2, difficulty: 'Medium' }; } },
-    async lookupGameId(id) { assert.equal(id, '42'); return 7; }, difficultyLabel: () => 'Easy',
+    hydration: {
+      rawg: { async searchGames() { return { games: [{ external_api_id: '42' }] }; }, async getGameDetails(id) {
+        assert.equal(id, '42'); return { external_api_id: '42', title: 'Woodle', description: 'A real synopsis.', genre: 'Puzzle', platforms: 'PC, Switch',
+          cover_image_url: 'https://example.test/game.png', rating: 4.2, playtime: 6, difficulty: 'Medium' }; } },
+      async cacheGame(game) { cached.push(game.id); return 7; },
+      async recordRecommendation(userId, gameId, rankPosition) { recorded.push({ userId, gameId, rankPosition }); return 55; },
+      difficultyLabel: () => 'Easy',
+    },
   };
-  return { deps, requests, preferenceOwners, current };
+  return { deps, requests, preferenceOwners, current, recorded, cached };
 }
 test('completed history is owner-scoped, paired, chronological, bounded to most recent ten', () => {
   const current = input(); const rows = Array.from({ length: 12 }, (_, i) => pair(current, i + 1)).flat().reverse();
@@ -75,7 +81,7 @@ test('pending, failed, malformed, mismatched and unrelated historical pairs neve
   const failed = pair(current, 3); failed[1].status = 'failed';
   const foreign = pair({ ...current, ownerUserId: 2 }, 4);
   const unrelated = pair({ ...current, conversationId: randomUUID() }, 5);
-  const malformed = pair(current, 6); malformed[1].recommendation = '{broken' as any;
+  const malformed = pair(current, 6); malformed[1].recommendations = '{broken';
   const mismatch = pair(current, 7); mismatch[1].requestId = randomUUID();
   const currentTurn = pair(current, current.turnNo);
   const hashMismatch = pair(current, 8); hashMismatch[0].requestHash = '0'.repeat(64);
@@ -104,38 +110,45 @@ test('historical instruction-like text stays in conversation roles, never system
 });
 test('adapter preserves filter/preferences/difficulty and validated enriched Library-compatible snapshot', async () => {
   const h = harness(); const result: any = await geminiChatAdapter(h.deps)(h.current);
-  assert.equal(result.reply, llm.reply); assert.equal(result.recommendation.gameId, 7);
-  assert.equal(result.recommendation.external_api_id, '42'); assert.equal(result.recommendation.rating, 4.2);
-  assert.equal(result.recommendation.difficulty, 'Easy'); assert.equal(result.recommendation.description, 'A real synopsis.');
-  assert.deepEqual(result.recommendation.platforms, ['PC', 'Switch']); assert.equal(result.recommendation.recommendationId, null);
-  validate(libraryInput, { status: 'backlog', game: { id: result.recommendation.external_api_id, name: result.recommendation.title,
-    description_raw: result.recommendation.description, background_image: result.recommendation.coverUrl,
-    difficulty: result.recommendation.difficulty, platforms: result.recommendation.platforms.map((name: string) => ({ platform: { name } })) } });
+  const card = result.recommendations[0];
+  assert.equal(result.reply, llm.reply); assert.equal(result.recommendations.length, 1); assert.equal(card.gameId, 7);
+  assert.equal(card.external_api_id, '42'); assert.equal(card.rating, 4.2); assert.equal(card.playtime, 6); assert.equal(card.rankPosition, 1);
+  assert.equal(card.difficulty, 'Easy'); assert.equal(card.description, 'A real synopsis.'); assert.equal(card.coverUrl, 'https://example.test/game.png');
+  assert.deepEqual(card.platforms, ['PC', 'Switch']);
+  // Personalized saved-chat turns feed Recent Recommendations exactly like /api/recommendations/chat.
+  assert.equal(card.recommendationId, 55); assert.deepEqual(h.recorded, [{ userId: 1, gameId: 7, rankPosition: 1 }]);
+  validate(libraryInput, { status: 'backlog', game: { id: card.external_api_id, name: card.title,
+    description_raw: card.description, background_image: card.coverUrl,
+    difficulty: card.difficulty, platforms: card.platforms.map((name: string) => ({ platform: { name } })) } });
   assert.deepEqual(h.preferenceOwners, [1]);
 });
-test('no RAWG match leaves real identifiers and unknown metadata null instead of fabricating defaults', async () => {
-  const h = harness(); h.deps.rawg.searchGames = async () => ({ games: [] }); h.deps.difficultyLabel = () => null;
-  h.deps.generate = async request => { h.requests.push(request); return { text: JSON.stringify({ reply: 'Try Woodle', gameTitle: 'Woodle' }) }; };
-  const result: any = await geminiChatAdapter(h.deps)(h.current);
-  assert.equal(result.recommendation.gameId, null); assert.equal(result.recommendation.external_api_id, null);
-  assert.equal(result.recommendation.rating, null); assert.equal(result.recommendation.difficulty, null);
-  assert.deepEqual(result.recommendation.platforms, []); assert.equal(result.recommendation.matchRationale, null);
+test('no RAWG match keeps identifiers null and uses the same card defaults as /api/recommendations/chat', async () => {
+  const h = harness(); h.deps.hydration.rawg.searchGames = async () => ({ games: [] }); h.deps.hydration.difficultyLabel = () => null;
+  h.deps.generate = async request => { h.requests.push(request); return { text: JSON.stringify({ reply: 'Try Woodle', recommendations: [{ gameTitle: 'Woodle' }] }) }; };
+  const result: any = await geminiChatAdapter(h.deps)(h.current), card = result.recommendations[0];
+  assert.equal(card.gameId, null); assert.equal(card.external_api_id, null); assert.equal(card.rating, null); assert.equal(card.playtime, null);
+  // Main's defaults: preferred difficulty, effective filter as session length, 'PC', generic rationale.
+  assert.equal(card.difficulty, 'Easy'); assert.equal(card.sessionLength, '< 30 Mins');
+  assert.deepEqual(card.platforms, ['PC']); assert.equal(card.matchRationale, 'Recommended based on your preferences.');
+  assert.deepEqual(h.cached, []); assert.deepEqual(h.recorded, []);
 });
 test('RAWG failures degrade metadata without losing a valid reply', async () => {
-  const h = harness(); h.deps.rawg.searchGames = async () => { throw new Error('private RAWG detail'); };
+  const h = harness(); h.deps.hydration.rawg.searchGames = async () => { throw new Error('private RAWG detail'); };
   const result: any = await geminiChatAdapter(h.deps)(h.current);
-  assert.equal(result.reply, llm.reply); assert.equal(result.recommendation.external_api_id, null);
+  assert.equal(result.reply, llm.reply); assert.equal(result.recommendations[0].external_api_id, null);
 });
 test('malformed JSON, missing/oversized text and invalid model snapshots are safe provider-invalid failures', async () => {
-  for (const text of ['```json {} ```', '{broken', '{}', JSON.stringify({ ...llm, platforms: 'PC' }), 'x'.repeat(65537)]) {
+  for (const text of ['```json {} ```', '{broken', '{}', JSON.stringify({ reply: 'x', recommendations: [{ ...candidate, platforms: 'PC' }] }),
+    JSON.stringify({ reply: 'x', recommendations: [candidate, candidate, candidate, candidate] }),
+    JSON.stringify({ ...llm, gameTitle: 'Legacy flat field' }), 'x'.repeat(65537)]) {
     const h = harness(); h.deps.generate = async () => ({ text });
     await assert.rejects(geminiChatAdapter(h.deps)(h.current), code('PROVIDER_INVALID'));
   }
 });
 test('off-topic model refusal persists a plain reply without invented recommendation', async () => {
-  const h = harness(); h.deps.generate = async () => ({ text: JSON.stringify({ reply: 'I help with video game discovery.', gameTitle: null, gameGenre: null,
-    sessionLength: null, matchRationale: null, platforms: [] }) });
-  assert.deepEqual(await geminiChatAdapter(h.deps)(h.current), { reply: 'I help with video game discovery.', recommendation: null });
+  const h = harness(); h.deps.generate = async () => ({ text: JSON.stringify({ reply: 'I help with video game discovery.', recommendations: [] }) });
+  assert.deepEqual(await geminiChatAdapter(h.deps)(h.current), { reply: 'I help with video game discovery.', recommendations: [] });
+  assert.deepEqual(h.recorded, []);
 });
 test('transport and timeout failures remain safely classified', async () => {
   const h = harness(); h.deps.generate = async () => { throw new Error('private API key details'); };
@@ -281,4 +294,60 @@ test('shared RAWG resolver preserves first-match behavior and does not lookup an
   assert.deepEqual(await resolveRecommendedGame('Woodle', rawg), { external_api_id: '42' });
   rawg.searchGames = async () => ({ games: [] });
   assert.equal(await resolveRecommendedGame('Missing', rawg), null); assert.equal(calls, 1);
+});
+
+// ---- Parity with POST /api/recommendations/chat: ranked lists, metadata and the personalization toggle ----
+test('saved chat returns up to three ranked cards with full metadata, sorted by rank, each recorded in history', async () => {
+  const h = harness();
+  const titles: Record<string, string> = { Alpha: '1', Beta: '2', Gamma: '3' };
+  h.deps.hydration.rawg = {
+    async searchGames(title) { return { games: [{ external_api_id: titles[title] }] }; },
+    async getGameDetails(id) { const title = Object.keys(titles).find(key => titles[key] === id)!;
+      return { external_api_id: id, title, rating: 4, playtime: Number(id) * 10, platforms: 'PC', cover_image_url: `https://example.test/${id}.png` }; },
+  };
+  h.deps.hydration.cacheGame = async game => Number(game.id) + 100;
+  h.deps.generate = async () => ({ text: JSON.stringify({ reply: 'Three picks.', recommendations: [
+    { rankPosition: 3, gameTitle: 'Gamma' }, { rankPosition: 1, gameTitle: 'Alpha' }, { rankPosition: 2, gameTitle: 'Beta' }] }) });
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.deepEqual(result.recommendations.map((c: any) => [c.rankPosition, c.title, c.gameId, c.external_api_id, c.playtime]),
+    [[1, 'Alpha', 101, '1', 10], [2, 'Beta', 102, '2', 20], [3, 'Gamma', 103, '3', 30]]);
+  assert.ok(result.recommendations.every((c: any) => c.rating === 4 && c.coverUrl && c.difficulty === 'Easy'));
+  assert.deepEqual(h.recorded.map(r => r.rankPosition).sort(), [1, 2, 3]);
+});
+test('incognito (ignoreUserPreferences) skips profile preferences and history, exactly like the stateless endpoint', async () => {
+  const h = harness({ ...input(), ignoreUserPreferences: true, filter: null });
+  h.deps.difficultyContext = async (_genre, difficulty) => { assert.equal(difficulty, 'Any'); return ''; };
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.deepEqual(h.preferenceOwners, []);
+  const sent = JSON.parse(h.requests[0].contents.at(-1)!.parts[0].text).context;
+  assert.equal(sent.preferredDifficulty, 'Any'); assert.deepEqual(sent.userPlatforms, []); assert.deepEqual(sent.favoriteGenres, []);
+  assert.equal(sent.filter, null); // no "< 45 Mins" fallback from the profile time budget
+  assert.equal(result.recommendations[0].gameId, 7); assert.deepEqual(h.recorded, []);
+  assert.equal(result.recommendations[0].recommendationId, null);
+});
+test('personalization flag is hashed only when set, so turns saved before the toggle keep their hashes', () => {
+  const base = { message: 'hello', filter: null, expectedLastTurnNo: 0 };
+  assert.equal(chatRequestHash(base), chatRequestHash({ ...base, ignoreUserPreferences: false }));
+  assert.notEqual(chatRequestHash(base), chatRequestHash({ ...base, ignoreUserPreferences: true }));
+});
+test('turns saved before ranked lists (single card object) still load as a one-card list', () => {
+  const current = input(), rows = pair(current, 1);
+  rows[1].recommendations = JSON.stringify({ gameId: null, title: 'Old', rating: null, sessionLength: null, platforms: [], matchRationale: null });
+  const [exchange] = completedExchanges(rows, current);
+  assert.equal(exchange.assistant.recommendations.length, 1); assert.equal(exchange.assistant.recommendations[0].title, 'Old');
+  const model = JSON.parse(buildVectorRequest(current, context, [exchange]).contents[1].parts[0].text);
+  assert.deepEqual(model.recommendations.map((c: any) => [c.rankPosition, c.gameTitle]), [[1, 'Old']]);
+});
+test('durable incognito turns keep the flag through retries and reject reuse of the request id without it', async () => {
+  const h = integrated(), id = (await h.f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId;
+  const seen: boolean[] = [];
+  const generate = h.deps.generate;
+  h.deps.generate = async request => { seen.push(JSON.parse(request.contents.at(-1)!.parts[0].text).context.preferredDifficulty === 'Any'); return generate(request); };
+  h.fail(true);
+  const sent = { requestId: randomUUID(), expectedLastTurnNo: 0, message: 'Anything fun', filter: null, ignoreUserPreferences: true };
+  assert.equal((await h.f.service.send(alice, id, sent)).status, 'failed');
+  await assert.rejects(h.f.service.send(alice, id, { ...sent, ignoreUserPreferences: false }), code('IDEMPOTENCY_CONFLICT'));
+  h.fail(false);
+  assert.equal((await h.f.service.retryRequest(alice, id, sent.requestId)).status, 'completed');
+  assert.deepEqual(seen, [true, true]); assert.deepEqual(h.recorded, []);
 });

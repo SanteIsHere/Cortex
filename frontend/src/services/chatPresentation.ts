@@ -4,7 +4,8 @@ export function canSaveRecommendation(card: GameRecommendation): boolean { retur
 export function persistentMessage(message: PersistentMessage): ChatMessage {
   return { id: message.messageId, sender: message.role, text: message.content ?? (message.status === 'pending' ? 'Vector is working on this request…'
     : message.errorCode === 'RETRY_LIMIT_REACHED' ? 'This request reached its retry limit. Start a new turn.' : 'Vector could not complete this request.'),
-    timestamp: new Date(message.createdAt), recommendations: message.recommendation ? [message.recommendation] : undefined,
+    timestamp: new Date(message.createdAt),
+    recommendations: message.recommendations.length ? [...message.recommendations].sort((a, b) => (a.rankPosition ?? 0) - (b.rankPosition ?? 0)) : undefined,
     requestId: message.requestId, turnNo: message.turnNo, status: message.status };
 }
 export function libraryPayload(card: GameRecommendation) {

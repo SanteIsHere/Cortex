@@ -3,10 +3,10 @@ import { generationContext, vectorPreferences, vectorProviderInput, vectorResult
 import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VectorGenerate } from './vectorPrompt';
 import { completedExchanges, buildVectorRequest } from './chatVectorContext';
 import type { ChatContextStore } from './chatContextStore';
-import { resolveRecommendedGame, RawgLookup } from './recommendationEnrichment';
 import { detectGenreFromMessage } from './genreService';
 import { ChatProviderError } from './chatProviderError';
-import { sanitizeRawgMetadata, fitRecommendationSnapshot, cachedGameId, RawgMetadata } from './chatRecommendation';
+import { hydrateRecommendations, HydrationDependencies } from './recommendationHydration';
+import { snapshotFromHydrated } from './chatRecommendation';
 import type { ChatProvider, ChatRecommendationSnapshot } from '../types/chat';
 
 export interface GeminiChatDependencies {
@@ -14,10 +14,13 @@ export interface GeminiChatDependencies {
   preferences: (ownerUserId: number) => Promise<unknown>;
   difficultyContext: (genre: string | null, difficulty: 'Easy' | 'Normal' | 'Hard' | 'Any') => Promise<string>;
   generate: VectorGenerate;
-  rawg: RawgLookup;
-  difficultyLabel: (title: string) => 'Easy' | 'Medium' | 'Hard' | null;
-  lookupGameId: (externalId: string) => Promise<number | null>;
+  /** Same RAWG/cache/history/difficulty steps as POST /api/recommendations/chat. */
+  hydration: HydrationDependencies;
 }
+/** Incognito: no profile preferences, exactly as the stateless endpoint behaves for ignoreUserPreferences. */
+const NO_PREFERENCES = { preferredDifficulty: 'Any' as const, availableTimeMinutes: null, userPlatforms: [], favoriteGenres: [] };
+const RAWG_LOOKUP_TIMEOUT_MS = 5000;
+const DATABASE_TIMEOUT_MS = 2000;
 async function deadline<T>(operation: () => Promise<T>, milliseconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([Promise.resolve().then(operation), new Promise<T>((_, reject) => {
@@ -31,7 +34,7 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
     let context: GenerationContext;
     if (original.generationContext) context = original.generationContext;
     else {
-      const preferences = stored(vectorPreferences, await deps.preferences(input.ownerUserId));
+      const preferences = stored(vectorPreferences, input.ignoreUserPreferences ? NO_PREFERENCES : await deps.preferences(input.ownerUserId));
       const effectiveFilter = original.filter ?? (preferences.availableTimeMinutes ? `< ${preferences.availableTimeMinutes} Mins` : null);
       const genre = detectGenreFromMessage(input.message) || preferences.favoriteGenres[0] || null;
       let difficultyContext = '';
@@ -58,32 +61,28 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
     const parsed = vectorResult.safeParse(rawResult);
     if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
     const result = parsed.data;
-    let recommendation: ChatRecommendationSnapshot | null = null;
-    if (result.gameTitle) {
-      let details: RawgMetadata | null = null;
-      try {
-        const rawDetails = await deadline(() => resolveRecommendedGame(result.gameTitle!, deps.rawg), 5000);
-        details = sanitizeRawgMetadata(rawDetails);
-      } catch { /* Reply remains useful when RAWG is unavailable. */ }
-      let gameId: number | null = null;
-      if (details?.externalId) {
-        try {
-          const cached = cachedGameId.safeParse(await deadline(() => deps.lookupGameId(details!.externalId!), 1000));
-          if (cached.success) gameId = cached.data;
-        } catch { /* Optional read-only cache lookup cannot discard a valid reply/external ID. */ }
-      }
-      recommendation = fitRecommendationSnapshot({
-        recommendationId: null, gameId, external_api_id: details?.externalId ?? null,
-        title: details?.title ?? result.gameTitle, rating: details?.rating ?? null,
-        sessionLength: result.sessionLength ?? context.effectiveFilter,
-        platforms: details?.platforms.length ? details.platforms : (result.platforms ?? []),
-        matchRationale: result.matchRationale ?? null, difficulty: deps.difficultyLabel(details?.title ?? result.gameTitle),
-        ...(details?.description ? { description: details.description } : {}),
-        ...(details?.genre ? { genre: details.genre } : {}),
-        ...(details?.coverUrl ? { coverUrl: details.coverUrl } : {}),
-      });
+    const cards = await hydrateRecommendations(result.recommendations.map((candidate, index) => ({
+      rankPosition: candidate.rankPosition ?? index + 1,
+      gameTitle: candidate.gameTitle,
+      gameGenre: candidate.gameGenre ?? null,
+      matchRationale: candidate.matchRationale ?? undefined,
+      sessionLength: candidate.sessionLength ?? undefined,
+      platforms: candidate.platforms,
+    })), {
+      // Incognito requests are not recorded in the Recent Recommendations history, matching the stateless endpoint.
+      userId: input.ignoreUserPreferences ? null : input.ownerUserId,
+      preferredDifficulty: context.preferences.preferredDifficulty,
+      effectiveFilter: context.effectiveFilter,
+      lookupTimeoutMs: RAWG_LOOKUP_TIMEOUT_MS,
+      databaseTimeoutMs: DATABASE_TIMEOUT_MS,
+      parallelLookups: true,
+    }, { ...deps.hydration, warn: () => { /* Never log provider/RAWG errors that may echo user text. */ } });
+    const recommendations: ChatRecommendationSnapshot[] = [];
+    for (const card of cards.sort((x, y) => x.rankPosition - y.rankPosition)) {
+      const snapshot = snapshotFromHydrated(card);
+      if (snapshot) recommendations.push(snapshot);
     }
-    const response = providerReply.safeParse({ reply: result.reply, recommendation });
+    const response = providerReply.safeParse({ reply: result.reply, recommendations });
     if (!response.success) throw new ChatProviderError('PROVIDER_INVALID');
     return response.data;
   };

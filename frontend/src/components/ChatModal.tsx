@@ -361,7 +361,7 @@ export default function ChatModal({
     if (!query || !sendEnabled) return;
     if (persistent) {
       setInputText('');
-      const started = await controller?.send(query, filterOverride);
+      const started = await controller?.send(query, filterOverride, incognitoMode);
       if (!started) setInputText((current) => current || query);
       return;
     }
@@ -641,16 +641,13 @@ export default function ChatModal({
                   <View>
                     <Text style={styles.headerTitle}>Vector</Text>
                     <Text style={styles.headerSub}>
-                      {persistent ? chat.active?.title || 'New chat'
-                        : savedChatUnavailable ? 'Not saved · ' + (incognitoMode ? 'Incognito' : 'Profile Mode')
-                        : incognitoMode ? 'Incognito Mode' : 'Profile Mode'}
+                      {(savedChatUnavailable ? 'Not saved · ' : '') + (incognitoMode ? 'Incognito Mode' : 'Profile Mode')}
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.headerActions}>
-                  {/* Saved chats always use profile preferences; the toggle applies to the stateless endpoint. */}
-                  {authToken && !persistent && (
+                  {authToken && (
                     <Pressable
                       style={({ hovered }: any) => [
                         styles.toggleBtn,
@@ -682,7 +679,34 @@ export default function ChatModal({
                     <Text style={styles.actionIconBtnText}>{isFullScreen ? '❐' : '⛶'}</Text>
                   </Pressable>
 
-                  {persistent && (
+                  {!persistent && (
+                    <Pressable
+                      style={({ hovered }: any) => [styles.headerPill, hovered && styles.headerPillHover]}
+                      accessibilityRole="button"
+                      disabled={authRestoring}
+                      onPress={handleClearChat}
+                      accessibilityLabel="Clear chat conversation"
+                    >
+                      <Text style={styles.headerPillText}>Clear</Text>
+                    </Pressable>
+                  )}
+
+                  <Pressable
+                    style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
+                    onPress={handleClose}
+                    accessibilityLabel="Close chat"
+                  >
+                    <Text style={styles.modalCloseText}>✕</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {persistent && (
+                <View style={styles.conversationBar}>
+                  <Text style={styles.conversationTitle} numberOfLines={1}>
+                    {chat.active?.title || 'New chat'}
+                  </Text>
+                  <View style={styles.conversationActions}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Conversation history"
@@ -697,34 +721,22 @@ export default function ChatModal({
                     >
                       <Text style={[styles.headerPillText, showHistory && styles.headerPillTextActive]}>History</Text>
                     </Pressable>
-                  )}
-
-                  <Pressable
-                    style={({ hovered }: any) => [
-                      styles.headerPill,
-                      hovered && !newChatDisabled && styles.headerPillHover,
-                      newChatDisabled && styles.headerPillDisabled,
-                    ]}
-                    accessibilityRole="button"
-                    disabled={newChatDisabled}
-                    onPress={() => {
-                      setShowHistory(false); setConfirmDelete(false);
-                      if (persistent) controller?.newChat(); else handleClearChat();
-                    }}
-                    accessibilityLabel={persistent ? 'Start a new chat' : 'Clear chat conversation'}
-                  >
-                    <Text style={styles.headerPillText}>{persistent ? 'New Chat' : 'Clear'}</Text>
-                  </Pressable>
-
-                  <Pressable
-                    style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
-                    onPress={handleClose}
-                    accessibilityLabel="Close chat"
-                  >
-                    <Text style={styles.modalCloseText}>✕</Text>
-                  </Pressable>
+                    <Pressable
+                      style={({ hovered }: any) => [
+                        styles.headerPill,
+                        hovered && !newChatDisabled && styles.headerPillHover,
+                        newChatDisabled && styles.headerPillDisabled,
+                      ]}
+                      accessibilityRole="button"
+                      disabled={newChatDisabled}
+                      onPress={() => { setShowHistory(false); setConfirmDelete(false); controller?.newChat(); }}
+                      accessibilityLabel="Start a new chat"
+                    >
+                      <Text style={styles.headerPillText}>New Chat</Text>
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
+              )}
 
               {persistent && showHistory && (
                 <View style={styles.historyPanel} accessibilityLabel="Saved conversations">
@@ -1071,6 +1083,18 @@ export default function ChatModal({
 }
 
 const styles = StyleSheet.create({
+  conversationBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  conversationTitle: { flex: 1, color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  conversationActions: { flexDirection: 'row', gap: 8 },
   headerPill: {
     paddingHorizontal: 12,
     paddingVertical: 6,

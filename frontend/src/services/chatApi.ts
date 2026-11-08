@@ -34,20 +34,23 @@ function message(value: unknown): PersistentMessage {
     ['user', 'assistant'].includes(m.role) && ['pending', 'completed', 'failed'].includes(m.status) &&
     (m.content === null || text(m.content, 12000)) && timestamp(m.createdAt) &&
     (m.completedAt === null || timestamp(m.completedAt)) && (m.errorCode === null || text(m.errorCode, 64)));
-  if (m.recommendation !== null) {
-    const r = object(m.recommendation);
+  check(Array.isArray(m.recommendations) && m.recommendations.length <= 3);
+  for (const card of m.recommendations) {
+    const r = object(card);
     check(text(r.title, 255) && r.title.length > 0 && Array.isArray(r.platforms) && r.platforms.length <= 30 && r.platforms.every((p: unknown) => text(p, 100)) &&
       (r.gameId === null || (Number.isInteger(r.gameId) && r.gameId > 0 && r.gameId <= 2147483647)) && (r.rating === null || (typeof r.rating === 'number' && Number.isFinite(r.rating) && r.rating >= 0 && r.rating <= 5)) &&
       (r.sessionLength === null || text(r.sessionLength, 100)) && (r.matchRationale === null || text(r.matchRationale, 4000)));
     check((r.external_api_id == null || (typeof r.external_api_id === 'string' && /^[1-9]\d{0,99}$/.test(r.external_api_id))) &&
       (r.description === undefined || text(r.description, 12000)) && (r.genre === undefined || text(r.genre, 500)) &&
       (r.coverUrl === undefined || (text(r.coverUrl, 2048) && /^https?:\/\//i.test(r.coverUrl))) &&
-      (r.difficulty == null || ['Easy', 'Medium', 'Hard', 'Variable'].includes(r.difficulty)));
+      (r.difficulty == null || ['Easy', 'Medium', 'Hard', 'Variable'].includes(r.difficulty)) &&
+      (r.rankPosition === undefined || (Number.isInteger(r.rankPosition) && r.rankPosition >= 1 && r.rankPosition <= 3)) &&
+      (r.playtime == null || (Number.isInteger(r.playtime) && r.playtime >= 0)));
   }
   if (m.role === 'user') check(m.status === 'completed' && typeof m.content === 'string' && m.content.trim().length > 0 &&
-    m.content.length <= 4000 && m.recommendation === null && m.errorCode === null && m.completedAt !== null);
+    m.content.length <= 4000 && m.recommendations.length === 0 && m.errorCode === null && m.completedAt !== null);
   else if (m.status === 'completed') check(typeof m.content === 'string' && m.content.trim().length > 0 && m.errorCode === null && m.completedAt !== null);
-  else check(m.content === null && m.recommendation === null && (m.status === 'pending'
+  else check(m.content === null && m.recommendations.length === 0 && (m.status === 'pending'
     ? m.completedAt === null && m.errorCode === null : m.completedAt !== null && typeof m.errorCode === 'string'));
   return m as PersistentMessage;
 }

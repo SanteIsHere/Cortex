@@ -22,58 +22,59 @@ function assertSaveable(card: any) {
 const raw = { external_api_id: '42', title: 'Woodle', description: 'Real synopsis', genre: 'Puzzle',
   platforms: 'PC, Nintendo Switch', cover_image_url: 'https://example.test/woodle.png', rating: 4.2 };
 
-test('optional cached-ID lookup throwing after model and RAWG success still durably completes a saveable card', async () => {
+test('optional game-cache write throwing after model and RAWG success still durably completes a saveable card', async () => {
   const h = integrated(), events: string[] = [];
   const generate = h.deps.generate;
   h.deps.generate = async input => { events.push('generate'); return generate(input); };
-  h.deps.rawg.searchGames = async () => { events.push('search'); return { games: [{ external_api_id: '42' }] }; };
-  h.deps.rawg.getGameDetails = async () => { events.push('details'); return raw; };
-  h.deps.lookupGameId = async externalId => { events.push('lookup'); assert.equal(externalId, '42'); throw new DatabaseError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'private SQL details'); };
+  h.deps.hydration.rawg.searchGames = async () => { events.push('search'); return { games: [{ external_api_id: '42' }] }; };
+  h.deps.hydration.rawg.getGameDetails = async () => { events.push('details'); return raw; };
+  h.deps.hydration.cacheGame = async game => { events.push('lookup'); assert.equal(game.id, '42'); throw new DatabaseError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'private SQL details'); };
   const id = await create(h), sent = request();
   const completed = await h.f.service.send(alice, id, sent);
   assert.deepEqual(events, ['generate', 'search', 'details', 'lookup']);
   assert.equal(completed.status, 'completed'); assert.equal(completed.messages[1].content, 'Try Woodle.');
-  const card = completed.messages[1].recommendation!;
+  const card = completed.messages[1].recommendations[0]!;
   assert.equal(card.gameId, null); assert.equal(card.external_api_id, '42'); assert.equal(card.coverUrl, raw.cover_image_url);
   assertSaveable(card); assert.equal(h.f.messages.length, 2);
   const restored = await h.f.service.retrieveTurn(alice, id, sent.requestId);
-  assert.deepEqual(restored.messages[1].recommendation, card);
+  assert.deepEqual(restored.messages[1].recommendations[0], card);
   await h.f.service.send(alice, id, sent); assert.equal(h.requests.length, 1);
 });
-test('optional cached-ID timeout also degrades without repeating generation', async t => {
+test('optional game-cache timeout also degrades without repeating generation', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = integrated(); let entered!: () => void;
   const started = new Promise<void>(done => { entered = done; });
-  h.deps.rawg.getGameDetails = async () => raw;
-  h.deps.lookupGameId = async () => { entered(); return new Promise(() => {}); };
+  h.deps.hydration.rawg.getGameDetails = async () => raw;
+  h.deps.hydration.cacheGame = async () => { entered(); return new Promise(() => {}); };
   const id = await create(h), pending = h.f.service.send(alice, id, request());
-  await started; t.mock.timers.tick(1000);
+  await started; t.mock.timers.tick(2000);
   const completed = await pending;
-  assert.equal(completed.status, 'completed'); assert.equal(completed.messages[1].recommendation!.gameId, null);
+  assert.equal(completed.status, 'completed'); assert.equal(completed.messages[1].recommendations[0]!.gameId, null);
   assert.equal(h.requests.length, 1);
 });
 test('oversized synopsis preserves valid ID, title, image and platforms in a completed Library-compatible snapshot', async () => {
-  const h = integrated(); h.deps.rawg.getGameDetails = async () => ({ ...raw, description: '🌲'.repeat(25000) });
+  const h = integrated(); h.deps.hydration.rawg.getGameDetails = async () => ({ ...raw, description: '🌲'.repeat(25000) });
   const id = await create(h), completed = await h.f.service.send(alice, id, request());
-  assert.equal(completed.status, 'completed'); const card = completed.messages[1].recommendation!;
+  assert.equal(completed.status, 'completed'); const card = completed.messages[1].recommendations[0]!;
   assert.equal(card.external_api_id, '42'); assert.equal(card.title, 'Woodle'); assert.equal(card.coverUrl, raw.cover_image_url);
   assert.deepEqual(card.platforms, ['PC', 'Nintendo Switch']);
   assert.ok(card.description && '🌲'.repeat(25000).startsWith(card.description));
-  assert.ok(card.description.length <= 12000); assert.equal(card.description!.endsWith('🌲'), true);
+  assert.ok(card.description!.length <= 12000); assert.equal(card.description!.endsWith('🌲'), true);
   assert.ok(Buffer.byteLength(JSON.stringify(card), 'utf8') <= CHAT_RECOMMENDATION_MAX_BYTES);
   assertSaveable(card);
 });
 test('malformed optional RAWG fields are independently omitted while valid essentials remain saveable', async () => {
   for (const corruption of [{ description: { html: 'bad' } }, { genre: ['bad shape'] }, { rating: '4.2' },
     { cover_image_url: 'not a URL' }, { platforms: { name: 'wrong shape' } }]) {
-    const h = integrated(); h.deps.rawg.getGameDetails = async () => ({ ...raw, ...corruption });
+    const h = integrated(); h.deps.hydration.rawg.getGameDetails = async () => ({ ...raw, ...corruption });
     const completed = await h.f.service.send(alice, await create(h), request());
-    assert.equal(completed.status, 'completed'); const card = completed.messages[1].recommendation!;
+    assert.equal(completed.status, 'completed'); const card = completed.messages[1].recommendations[0]!;
     assert.equal(card.external_api_id, '42'); assert.equal(card.title, 'Woodle'); assertSaveable(card);
     if (!('cover_image_url' in corruption)) assert.equal(card.coverUrl, raw.cover_image_url);
     if (!('platforms' in corruption)) assert.deepEqual(card.platforms, ['PC', 'Nintendo Switch']);
     if ('rating' in corruption) assert.equal(card.rating, null);
-    if ('genre' in corruption) assert.equal(card.genre, undefined);
+    // Same fallback as /api/recommendations/chat: a malformed RAWG genre falls back to the model's genre.
+    if ('genre' in corruption) assert.equal(card.genre, 'Puzzle');
     if ('description' in corruption) assert.equal(card.description, undefined);
     if ('cover_image_url' in corruption) assert.equal(card.coverUrl, undefined);
   }
@@ -84,30 +85,31 @@ test('platform arrays and fields are bounded independently and invalid cache IDs
   assert.equal(metadata.externalId, '42'); assert.equal(metadata.title!.length, 255); assert.equal(metadata.genre!.length, 100);
   assert.equal(metadata.platforms.length, 30); assert.equal(metadata.platforms[0], 'PC');
   for (const gameId of [101.5, -1, 2147483648, '101']) {
-    const h = integrated(); h.deps.rawg.getGameDetails = async () => raw;
-    h.deps.lookupGameId = async () => gameId as any;
+    const h = integrated(); h.deps.hydration.rawg.getGameDetails = async () => raw;
+    h.deps.hydration.cacheGame = async () => gameId as any;
     const completed = await h.f.service.send(alice, await create(h), request());
-    assert.equal(completed.messages[1].recommendation!.gameId, null);
-    assert.equal(completed.messages[1].recommendation!.external_api_id, '42');
+    assert.equal(completed.messages[1].recommendations[0]!.gameId, null);
+    assert.equal(completed.messages[1].recommendations[0]!.external_api_id, '42');
   }
 });
-test('invalid external IDs never trigger internal lookup or fabricate an identifier', async () => {
-  const h = integrated(); h.deps.rawg.getGameDetails = async () => ({ ...raw, external_api_id: 'invalid' });
-  h.deps.lookupGameId = async () => { throw new Error('must not lookup invalid external ID'); };
-  const turn = await h.f.service.send(alice, await create(h), request()), card = turn.messages[1].recommendation!;
+test('invalid external IDs never fabricate an identifier on the saved card', async () => {
+  const h = integrated(); h.deps.hydration.rawg.getGameDetails = async () => ({ ...raw, external_api_id: 'invalid' });
+  h.deps.hydration.cacheGame = async () => null;
+  const turn = await h.f.service.send(alice, await create(h), request()), card = turn.messages[1].recommendations[0]!;
   assert.equal(turn.status, 'completed'); assert.equal(card.gameId, null); assert.equal(card.external_api_id, null);
   assert.equal(card.coverUrl, raw.cover_image_url);
 });
 test('aggregate snapshot limits trim optional text without losing model reply or saveable identifiers', async () => {
   const h = integrated();
-  h.deps.generate = async req => { h.requests.push(req); return { text: JSON.stringify({ reply: 'Keep this full assistant reply.', gameTitle: 'Woodle',
-    gameGenre: 'Puzzle', matchRationale: '\u0001'.repeat(4000), sessionLength: '20 mins', platforms: ['PC'] }) }; };
-  h.deps.rawg.getGameDetails = async () => ({ ...raw, description: '🌲'.repeat(20000), genre: 'G'.repeat(700),
+  h.deps.generate = async req => { h.requests.push(req); return { text: JSON.stringify({ reply: 'Keep this full assistant reply.', recommendations: [{ gameTitle: 'Woodle',
+    gameGenre: 'Puzzle', matchRationale: '\u0001'.repeat(4000), sessionLength: '20 mins', platforms: ['PC'] }] }) }; };
+  h.deps.hydration.rawg.getGameDetails = async () => ({ ...raw, description: '🌲'.repeat(20000), genre: 'G'.repeat(700),
     platforms: Array.from({ length: 30 }, (_, i) => `${i}-` + '\u0001'.repeat(95)) });
   const completed = await h.f.service.send(alice, await create(h), request());
   assert.equal(completed.status, 'completed'); assert.equal(completed.messages[1].content, 'Keep this full assistant reply.');
-  const card = completed.messages[1].recommendation!;
-  assert.equal(card.external_api_id, '42'); assert.equal(card.coverUrl, raw.cover_image_url); assert.equal(card.platforms.length, 30);
+  const card = completed.messages[1].recommendations[0]!;
+  // Each card is capped so three fit one stored message: optional text and then platforms are trimmed first.
+  assert.equal(card.external_api_id, '42'); assert.equal(card.coverUrl, raw.cover_image_url); assert.ok(card.platforms.length >= 1);
   assert.ok(Buffer.byteLength(JSON.stringify(card), 'utf8') <= CHAT_RECOMMENDATION_MAX_BYTES);
   assert.equal(recommendationSnapshot.safeParse(card).success, true); assertSaveable(card);
 });
@@ -119,8 +121,8 @@ test('snapshot fitting does not mutate source input and counts JSON escaping byt
   assert.deepEqual(card, before); assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') <= 32768);
   assert.equal(result.external_api_id, '42'); assert.equal(result.coverUrl, card.coverUrl);
 });
-test('realistic multi-turn model examples use the same flat schema as the requested response', async () => {
-  const h = integrated(); h.deps.rawg.getGameDetails = async () => raw;
+test('realistic multi-turn model examples use the same ranked schema as the requested response', async () => {
+  const h = integrated(); h.deps.hydration.rawg.getGameDetails = async () => raw;
   const modelOutputs: unknown[] = [];
   h.deps.generate = async req => {
     h.requests.push(structuredClone(req));
@@ -129,11 +131,11 @@ test('realistic multi-turn model examples use the same flat schema as the reques
     for (const model of models) {
       const parsed = JSON.parse(model.parts[0].text); modelOutputs.push(parsed);
       assert.equal(vectorResult.safeParse(parsed).success, true);
-      assert.deepEqual(Object.keys(parsed).sort(), ['reply', 'gameTitle', 'gameGenre', 'matchRationale', 'sessionLength', 'platforms'].sort());
-      assert.equal('recommendation' in parsed, false); assert.equal(parsed.gameTitle, 'Woodle');
+      assert.deepEqual(Object.keys(parsed).sort(), ['recommendations', 'reply']);
+      assert.equal(parsed.recommendations[0].gameTitle, 'Woodle'); assert.equal(parsed.recommendations[0].rankPosition, 1);
     }
-    return { text: JSON.stringify({ reply: models.length ? 'Try another short puzzle game.' : 'Try Woodle.', gameTitle: 'Woodle',
-      gameGenre: 'Puzzle', matchRationale: 'Short puzzle sessions.', sessionLength: '20 mins', platforms: ['PC', 'Nintendo Switch'] }) };
+    return { text: JSON.stringify({ reply: models.length ? 'Try another short puzzle game.' : 'Try Woodle.', recommendations: [{ rankPosition: 1, gameTitle: 'Woodle',
+      gameGenre: 'Puzzle', matchRationale: 'Short puzzle sessions.', sessionLength: '20 mins', platforms: ['PC', 'Nintendo Switch'] }] }) };
   };
   const id = await create(h);
   assert.equal((await h.f.service.send(alice, id, request())).status, 'completed');
@@ -144,5 +146,5 @@ test('realistic multi-turn model examples use the same flat schema as the reques
   assert.deepEqual(contents.map(content => content.role), ['user', 'model', 'user']);
   assert.equal(JSON.parse(contents[2].parts[0].text).message, secondInput.message);
   assert.equal(JSON.stringify(contents).split(secondInput.message).length - 1, 1);
-  assertSaveable(second.messages[1].recommendation);
+  assertSaveable(second.messages[1].recommendations[0]);
 });

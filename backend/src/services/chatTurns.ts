@@ -8,7 +8,7 @@ import { transaction } from '../database/transaction';
 import { chatRequestContext } from '../database/vectorValidation';
 import { chatPersistence, chatPersistenceUncertain } from '../database/chatPersistence';
 import { validate } from '../database/validation';
-import { chatUuid, sendMessageInput, providerReply, stored, storedJson, storedMessage, storedTimestamp } from '../database/chatValidation';
+import { chatUuid, sendMessageInput, providerReply, stored, storedJson, storedMessage, storedRecommendations, storedTimestamp } from '../database/chatValidation';
 import type { ChatIdentity, ChatProvider, TurnDto, TurnReservation } from '../types/chat';
 
 const MAX_ATTEMPTS = 3;
@@ -44,7 +44,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     const [rows] = await db.query<RowDataPacket[]>(
       `SELECT m.message_id AS messageId, m.conversation_id AS conversationId, m.turn_no AS turnNo,
        m.role, m.request_id AS requestId, m.status, m.content,
-       m.recommendation_snapshot AS recommendation, m.error_code AS errorCode,
+       m.recommendation_snapshot AS recommendations, m.error_code AS errorCode,
        DATE_FORMAT(m.created_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt,
        DATE_FORMAT(m.completed_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS completedAt,
        m.request_hash AS requestHash, m.attempt_count AS attemptCount, m.request_context AS requestContext
@@ -56,7 +56,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     const mapped = rows.map(row => {
       const { requestHash, attemptCount, requestContext, ...message } = row;
       return {
-        message: stored(storedMessage, { ...message, recommendation: storedJson(message.recommendation),
+        message: stored(storedMessage, { ...message, recommendations: storedRecommendations(message.recommendations),
           createdAt: storedTimestamp(message.createdAt), completedAt: message.completedAt === null ? null : storedTimestamp(message.completedAt) }),
         details: stored(detailsSchema, { requestHash, attemptCount, requestContext: storedJson(requestContext, 16384) }),
       };
@@ -66,7 +66,8 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       user.message.conversationId !== id || assistant.message.conversationId !== id || user.message.requestId !== requestId || assistant.message.requestId !== requestId ||
       user.details.requestHash !== assistant.details.requestHash || JSON.stringify(user.details.requestContext) !== JSON.stringify(assistant.details.requestContext) ||
       user.details.attemptCount !== 0 || assistant.details.attemptCount < 1 || assistant.details.attemptCount > MAX_ATTEMPTS) throw invalid();
-    const original = { requestId, message: user.message.content!, filter: user.details.requestContext.filter, expectedLastTurnNo: user.details.requestContext.expectedLastTurnNo };
+    const original = { requestId, message: user.message.content!, filter: user.details.requestContext.filter,
+      expectedLastTurnNo: user.details.requestContext.expectedLastTurnNo, ignoreUserPreferences: user.details.requestContext.ignoreUserPreferences === true };
     if (!sendMessageInput.safeParse(original).success || hashInput(original) !== user.details.requestHash) throw invalid();
     const turn: TurnDto = { conversationId: id, requestId, turnNo: assistant.message.turnNo,
       status: assistant.message.status, messages: mapped.map(item => item.message) };
@@ -115,7 +116,8 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
           if (input.expectedLastTurnNo !== conversation.lastTurnNo) throw conflict('STALE_CONVERSATION', 'Reload the conversation before sending.');
           if (conversation.lastTurnNo >= 4294967295) throw conflict('TURN_LIMIT_REACHED', 'Start a new conversation.');
           const turnNo = conversation.lastTurnNo + 1;
-          const context = JSON.stringify({ filter: input.filter, expectedLastTurnNo: input.expectedLastTurnNo });
+          const context = JSON.stringify({ filter: input.filter, expectedLastTurnNo: input.expectedLastTurnNo,
+            ...(input.ignoreUserPreferences ? { ignoreUserPreferences: true } : {}) });
           for (const role of ['user', 'assistant'] as const) {
             await connection.execute(
               `INSERT INTO chat_messages (message_id, conversation_id, turn_no, role, request_id, request_hash,
@@ -161,16 +163,16 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       const saved = await request(connection, ownerId, id, requestId, true);
       if (!saved || saved.attempts < MAX_ATTEMPTS || saved.turn.status === 'completed') return;
       if (conversation.activeRequestId !== requestId || !conversation.expired) return;
-      await finishRows(connection, ownerId, id, requestId, 'failed', null, null, 'RETRY_LIMIT_REACHED');
+      await finishRows(connection, ownerId, id, requestId, 'failed', null, [], 'RETRY_LIMIT_REACHED');
     });
   }
   async function finishRows(connection: PoolConnection, ownerId: number, id: string, requestId: string,
-    status: 'completed' | 'failed', content: string | null, recommendation: unknown, errorCode: string | null) {
+    status: 'completed' | 'failed', content: string | null, recommendations: unknown[], errorCode: string | null) {
     await connection.execute(
       `UPDATE chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
        SET m.status = ?, m.content = ?, m.recommendation_snapshot = ?, m.error_code = ?, m.completed_at = UTC_TIMESTAMP(3)
        WHERE c.owner_user_id = ? AND m.conversation_id = ? AND m.request_id = ? AND m.role = 'assistant'`,
-      [status, content, recommendation === null ? null : JSON.stringify(recommendation), errorCode, ownerId, id, requestId]);
+      [status, content, recommendations.length ? JSON.stringify(recommendations) : null, errorCode, ownerId, id, requestId]);
     await connection.execute(
       `UPDATE chat_conversations SET active_request_id = NULL, active_attempt_id = NULL,
        lease_expires_at = NULL, updated_at = UTC_TIMESTAMP(3) WHERE conversation_id = ? AND owner_user_id = ?`, [id, ownerId]);
@@ -189,7 +191,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
         if (conversation.activeAttemptId !== attemptId || conversation.activeRequestId !== requestId || conversation.expired || saved.turn.status !== 'pending' || saved.turn.turnNo !== conversation.lastTurnNo) {
           throw conflict('STALE_ATTEMPT', 'Attempt no longer owns this turn.');
         }
-        await finishRows(connection, ownerId, id, requestId, reply ? 'completed' : 'failed', reply?.reply ?? null, reply?.recommendation ?? null, failure);
+        await finishRows(connection, ownerId, id, requestId, reply ? 'completed' : 'failed', reply?.reply ?? null, reply?.recommendations ?? [], failure);
         const final = await request(connection, ownerId, id, requestId, true);
         if (!final) throw invalid();
         return final.turn;
@@ -238,7 +240,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     let failure: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' | null = null;
     try {
       generated = await Promise.race([
-        Promise.resolve().then(() => provider({ ownerUserId: ownerId, conversationId: id, requestId: input.requestId, turnNo: reservation.turn.turnNo, attemptId: reservation.attemptId!, message: input.message, filter: input.filter })),
+        Promise.resolve().then(() => provider({ ownerUserId: ownerId, conversationId: id, requestId: input.requestId, turnNo: reservation.turn.turnNo, attemptId: reservation.attemptId!, message: input.message, filter: input.filter, ignoreUserPreferences: input.ignoreUserPreferences })),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('CHAT_TIMEOUT')), PROVIDER_TIMEOUT_MS); }),
       ]);
       if (!providerReply.safeParse(generated).success) failure = 'PROVIDER_INVALID';

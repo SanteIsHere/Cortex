@@ -13,6 +13,8 @@ export interface ConversationDto {
 }
 export interface ChatRecommendationSnapshot {
   recommendationId?: number | null;
+  rankPosition?: number;
+  playtime?: number | null;
   gameId: number | null;
   external_api_id?: string | null;
   title: string;
@@ -33,7 +35,7 @@ export interface ChatMessageDto {
   requestId: string;
   status: ChatMessageStatus;
   content: string | null;
-  recommendation: ChatRecommendationSnapshot | null;
+  recommendations: ChatRecommendationSnapshot[];
   errorCode: string | null;
   createdAt: string;
   completedAt: string | null;
@@ -49,6 +51,7 @@ export interface ChatProviderInput {
   requestId: string;
   message: string;
   filter: string | null;
+  ignoreUserPreferences: boolean;
 }
 // Internal provider boundary: owner/attempt metadata is never sent to Gemini.
 export type ChatProvider = (input: ChatProviderInput) => Promise<unknown>;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chatPersistence, chatPersistenceUncertain } from '../database/chatPersistence';
 import { createChatTurns } from './chatTurns';
-import { stored, storedConversation, storedMessage, storedJson, storedTimestamp } from '../database/chatValidation';
+import { stored, storedConversation, storedMessage, storedRecommendations, storedTimestamp } from '../database/chatValidation';
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { userService } from './userService';
 import { DatabaseError } from '../database/errors';
@@ -104,14 +104,14 @@ export function chatService(pool: Pool, users: Users, provider?: ChatProvider) {
       const [rows] = await connection.query<MessageRow[]>(
         `SELECT m.message_id AS messageId, m.conversation_id AS conversationId, m.turn_no AS turnNo,
          m.role, m.request_id AS requestId, m.status, m.content,
-         m.recommendation_snapshot AS recommendation, m.error_code AS errorCode,
+         m.recommendation_snapshot AS recommendations, m.error_code AS errorCode,
          DATE_FORMAT(m.created_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt,
          DATE_FORMAT(m.completed_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS completedAt
          FROM chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
          WHERE c.owner_user_id = ? AND m.conversation_id = ? AND m.turn_no BETWEEN ? AND ?
          ORDER BY m.turn_no ASC, CASE m.role WHEN 'user' THEN 0 ELSE 1 END ASC`, [ownerId, id, oldest, newest]);
       return { messages: rows.map(row => stored(storedMessage, { ...row,
-        recommendation: storedJson(row.recommendation),
+        recommendations: storedRecommendations(row.recommendations),
         createdAt: iso(row.createdAt), completedAt: row.completedAt === null ? null : iso(row.completedAt) })),
         nextBeforeTurn: turns.length > page.limit ? oldest : null };
     });

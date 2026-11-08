@@ -24,7 +24,9 @@ export function chatContextStore(pool: Pool): ChatContextStore {
     const row = rows[0];
     const context = stored(chatRequestContext, storedJson(row.requestContext, 16384));
     if (row.content !== input.message || context.filter !== input.filter || context.expectedLastTurnNo !== input.turnNo - 1 ||
-      row.requestHash !== chatRequestHash({ message: input.message, filter: input.filter, expectedLastTurnNo: context.expectedLastTurnNo })) {
+      (context.ignoreUserPreferences === true) !== input.ignoreUserPreferences ||
+      row.requestHash !== chatRequestHash({ message: input.message, filter: input.filter, expectedLastTurnNo: context.expectedLastTurnNo,
+        ignoreUserPreferences: input.ignoreUserPreferences })) {
       throw new DatabaseError(500, 'CHAT_DATA_INVALID', 'Stored chat input is invalid.');
     }
     return context;
@@ -57,7 +59,7 @@ export function chatContextStore(pool: Pool): ChatContextStore {
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT c.owner_user_id AS ownerUserId, m.message_id AS messageId, m.conversation_id AS conversationId,
          m.turn_no AS turnNo, m.role, m.request_id AS requestId, m.status, m.content,
-         m.recommendation_snapshot AS recommendation, m.error_code AS errorCode,
+         m.recommendation_snapshot AS recommendations, m.error_code AS errorCode,
          DATE_FORMAT(m.created_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt,
          DATE_FORMAT(m.completed_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS completedAt,
          m.request_hash AS requestHash, m.request_context AS requestContext
