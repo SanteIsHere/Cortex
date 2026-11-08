@@ -56,13 +56,7 @@ cd Cortex
 
 ### 2. Create the database
 
-Create an empty database (for example, `cortex_db`), then run the schema once:
-
-```shell
-mysql -h <host> -P <port> -u <user> -p cortex_db < backend/database/schema.sql
-```
-
-`schema.sql` always reflects the **current** schema. The files in `backend/database/migrations/` are only for upgrading a database created from an older version: run the ones you're missing, in numeric order.
+Create an empty database (for example, `cortex_db`). The tables are created in the next step with `npm run migrate`.
 
 > **TiDB Cloud:** use the host and user shown in your cluster's *Connect* dialog. The port is **4000**, and TLS is required.
 
@@ -72,10 +66,25 @@ mysql -h <host> -P <port> -u <user> -p cortex_db < backend/database/schema.sql
 cd backend
 npm install
 cp .env.example .env     # then fill in the values described in the file
+npm run migrate          # creates or updates the tables in DATABASE_NAME
 npm run dev
 ```
 
 The server starts on **http://localhost:5000** with hot reloading.
+
+#### Database migrations
+
+Schema changes live in `backend/database/migrations/` as numbered files. Each database records which ones it has in a `schema_migrations` table, so you never need to track this by hand:
+
+| Command | What it does |
+| --- | --- |
+| `npm run migrate` | Applies any migrations this database doesn't have yet, in order. Safe to run any time. |
+| `npm run migrate:status` | Lists applied and pending migrations, and any columns or indexes the database is missing. |
+| `npm run migrate:baseline` | **Once per existing database** created before the runner existed (including the team's TiDB databases): detects which migrations it already has and records them, so they aren't re-run. Use `npm run migrate:baseline -- --through 003` to set the cut-off yourself. |
+
+`npm run migrate` refuses to touch a database that has tables but no migration history (run the baseline first), and refuses to run if an already-applied migration file was edited. TiDB can't roll back schema changes, so a failing migration stops at the failing statement and reports what was already applied.
+
+`schema.sql` is a readable snapshot of the full current schema; a test (`npm run test:migrations`) checks it matches the migrations.
 
 ### 4. Frontend setup
 

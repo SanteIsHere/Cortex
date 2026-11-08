@@ -120,7 +120,9 @@ NativeWind's PostCSS transformations can collide with Metro's web bundling. If y
 `@google/genai` must stay on the backend. Calling Gemini from the Expo client would expose `GEMINI_API_KEY` in the client bundle.
 
 ### 4. Schema vs. Migrations
-`backend/database/schema.sql` always reflects the full current schema, so use it to create a new database. Use the numbered files in `migrations/` only to upgrade an existing database, in order. When you change the schema, update **both** `schema.sql` and add a new migration.
+The numbered files in `backend/database/migrations/` are the source of truth. `npm run migrate` (in `backend/`) applies the ones a database is missing and records each in `schema_migrations`; new databases are built the same way, starting from `001_initial.sql`. Existing databases created before the runner need `npm run migrate:baseline` once.
+
+To change the schema: add a new migration with the next number (`NNN_short_description.sql`), and update `schema.sql` to match. `schema.sql` is the readable snapshot of the current schema, and `npm run test:migrations` fails if it and the migrations disagree. Never edit a migration that has already been applied anywhere; the runner detects edits (by checksum) and refuses to continue. TiDB/MySQL schema changes can't be rolled back, so keep each migration small and statement-by-statement safe.
 
 ### 5. TiDB Cloud Connections
 TiDB Cloud listens on port **4000** and requires TLS. Connection errors such as `ER_SECURE_TRANSPORT_REQUIRED` mean TLS is missing; check `backend/src/config/dbConn.ts` and your `.env` values.
