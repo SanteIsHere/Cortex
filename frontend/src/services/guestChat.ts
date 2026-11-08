@@ -1,9 +1,17 @@
 import type { ChatMessage, GameRecommendation } from '../types/chat';
 /** Guest requests remain ephemeral and use the existing recommendation endpoint only. */
+export interface StatelessChatOptions {
+  /** Signed-in fallback only (saved chats unavailable): lets the endpoint apply profile preferences. */
+  token?: string | null;
+  ignoreUserPreferences?: boolean;
+}
 export async function sendGuestChat(baseUrl: string, message: string, filter: string | null, signal: AbortSignal,
-  fetcher: typeof fetch = fetch): Promise<ChatMessage> {
-  const response = await fetcher(`${baseUrl}/recommendations/chat`, { method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, filter: filter || undefined }) });
+  fetcher: typeof fetch = fetch, options: StatelessChatOptions = {}): Promise<ChatMessage> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  const body: Record<string, unknown> = { message, filter: filter || undefined };
+  if (options.token && options.ignoreUserPreferences) body.ignoreUserPreferences = true;
+  const response = await fetcher(`${baseUrl}/recommendations/chat`, { method: 'POST', signal, headers, body: JSON.stringify(body) });
   if (!response.ok) throw new Error(`Server returned HTTP ${response.status}`);
   const data = await response.json();
   // The endpoint returns up to three ranked `recommendations`; accept a legacy single `recommendation` too.

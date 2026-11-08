@@ -15,7 +15,10 @@ const initial = (): PersistentChatState => ({ conversations: [], nextCursor: nul
 const delays = [1000, 2000, 4000, 8000, 10000, 10000];
 const sortMessages = (messages: PersistentMessage[]) => [...messages].sort((a, b) => a.turnNo - b.turnNo || ((a.role === 'user' ? 0 : 1) - (b.role === 'user' ? 0 : 1)));
 export function chatCanSend(state: PersistentChatState): boolean {
-  return !!state.active && state.active.status === 'active' && !state.active.processing && !state.loading && !state.busy && !state.fatal &&
+  if (state.loading || state.busy || state.fatal) return false;
+  // No open conversation is a blank draft: the first message creates one.
+  if (!state.active) return state.accountVerified;
+  return state.active.status === 'active' && !state.active.processing &&
     state.pending?.status !== 'pending' && state.pending?.status !== 'uncertain';
 }
 /** Framework-independent controller: all asynchronous results are fenced by lifecycle/selection epoch. */
@@ -48,11 +51,12 @@ export class PersistentChatController {
   pause() { this.pollGeneration++; this.running = false; this.epoch++; this.abort.abort(); if (this.timer !== undefined) this.clock.clear(this.timer); this.timer = undefined;
     this.patch({ busy: false, loading: false }); }
   dispose() { this.pause(); this.outgoing.clear(); this.patch(initial()); this.listeners.clear(); }
-  private failure(error: unknown, epoch: number) {
+  private failure(error: unknown, epoch: number, loading = false) {
     if (!this.valid(epoch)) return;
     const fatal = error instanceof ChatApiError && [401, 403].includes(error.status);
     const text = fatal ? (error instanceof ChatApiError && error.status === 403
       ? 'Your account cannot access saved chat. Sign in again or contact your team.' : 'Your session expired. Sign in again to access saved chat.')
+      : loading ? 'Saved chats could not be loaded right now.'
       : error instanceof ChatApiError && error.status === 409 ? error.message
       : error instanceof ChatApiError && error.status === 503 ? 'Chat could not confirm this request. Check its status or retry the same request.'
       : 'Chat is unavailable. Check your connection and try again.';
@@ -75,7 +79,7 @@ export class PersistentChatController {
           else this.patch({ active: null, messages: [], pending: null });
         }
       } else this.patch({ active: null, messages: [], pending: null });
-    } catch (error) { this.failure(error, epoch); }
+    } catch (error) { this.failure(error, epoch, true); }
     finally { if (this.valid(epoch)) this.patch({ loading: false }); }
   }
   private async openInScope(id: string, epoch: number) {
@@ -103,21 +107,25 @@ export class PersistentChatController {
   }
   async open(id: string) {
     const epoch = this.scope(); this.patch({ active: null, messages: [], pending: null, nextBeforeTurn: null, loading: true, busy: false, error: null });
-    try { await this.openInScope(id, epoch); } catch (error) { this.failure(error, epoch); }
+    try { await this.openInScope(id, epoch); } catch (error) { this.failure(error, epoch, true); }
     finally { if (this.valid(epoch)) this.patch({ loading: false }); }
   }
-  async newChat() {
+  /** Start a blank draft. Nothing is stored until the first message is sent. */
+  newChat() {
     if (!this.running || this.state.busy || this.state.loading || this.state.fatal) return;
-    const epoch = this.scope(); this.patch({ busy: true, active: null, messages: [], pending: null, nextBeforeTurn: null, error: null });
+    this.scope();
+    this.storage.write(this.uid, { ...this.storage.read(this.uid), activeId: null });
+    this.patch({ active: null, messages: [], pending: null, nextBeforeTurn: null, error: null });
+  }
+  /** Create the conversation for a draft; the stored creation key makes a retried create idempotent. */
+  private async createInScope(epoch: number): Promise<Conversation | null> {
     const saved = this.storage.read(this.uid), creationKey = saved.creationKey ?? this.uuid();
     this.storage.write(this.uid, { ...saved, creationKey });
-    try {
-      const active = await this.api.create(creationKey, this.abort.signal); if (!this.valid(epoch)) return;
-      this.patch({ accountVerified: true, active, conversations: [active, ...this.state.conversations.filter(c => c.conversationId !== active.conversationId)] });
-      this.storage.write(this.uid, { ...this.storage.read(this.uid), activeId: active.conversationId, creationKey: null });
-      await this.openInScope(active.conversationId, epoch);
-    } catch (error) { this.failure(error, epoch); }
-    finally { if (this.valid(epoch)) this.patch({ busy: false }); }
+    const active = await this.api.create(creationKey, this.abort.signal); if (!this.valid(epoch)) return null;
+    this.patch({ accountVerified: true, active, messages: [], pending: null, nextBeforeTurn: null,
+      conversations: [active, ...this.state.conversations.filter(c => c.conversationId !== active.conversationId)] });
+    this.storage.write(this.uid, { ...this.storage.read(this.uid), activeId: active.conversationId, creationKey: null });
+    return active;
   }
   async moreConversations() {
     if (!this.state.nextCursor || this.state.busy || this.state.loading || this.state.fatal) return;
@@ -151,7 +159,13 @@ export class PersistentChatController {
   async send(message: string, filter: string | null) {
     const text = message.trim();
     if (!chatCanSend(this.state) || !text || text.length > 4000) return false;
-    const active = this.state.active!, epoch = this.epoch;
+    const epoch = this.epoch;
+    if (!this.state.active) {
+      this.patch({ busy: true, error: null });
+      try { if (!(await this.createInScope(epoch))) return false; }
+      catch (error) { this.failure(error, epoch); if (this.valid(epoch)) this.patch({ busy: false }); return false; }
+    }
+    const active = this.state.active!;
     const input: SendChatInput = { requestId: this.uuid(), expectedLastTurnNo: active.lastTurnNo, message: text, filter };
     this.outgoing.set(input.requestId, input);
     this.patch({ busy: true, pending: { requestId: input.requestId, status: 'uncertain' }, error: null,

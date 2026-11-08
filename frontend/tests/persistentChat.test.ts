@@ -77,10 +77,29 @@ test('switching conversations fences slow responses even when transport ignores 
 });
 test('new conversation creation reuses creationKey after persistence uncertainty', async () => {
   let attempt = 0;
-  const f = fixture({ create: async () => { if (++attempt === 1) throw new ChatApiError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'uncertain'); return conversation(); } });
-  await f.controller.start(); await f.controller.newChat(); await f.controller.newChat();
-  const keys = f.calls.filter(c => c.operation === 'create').map(c => c.args[0]); assert.equal(keys[0], keys[1]);
+  const f = fixture({ list: async () => ({ conversations: [], nextCursor: null }),
+    create: async () => { if (++attempt === 1) throw new ChatApiError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'uncertain'); return conversation(); } });
+  await f.controller.start();
+  assert.equal(await f.controller.send('first try', null), false);
+  assert.equal(await f.controller.send('second try', null), true);
+  const keys = f.calls.filter(c => c.operation === 'create').map(c => c.args[0]); assert.equal(keys.length, 2); assert.equal(keys[0], keys[1]);
   assert.equal(f.storage.read('alice').creationKey, null);
+});
+test('a blank draft is sendable and New Chat creates nothing until the first message', async () => {
+  const f = fixture({ list: async () => ({ conversations: [], nextCursor: null }) });
+  await f.controller.start();
+  assert.equal(f.controller.getSnapshot().active, null); assert.equal(chatCanSend(f.controller.getSnapshot()), true);
+  f.controller.newChat();
+  assert.equal(f.calls.filter(c => c.operation === 'create').length, 0);
+  assert.equal(await f.controller.send('hello', 'Casual'), true);
+  assert.equal(f.calls.filter(c => c.operation === 'create').length, 1);
+  assert.equal(f.controller.getSnapshot().active?.conversationId, id(1));
+});
+test('load failures are reported as a load problem, not a request problem', async () => {
+  const f = fixture({ list: async () => { throw new ChatApiError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'uncertain'); } });
+  await f.controller.start();
+  assert.equal(f.controller.getSnapshot().error, 'Saved chats could not be loaded right now.');
+  assert.equal(chatCanSend(f.controller.getSnapshot()), false);
 });
 test('send uses stable requestId/expected turn and prevents duplicate sends while active', async () => {
   const response = deferred<ChatTurn>(); const f = fixture({ get: async () => conversation(1, 3), messages: async () => ({ messages: turn('completed', id(93), 3).messages, nextBeforeTurn: null }), send: async () => response.promise });

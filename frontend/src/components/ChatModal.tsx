@@ -1,5 +1,5 @@
 // frontend/src/components/ChatModal.tsx
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -92,6 +92,39 @@ function resolveBaseDifficultyBadge(difficulty?: string | null) {
   };
 }
 
+interface BannerAction { label: string; onPress: () => void; disabled?: boolean; primary?: boolean }
+
+function Banner({ text, tone = 'info', actions = [] }: { text: string; tone?: 'info' | 'warning' | 'danger'; actions?: BannerAction[] }) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.banner, tone === 'warning' && styles.bannerWarning, tone === 'danger' && styles.bannerDanger]}
+    >
+      <Text style={styles.bannerText}>{text}</Text>
+      {actions.length > 0 && (
+        <View style={styles.bannerActions}>
+          {actions.map((action) => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              disabled={action.disabled}
+              onPress={action.onPress}
+              style={({ hovered }: any) => [
+                styles.bannerBtn,
+                action.primary && styles.bannerBtnPrimary,
+                hovered && !action.disabled && (action.primary ? styles.bannerBtnPrimaryHover : styles.bannerBtnHover),
+                action.disabled && styles.bannerBtnDisabled,
+              ]}
+            >
+              <Text style={[styles.bannerBtnText, action.primary && styles.bannerBtnTextPrimary]}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export default function ChatModal({
   authToken,
   authUid = null,
@@ -118,10 +151,23 @@ export default function ChatModal({
   const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
 
-  const persistent = Boolean(authUid || authToken);
   const { controller, state: chat } = usePersistentChat(authUid, visible && !authRestoring, loginRevision);
-  const messages = persistent ? chat.messages.map(persistentMessage) : guestMessages;
+  // If saved chats can't be loaded (and it isn't an auth problem), Vector keeps working
+  // through the stateless endpoint instead of leaving the user with a dead chat.
+  const savedChatUnavailable = Boolean(authUid) && !authRestoring && !chat.loading && !chat.accountVerified && !!chat.error && !chat.fatal;
+  const persistent = Boolean(authUid || authToken) && !savedChatUnavailable;
+  const accountReady = chat.accountVerified || savedChatUnavailable;
+  const savedWelcome = useMemo(createWelcomeMessage, [chat.active?.conversationId]);
+  const savedMessages = chat.messages.map(persistentMessage);
+  // Like guest chat, the greeting sits at the top of the thread once its first page is loaded.
+  const messages = persistent
+    ? (chat.loading ? savedMessages : chat.nextBeforeTurn ? savedMessages : [savedWelcome, ...savedMessages])
+    : guestMessages;
   const isLoading = persistent ? chat.loading || chat.busy : guestLoading;
+  const newChatDisabled = authRestoring || (persistent && (chat.loading || chat.busy || chat.fatal || (!chat.active && !chat.messages.length)));
+  // The saved thread shows its own pending bubble once the server accepts the turn; before that, show a typing row.
+  const awaitingReply = persistent && !!chat.pending && chat.pending.status !== 'failed' && !chat.pending.exhausted &&
+    !chat.error && messages[messages.length - 1]?.sender === 'user';
   const sendEnabled = !authRestoring && (persistent ? !!controller && chatCanSend(chat) : !guestLoading);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -210,7 +256,7 @@ export default function ChatModal({
   const libraryVersion = useRef(0);
   const confirmGuestSave = async () => {
     if (!guestSaveIntent || guestSaveIntent.ownerUid !== authUid || !authUid || guestSaveBusy.current ||
-      authRestoring || !chat.accountVerified || chat.fatal) return;
+      authRestoring || !accountReady || chat.fatal) return;
     const epoch = identity.current, intent = guestSaveIntent;
     const attempt = guestSaveRequests.current.begin();
     ++libraryVersion.current; guestSaveBusy.current = true; setConfirmingGuestSave(true); setLibraryError(null);
@@ -249,6 +295,8 @@ export default function ChatModal({
 
 
   const handleClose = onClose || onNavigateBack || (() => {});
+  const historyDate = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   const getUserInitial = (): string => {
     try {
@@ -264,7 +312,7 @@ export default function ChatModal({
 
   useEffect(() => {
     // The legacy Library route can provision users. Never call it for an unverified/rejected chat account.
-    if (!authUid || !visible || authRestoring || !chat.accountVerified || chat.fatal) return;
+    if (!authUid || !visible || authRestoring || !accountReady || chat.fatal) return;
     const epoch = identity.current;
     const abort = new AbortController();
     const version = libraryVersion.current;
@@ -299,7 +347,7 @@ export default function ChatModal({
 
     void fetchUserLibrary();
     return () => abort.abort();
-  }, [authUid, visible, authRestoring, chat.accountVerified, chat.fatal]);
+  }, [authUid, visible, authRestoring, accountReady, chat.fatal]);
 
   const handleClearChat = () => {
     identity.current++; guestAbort.current?.abort(); setIsLoading(false);
@@ -313,7 +361,8 @@ export default function ChatModal({
     if (!query || !sendEnabled) return;
     if (persistent) {
       setInputText('');
-      await controller?.send(query, filterOverride);
+      const started = await controller?.send(query, filterOverride);
+      if (!started) setInputText((current) => current || query);
       return;
     }
     const epoch = identity.current;
@@ -332,7 +381,9 @@ export default function ChatModal({
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const aiMessage = await sendGuestChat(baseUrl, query, filterOverride, abort.signal);
+      const options = authUid ? { token: await freshChatToken(authUid), ignoreUserPreferences: incognitoMode } : {};
+      if (epoch !== identity.current || abort.signal.aborted) return;
+      const aiMessage = await sendGuestChat(baseUrl, query, filterOverride, abort.signal, fetch, options);
       if (epoch !== identity.current || abort.signal.aborted) return;
 
       setMessages((prev) => [...prev, aiMessage]);
@@ -364,7 +415,7 @@ export default function ChatModal({
       return;
     }
 
-    if (authRestoring || !chat.accountVerified || chat.fatal || confirmingGuestSave || savingGameIds.has(gameIdentifier)) return;
+    if (authRestoring || !accountReady || chat.fatal || confirmingGuestSave || savingGameIds.has(gameIdentifier)) return;
 
     ++libraryVersion.current;
     setSavingGameIds((prev) => new Set(prev).add(gameIdentifier));
@@ -499,7 +550,7 @@ export default function ChatModal({
               hovered && (isSaved ? styles.savedBtnHover : styles.saveBtnHover),
               (!saveable || isSaving) && styles.cardBtnPending,
             ]}
-            disabled={isSaving || !saveable || (persistent && (authRestoring || !chat.accountVerified || chat.fatal || confirmingGuestSave))}
+            disabled={isSaving || !saveable || (!!authUid && (authRestoring || !accountReady || chat.fatal || confirmingGuestSave))}
             accessibilityRole="button"
             accessibilityLabel={saveable ? (isSaved ? 'Remove from Library' : 'Save to Library') : 'Save unavailable: no RAWG identifier'}
             onPress={(e: any) => {
@@ -590,7 +641,9 @@ export default function ChatModal({
                   <View>
                     <Text style={styles.headerTitle}>Vector</Text>
                     <Text style={styles.headerSub}>
-                      {persistent ? 'Saved Chat' : incognitoMode ? 'Incognito Mode' : 'Profile Mode'}
+                      {persistent ? chat.active?.title || 'New chat'
+                        : savedChatUnavailable ? 'Not saved · ' + (incognitoMode ? 'Incognito' : 'Profile Mode')
+                        : incognitoMode ? 'Incognito Mode' : 'Profile Mode'}
                     </Text>
                   </View>
                 </View>
@@ -635,21 +688,32 @@ export default function ChatModal({
                       accessibilityLabel="Conversation history"
                       disabled={authRestoring}
                       accessibilityState={{ expanded: showHistory }}
-                      style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
-                      onPress={() => setShowHistory(!showHistory)}
+                      style={({ hovered }: any) => [
+                        styles.headerPill,
+                        showHistory && styles.headerPillActive,
+                        hovered && styles.headerPillHover,
+                      ]}
+                      onPress={() => { setShowHistory(!showHistory); setConfirmDelete(false); }}
                     >
-                      <Text style={styles.clearBtnText}>History</Text>
+                      <Text style={[styles.headerPillText, showHistory && styles.headerPillTextActive]}>History</Text>
                     </Pressable>
                   )}
 
                   <Pressable
-                    style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
+                    style={({ hovered }: any) => [
+                      styles.headerPill,
+                      hovered && !newChatDisabled && styles.headerPillHover,
+                      newChatDisabled && styles.headerPillDisabled,
+                    ]}
                     accessibilityRole="button"
-                    disabled={authRestoring || (persistent && (chat.loading || chat.busy || chat.fatal))}
-                    onPress={() => persistent ? void controller?.newChat() : handleClearChat()}
+                    disabled={newChatDisabled}
+                    onPress={() => {
+                      setShowHistory(false); setConfirmDelete(false);
+                      if (persistent) controller?.newChat(); else handleClearChat();
+                    }}
                     accessibilityLabel={persistent ? 'Start a new chat' : 'Clear chat conversation'}
                   >
-                    <Text style={styles.clearBtnText}>{persistent ? 'New Chat' : 'Clear'}</Text>
+                    <Text style={styles.headerPillText}>{persistent ? 'New Chat' : 'Clear'}</Text>
                   </Pressable>
 
                   <Pressable
@@ -662,48 +726,112 @@ export default function ChatModal({
                 </View>
               </View>
 
-              {persistent && showHistory && <ScrollView style={styles.historyPanel} accessibilityLabel="Saved conversations">
-                {chat.conversations.length === 0 && <Text style={styles.notice}>No saved conversations yet.</Text>}
-                {chat.conversations.map(conversation => <Pressable key={conversation.conversationId} accessibilityRole="button"
-                  accessibilityState={{ selected: conversation.conversationId === chat.active?.conversationId }}
-                  style={[styles.historyItem, conversation.conversationId === chat.active?.conversationId && styles.filterChipActive]}
-                  disabled={authRestoring}
-                  onPress={() => { setShowHistory(false); void controller?.open(conversation.conversationId); }}>
-                  <Text style={styles.clearBtnText}>{conversation.title} · {new Date(conversation.createdAt).toLocaleString()}</Text>
-                </Pressable>)}
-                {!!chat.nextCursor && <Pressable accessibilityRole="button" disabled={authRestoring || chat.busy} onPress={() => void controller?.moreConversations()}>
-                  <Text style={styles.notice}>Load more conversations</Text></Pressable>}
-              </ScrollView>}
-              {persistent && !controller && <Text style={styles.notice}>Your account could not be identified. Sign in again to access saved chat.</Text>}
-              {authRestoring && <Text style={styles.notice}>Restoring your session…</Text>}
-              {persistent && chat.loading && <ActivityIndicator accessibilityLabel="Loading conversation" color={colors.primary} />}
-              {persistent && chat.error && <View accessibilityLiveRegion="polite">
-                <Text style={styles.notice}>{chat.error}</Text>
-                {chat.fatal ? <Pressable accessibilityRole="button" onPress={onRequireAuth}><Text style={styles.notice}>Sign in</Text></Pressable>
-                  : !chat.pending && <Pressable accessibilityRole="button" onPress={() => void controller?.start()}><Text style={styles.notice}>Reload conversations</Text></Pressable>}
-              </View>}
-              {libraryError && <Pressable accessibilityRole="button" onPress={() => setLibraryError(null)}><Text style={styles.notice}>{libraryError} Dismiss</Text></Pressable>}
-              {persistent && chat.active && <View style={styles.conversationBar}>
-                <Text style={styles.clearBtnText}>{chat.active.title}</Text>
-                <Pressable accessibilityRole="button" disabled={authRestoring || chat.busy || chat.loading || chat.fatal} onPress={() => setConfirmDelete(true)}>
-                  <Text style={styles.clearBtnText}>Delete chat</Text></Pressable>
-              </View>}
-              {confirmDelete && <View style={styles.conversationBar}>
-                <Text style={styles.clearBtnText}>Delete this conversation permanently?</Text>
-                <Pressable accessibilityRole="button" onPress={() => { setConfirmDelete(false); void controller?.deleteActive(); }}><Text style={styles.clearBtnText}>Delete</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setConfirmDelete(false)}><Text style={styles.clearBtnText}>Cancel</Text></Pressable>
-              </View>}
-              {guestSaveIntent?.ownerUid === authUid && authUid && <View style={styles.recoveryPanel} accessibilityLiveRegion="polite">
-                <Text style={styles.clearBtnText}>Save {guestSaveIntent.card.title} to your Library?</Text>
-                <View style={styles.headerActions}>
-                  <Pressable accessibilityRole="button" disabled={confirmingGuestSave || authRestoring || !chat.accountVerified || chat.fatal}
-                    style={styles.clearBtn} onPress={() => void confirmGuestSave()}>
-                    <Text style={styles.clearBtnText}>{confirmingGuestSave ? 'Saving…' : 'Confirm Save'}</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" style={styles.clearBtn}
-                    onPress={cancelGuestSave}><Text style={styles.clearBtnText}>Cancel</Text></Pressable>
+              {persistent && showHistory && (
+                <View style={styles.historyPanel} accessibilityLabel="Saved conversations">
+                  <Text style={styles.historyHeading}>Recent chats</Text>
+                  <ScrollView style={styles.historyList}>
+                    {chat.conversations.length === 0 ? (
+                      <Text style={styles.historyEmpty}>
+                        No saved chats yet. Ask Vector something below and the conversation will show up here.
+                      </Text>
+                    ) : (
+                      chat.conversations.map((conversation) => {
+                        const isActive = conversation.conversationId === chat.active?.conversationId;
+                        return (
+                          <View key={conversation.conversationId} style={styles.historyRow}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isActive }}
+                              disabled={authRestoring}
+                              style={({ hovered }: any) => [
+                                styles.historyItem,
+                                isActive && styles.historyItemActive,
+                                hovered && !isActive && styles.historyItemHover,
+                              ]}
+                              onPress={() => {
+                                setShowHistory(false);
+                                if (!isActive) void controller?.open(conversation.conversationId);
+                              }}
+                            >
+                              <Text style={[styles.historyTitle, isActive && styles.historyTitleActive]} numberOfLines={1}>
+                                {conversation.title}
+                              </Text>
+                              <Text style={styles.historyMeta}>{historyDate(conversation.updatedAt)}</Text>
+                            </Pressable>
+                            {isActive && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Delete this conversation"
+                                disabled={authRestoring || chat.busy || chat.loading || chat.fatal}
+                                style={({ hovered }: any) => [styles.deleteBtn, hovered && styles.deleteBtnHover]}
+                                onPress={() => setConfirmDelete(true)}
+                              >
+                                <Text style={styles.deleteBtnText}>Delete</Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        );
+                      })
+                    )}
+                    {!!chat.nextCursor && (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={authRestoring || chat.busy}
+                        style={({ hovered }: any) => [styles.historyMore, hovered && styles.historyItemHover]}
+                        onPress={() => void controller?.moreConversations()}
+                      >
+                        <Text style={styles.historyMoreText}>Load older chats</Text>
+                      </Pressable>
+                    )}
+                  </ScrollView>
+                  {confirmDelete && (
+                    <Banner
+                      tone="danger"
+                      text="Delete this conversation permanently?"
+                      actions={[
+                        { label: 'Delete', onPress: () => { setConfirmDelete(false); setShowHistory(false); void controller?.deleteActive(); } },
+                        { label: 'Cancel', onPress: () => setConfirmDelete(false) },
+                      ]}
+                    />
+                  )}
                 </View>
-              </View>}
+              )}
+
+              {authRestoring && <Banner text="Restoring your session…" />}
+              {!!authUid && !controller && (
+                <Banner tone="warning" text="Your account could not be identified. Sign in again to use saved chats."
+                  actions={onRequireAuth ? [{ label: 'Sign in', onPress: onRequireAuth }] : []} />
+              )}
+              {chat.fatal && chat.error && (
+                <Banner tone="warning" text={chat.error}
+                  actions={onRequireAuth ? [{ label: 'Sign in', onPress: onRequireAuth }] : []} />
+              )}
+              {savedChatUnavailable && (
+                <Banner tone="warning"
+                  text="Saved chats couldn't be loaded, so this conversation won't be saved. You can keep chatting."
+                  actions={[{ label: 'Try again', onPress: () => void controller?.start() }]} />
+              )}
+              {persistent && !chat.fatal && !chat.pending && chat.error && (
+                <Banner tone="warning" text={chat.error}
+                  actions={[{ label: 'Reload', disabled: chat.busy || chat.loading, onPress: () => void controller?.start() }]} />
+              )}
+              {libraryError && (
+                <Banner tone="warning" text={libraryError} actions={[{ label: 'Dismiss', onPress: () => setLibraryError(null) }]} />
+              )}
+              {guestSaveIntent?.ownerUid === authUid && authUid && (
+                <Banner
+                  text={`Save ${guestSaveIntent.card.title} to your Library?`}
+                  actions={[
+                    { label: confirmingGuestSave ? 'Saving…' : 'Confirm Save', primary: true,
+                      disabled: confirmingGuestSave || authRestoring || !accountReady || chat.fatal, onPress: () => void confirmGuestSave() },
+                    { label: 'Cancel', onPress: cancelGuestSave },
+                  ]}
+                />
+              )}
+              {persistent && chat.loading && (
+                <ActivityIndicator style={styles.threadSpinner} accessibilityLabel="Loading conversation" color={colors.primaryLight} />
+              )}
+
               <FlatList
                 key={threadKey}
                 testID="vector-chat-messages"
@@ -721,23 +849,44 @@ export default function ChatModal({
                   scheduleScroll();
                 }}
                 renderItem={renderMessageItem}
-                ListHeaderComponent={persistent && chat.nextBeforeTurn ? <Pressable accessibilityRole="button" disabled={authRestoring || chat.busy} onPress={() => void loadOlderMessages()}>
-                  <Text style={styles.notice}>Load earlier messages</Text></Pressable> : null}
-                ListEmptyComponent={persistent && !chat.loading ? <Text style={styles.notice}>{chat.active
-                  ? "Hello! I'm Vector. What kind of game are you looking for today?" : 'Choose a conversation from History or select New Chat to begin.'}</Text> : null}
+                ListHeaderComponent={persistent && chat.nextBeforeTurn ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={authRestoring || chat.busy}
+                    style={({ hovered }: any) => [styles.loadEarlierBtn, hovered && styles.headerPillHover]}
+                    onPress={() => void loadOlderMessages()}
+                  >
+                    <Text style={styles.headerPillText}>Load earlier messages</Text>
+                  </Pressable>
+                ) : null}
                 contentContainerStyle={[
                   styles.messageList,
                   isFullScreen && styles.messageListFullScreen,
                 ]}
               />
 
-              {persistent && chat.pending && <View accessibilityLiveRegion="polite" style={styles.recoveryPanel}>
-                <Text style={styles.clearBtnText}>{chat.pending.exhausted ? 'Retry limit reached. Send a new message or start a new chat.'
-                  : chat.pending.status === 'failed' ? 'This turn failed. Your original message and filters are preserved.'
-                  : 'Checking this saved request. You can safely check or recover it using its original request ID.'}</Text>
-                {!chat.pending.exhausted && <Pressable accessibilityRole="button" disabled={authRestoring || chat.busy || chat.fatal} onPress={() => void controller?.retry()}>
-                  <Text style={styles.notice}>{chat.pending.status === 'failed' ? 'Retry original request' : 'Check / recover request'}</Text></Pressable>}
-              </View>}
+              {persistent && chat.pending && (chat.pending.status === 'failed' || chat.pending.exhausted || !!chat.error) && (
+                <Banner
+                  tone={chat.pending.status === 'failed' || chat.pending.exhausted ? 'danger' : 'warning'}
+                  text={chat.pending.exhausted
+                    ? "Vector couldn't answer that message after several tries. Send a new message or start a new chat."
+                    : chat.pending.status === 'failed'
+                      ? "Vector couldn't answer that message. Your message is saved, so you can retry it."
+                      : 'Vector is taking longer than usual to confirm that reply.'}
+                  actions={chat.pending.exhausted ? [] : [{
+                    label: chat.pending.status === 'failed' ? 'Retry' : 'Check again',
+                    primary: true,
+                    disabled: authRestoring || chat.busy || chat.fatal,
+                    onPress: () => void controller?.retry(),
+                  }]}
+                />
+              )}
+              {awaitingReply && (
+                <View style={styles.typingRow} accessibilityLiveRegion="polite">
+                  <ActivityIndicator size="small" color={colors.primaryLight} />
+                  <Text style={styles.typingText}>Vector is thinking…</Text>
+                </View>
+              )}
 
               <View style={styles.filterSection}>
                 <FlatList
@@ -753,7 +902,8 @@ export default function ChatModal({
                         style={({ hovered }: any) => [
                           styles.filterChip,
                           isSelected && styles.filterChipActive,
-                          hovered && !isSelected && styles.filterChipHover,
+                          hovered && !isSelected && sendEnabled && styles.filterChipHover,
+                          !sendEnabled && styles.filterChipDisabled,
                         ]}
                         disabled={!sendEnabled}
                         accessibilityRole="button"
@@ -921,49 +1071,120 @@ export default function ChatModal({
 }
 
 const styles = StyleSheet.create({
-  historyPanel: { maxHeight: 160, paddingHorizontal: 12, backgroundColor: colors.surface },
-  historyItem: { padding: 10, borderRadius: 8, marginVertical: 2 },
-  notice: { color: colors.textMuted, padding: 10, fontSize: 12 },
-  conversationBar: { padding: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  recoveryPanel: { padding: 10, backgroundColor: colors.surface },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'transparent',
-    justifyContent: 'flex-end',
-    alignItems: 'flex-end',
-    paddingRight: 24,
-    paddingBottom: 90,
-  },
-  modalBackdropFullScreen: {
-    paddingRight: 0,
-    paddingBottom: 0,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.overlayModal,
-  },
-  floatingChatPopup: {
-    width: 440,
-    maxWidth: '92%',
-    height: 600,
-    maxHeight: '80%',
-    borderRadius: 16,
-    overflow: 'hidden',
+  headerPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    elevation: 10,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surface,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  headerPillHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  headerPillActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  headerPillDisabled: { opacity: 0.45, cursor: 'default' } as any,
+  headerPillText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
+  headerPillTextActive: { color: colors.white },
+
+  historyPanel: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
   },
-  floatingChatPopupFullScreen: {
-    width: '95%',
-    maxWidth: 960,
-    height: '92%',
-    maxHeight: '92%',
-    borderRadius: 16,
+  historyHeading: {
+    color: colors.textSubtle,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 6,
   },
+  historyList: { maxHeight: 220 },
+  historyEmpty: { color: colors.textMuted, fontSize: 13, paddingVertical: 8 },
+  historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 2 },
+  historyItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    cursor: 'pointer',
+  } as any,
+  historyItemHover: { backgroundColor: colors.surfaceHover },
+  historyItemActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  historyTitle: { flex: 1, color: colors.textBody, fontSize: 13, fontWeight: '600' },
+  historyTitleActive: { color: colors.white },
+  historyMeta: { color: colors.textSubtle, fontSize: 11 },
+  historyMore: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginTop: 4, cursor: 'pointer' } as any,
+  historyMoreText: { color: colors.linkText, fontSize: 12, fontWeight: '600' },
+  deleteBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    cursor: 'pointer',
+  } as any,
+  deleteBtnHover: { backgroundColor: colors.dangerBgHover },
+  deleteBtnText: { color: colors.dangerText, fontSize: 12, fontWeight: '600' },
+
+  banner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surface,
+  },
+  bannerWarning: { borderColor: colors.warning },
+  bannerDanger: { borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  bannerText: { flexShrink: 1, color: colors.textBody, fontSize: 13 },
+  bannerActions: { flexDirection: 'row', gap: 8 },
+  bannerBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    cursor: 'pointer',
+  } as any,
+  bannerBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  bannerBtnPrimary: { backgroundColor: colors.primary, borderColor: colors.primary },
+  bannerBtnPrimaryHover: { backgroundColor: colors.primaryHover },
+  bannerBtnDisabled: { opacity: 0.45, cursor: 'default' } as any,
+  bannerBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
+  bannerBtnTextPrimary: { color: colors.white },
+
+  threadSpinner: { marginTop: 16 },
+  loadEarlierBtn: {
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    marginBottom: 8,
+    cursor: 'pointer',
+  } as any,
+  typingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
+  typingText: { color: colors.textMuted, fontSize: 12, fontStyle: 'italic' },
+  filterChipDisabled: { opacity: 0.45, cursor: 'default' } as any,
   screenWrapper: { flex: 1 },
   keyboardContainer: { flex: 1 },
   header: {
