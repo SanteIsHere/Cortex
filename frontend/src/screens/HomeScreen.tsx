@@ -1,5 +1,5 @@
 // frontend/src/screens/HomeScreen.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -177,7 +177,12 @@ export default function HomeScreen({
     };
   }, [authToken, recommendationsRefreshKey]);
 
+  // Bumped on every open so a late /games/:id response can't reopen a closed modal
+  // or overwrite a different game that was opened while it was loading.
+  const detailsRequest = useRef(0);
+
   const handleOpenDetails = async (cardItem: CatalogGameCardItem) => {
+    const request = ++detailsRequest.current;
     setSelectedGame({
       ...cardItem,
       description: 'Loading detailed game information...',
@@ -197,7 +202,9 @@ export default function HomeScreen({
       );
       if (res.ok) {
         const fullDetails = await res.json();
-        setSelectedGame((prev: any) => ({
+        if (request !== detailsRequest.current) return;
+        // prev is null if the user closed the modal while details were loading; keep it closed.
+        setSelectedGame((prev: any) => prev && ({
           ...prev,
           ...fullDetails,
           rating: typeof fullDetails.rating === 'number' && fullDetails.rating > 0 ? fullDetails.rating : prev.rating,
@@ -209,7 +216,7 @@ export default function HomeScreen({
     } catch {
       // Retain cardItem summary on error
     } finally {
-      setModalLoading(false);
+      if (request === detailsRequest.current) setModalLoading(false);
     }
   };
 

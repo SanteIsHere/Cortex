@@ -1,5 +1,5 @@
 // frontend/src/screens/LibraryScreen.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -116,7 +116,12 @@ export default function LibraryScreen({
     fetchLibrary();
   }, [authToken, initialMockGames]);
 
+  // Bumped on every open so a late /games/:id response can't reopen a closed modal
+  // or overwrite a different game that was opened while it was loading.
+  const detailsRequest = useRef(0);
+
   const handleOpenGameModal = async (game: LibraryGame) => {
+    const request = ++detailsRequest.current;
     setSelectedGame(game);
     setReviewRating(game.rating ?? 0);
     setReviewText(game.review_text ?? '');
@@ -129,6 +134,7 @@ export default function LibraryScreen({
       const res = await fetch(`${baseUrl}/games/${game.external_api_id}`);
       if (res.ok) {
         const fullDetails = await res.json();
+        if (request !== detailsRequest.current) return;
         setSelectedGame((prev) => {
           if (!prev) return null;
           return {
@@ -152,7 +158,7 @@ export default function LibraryScreen({
     } catch {
       // Keep cached library metadata when RAWG is down
     } finally {
-      setModalLoading(false);
+      if (request === detailsRequest.current) setModalLoading(false);
     }
   };
 

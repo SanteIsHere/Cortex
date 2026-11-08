@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -426,7 +426,12 @@ export default function CatalogScreen({
     setCurrentPage(1);
   };
 
+  // Bumped on every open so a late /games/:id response can't reopen a closed modal
+  // or overwrite a different game that was opened while it was loading.
+  const detailsRequest = useRef(0);
+
   const handleOpenDetails = async (gameSummary: CatalogGame) => {
+    const request = ++detailsRequest.current;
     setSelectedGame({
       ...gameSummary,
       description: 'Loading detailed game information...',
@@ -439,12 +444,14 @@ export default function CatalogScreen({
       const res = await fetch(`${baseUrl}/games/${gameSummary.external_api_id}`);
       if (res.ok) {
         const fullDetails = await res.json();
-        setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : fullDetails));
+        if (request !== detailsRequest.current) return;
+        // prev is null if the user closed the modal while details were loading; keep it closed.
+        setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : prev));
       }
     } catch {
       // Retain card summary on lookup failure
     } finally {
-      setModalLoading(false);
+      if (request === detailsRequest.current) setModalLoading(false);
     }
   };
 
