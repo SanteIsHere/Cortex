@@ -11,7 +11,7 @@ Built with React Native (Expo), Node.js (Express), the Google Gemini API and MyS
 ## Features
 
 - **Vector recommendations:** up to three ranked games with a match rationale, difficulty, session length and platforms. It can use your saved preferences, with a toggle to turn that off.
-- **Game catalog:** search, plus filters for genre, playtime, rating, platform and difficulty. RAWG is the primary data source, with IGDB as an automatic fallback.
+- **Game catalog:** search, plus filters for genre, playtime, rating, platform and difficulty. IGDB is the primary data source, with RAWG as an automatic fallback (set `GAME_METADATA_PRIMARY=rawg` to swap them).
 - **Difficulty data:** community difficulty ratings for about 3,000 games.
 - **Library:** a Kanban-style board (Backlog, Playing, Completed, Dropped) with 1–5 star ratings and reviews that can be public or private.
 - **Accounts:** email/password or Google sign-in (Firebase), persistent sessions, a profile and preferences screen, and account deletion.
@@ -39,8 +39,8 @@ Project documentation (SRS, progress reports) is maintained separately in the te
   - a [TiDB Cloud](https://tidbcloud.com/) cluster (the team's shared database)
 - API credentials (see `backend/.env.example`):
   - Google Gemini API key ([Google AI Studio](https://aistudio.google.com/))
-  - RAWG API key ([rawg.io/apidocs](https://rawg.io/apidocs))
-  - Twitch developer client ID and secret, used for the IGDB fallback ([dev.twitch.tv](https://dev.twitch.tv/))
+  - Twitch developer client ID and secret, used for IGDB, the primary game data source ([dev.twitch.tv](https://dev.twitch.tv/))
+  - RAWG API key, used as the fallback and for games saved with RAWG IDs ([rawg.io/apidocs](https://rawg.io/apidocs))
   - A Firebase project (service account for the backend, web config for the frontend)
 
 ---
@@ -150,8 +150,8 @@ Phase 4 (Polish & Refinement) runs through December 8, 2026. Remaining work:
 
 ## Data Sources & Credits
 
-- **[RAWG Video Games Database API](https://rawg.io/apidocs):** primary game catalog and metadata.
-- **[IGDB API](https://api-docs.igdb.com/):** fallback catalog source (via Twitch).
+- **[IGDB API](https://api-docs.igdb.com/):** primary game catalog and metadata (via Twitch).
+- **[RAWG Video Games Database API](https://rawg.io/apidocs):** fallback catalog source.
 - **Game difficulty dataset:** `backend/data/game_difficulty.csv`, community difficulty votes for about 3,000 games.
   *Source: [Video Games: Gameplay, Reviews, Sentiment Scores](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores) by aaronrmartin on Kaggle. Difficulty columns are taken from this dataset; see the Kaggle page for its license terms.*
 - **[Google Gemini API](https://ai.google.dev/):** powers the Vector assistant.

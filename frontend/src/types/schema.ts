@@ -112,6 +112,8 @@ export interface CatalogGameCardItem {
   id: string | number;
   game_id?: number;
   external_api_id?: string;
+  /** Provider external_api_id belongs to (IGDB and RAWG ids differ). */
+  api_source?: ApiCatalogSource;
   title: string;
   description?: string;
   cover_image_url?: string | null;

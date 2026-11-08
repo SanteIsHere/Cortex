@@ -10,6 +10,7 @@ import {
   Modal,
   Pressable,
 } from 'react-native';
+import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import GameCard from '../components/GameCard';
 import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
@@ -192,7 +193,7 @@ export default function HomeScreen({
       // Don't let a slow metadata provider leave the modal spinning forever
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
-      const res = await fetch(`${baseUrl}/games/${externalId}`, { signal: controller.signal }).finally(() =>
+      const res = await fetch(gameDetailsUrl(baseUrl, externalId, gameSource(cardItem)), { signal: controller.signal }).finally(() =>
         clearTimeout(timer)
       );
       if (res.ok) {
@@ -269,6 +270,7 @@ export default function HomeScreen({
           status,
           game: {
             id: selectedGame.external_api_id || selectedGame.id,
+            api_source: gameSource(selectedGame),
             name: selectedGame.title,
             description_raw: description,
             background_image: selectedGame.cover_image_url || null,
@@ -353,6 +355,7 @@ export default function HomeScreen({
             status: 'backlog',
             game: {
               id: extId,
+              api_source: gameSource(cardItem),
               name: cardItem?.title || 'Game Entry',
               background_image: cardItem?.cover_image_url || null,
               cover_image_url: cardItem?.cover_image_url || null,
@@ -694,7 +697,7 @@ export default function HomeScreen({
                     <Text style={styles.modalRatingText}>
                       ★ {Number(selectedGame.rating).toFixed(1)} / 5
                     </Text>
-                    <Text style={styles.modalRatingSource}>RAWG Community Rating</Text>
+                    <Text style={styles.modalRatingSource}>Community Rating</Text>
                   </View>
                 )}
 

@@ -142,9 +142,11 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         const rawgResults = await searchGames(rec.gameTitle);
         if (rawgResults.games && rawgResults.games.length > 0) {
           const bestMatch = rawgResults.games[0];
-          gameData = await getGameDetails(bestMatch.external_api_id);
+          // Details must come from the provider whose ID this is (IGDB and RAWG IDs differ).
+          gameData = await getGameDetails(bestMatch.external_api_id, bestMatch.api_source);
           internalGameId = await cacheGameByDemand({
             id: gameData.external_api_id,
+            api_source: gameData.api_source,
             name: gameData.title,
             description_raw: gameData.description,
             background_image: gameData.cover_image_url,
@@ -157,7 +159,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
           });
         }
       } catch (rawgErr) {
-        console.warn(`RAWG lookup fallback for ${rec.gameTitle}:`, rawgErr);
+        console.warn(`Game metadata lookup failed for ${rec.gameTitle}:`, rawgErr);
       }
 
       let recommendationId: number | null = null;
@@ -195,6 +197,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
         rankPosition,
         gameId: internalGameId || 100 + i,
         external_api_id: gameData?.external_api_id ? String(gameData.external_api_id) : (internalGameId ? String(internalGameId) : undefined),
+        api_source: gameData?.api_source ?? 'rawg',
         title: gameData?.title || rec.gameTitle,
         description: gameData?.description || undefined,
         genre: gameData?.genre || rec.gameGenre || undefined,

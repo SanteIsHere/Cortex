@@ -14,6 +14,7 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
+import { gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from './CoverArt';
 import { auth } from '../services/firebase';
@@ -24,6 +25,7 @@ export interface GameRecommendation {
   gameId: number | null;
   rankPosition?: number;
   external_api_id?: string | null;
+  api_source?: 'igdb' | 'rawg';
   title: string;
   rating: number;
   sessionLength: string;
@@ -292,6 +294,7 @@ export default function ChatModal({
             status: 'backlog',
             game: {
               id: gameIdentifier,
+              api_source: gameSource(rec),
               name: rec.title,
               description_raw: rec.description || rec.matchRationale,
               background_image: rec.coverUrl || null,
@@ -654,7 +657,7 @@ export default function ChatModal({
                         <View style={styles.modalMetaRow}>
                           <Text style={styles.modalRating}>
                             {selectedGameForModal.rating
-                              ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (RAWG)`
+                              ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (Community)`
                               : '★ Unrated'}
                           </Text>
                         </View>

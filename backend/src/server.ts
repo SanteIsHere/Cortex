@@ -6,6 +6,7 @@ import { HealthCheckResponse } from './types/schema';
 import { recommendationsRouter } from './routes/recommendations';
 import { authenticateUser, AuthenticatedRequest } from './middleware/auth';
 import { searchGames, browseGames, getGameDetails } from './services/rawgService';
+import { isMetadataSource } from './services/gameMetadata';
 import pool from './config/dbConn';
 import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
@@ -93,8 +94,8 @@ app.get('/api/games', async (req: Request, res: Response) => {
     const data = await browseGames(genres?.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
     res.json(data);
   } catch (error) {
-    console.error('RAWG genre browse failed:', error);
-    res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    console.error('Game metadata genre browse failed:', error);
+    res.status(500).json({ error: 'Failed to retrieve games.' });
   }
 });
 
@@ -107,8 +108,8 @@ app.get('/api/games/browse', async (req: Request, res: Response) => {
     const data = await browseGames(genre.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
     res.json(data);
   } catch (error) {
-    console.error('RAWG browse failed:', error);
-    res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    console.error('Game metadata browse failed:', error);
+    res.status(500).json({ error: 'Failed to retrieve games.' });
   }
 });
 
@@ -127,19 +128,25 @@ app.get('/api/games/search', async (req: Request, res: Response) => {
       res.json(await browseGames('action', pagination.page, pagination.pageSize, filterOptions));
     }
   } catch (error) {
-    console.error('RAWG search failed:', error);
-    res.status(500).json({ error: 'Failed to retrieve games from RAWG.' });
+    console.error('Game metadata search failed:', error);
+    res.status(500).json({ error: 'Failed to retrieve games.' });
   }
 });
 
+// ?source=igdb|rawg says which provider the id belongs to. Older clients omit it (RAWG ids).
 app.get('/api/games/:id', async (req: Request, res: Response) => {
   const gameId = req.params.id;
+  const source = req.query.source === undefined ? 'rawg' : req.query.source;
+  if (!isMetadataSource(source)) {
+    res.status(400).json({ error: "source must be 'igdb' or 'rawg'." });
+    return;
+  }
   try {
-    const game = await getGameDetails(gameId);
+    const game = await getGameDetails(gameId, source);
     res.json(game);
   } catch (error) {
-    console.error('RAWG game details failed:', error);
-    res.status(500).json({ error: 'Failed to retrieve game details from RAWG.' });
+    console.error(`${source.toUpperCase()} game details failed:`, error);
+    res.status(500).json({ error: 'Failed to retrieve game details.' });
   }
 });
 

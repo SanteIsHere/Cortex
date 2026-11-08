@@ -47,6 +47,8 @@ const nullableText = (max: number) =>
 
 export const gameInputSchema = z.object({
   id: rawgId,
+  // Provider the id belongs to; IGDB and RAWG ids are not interchangeable. Older clients omit it (RAWG).
+  api_source: z.enum(['rawg', 'igdb']).optional().default('rawg'),
   name: z.string().trim().min(1).max(255),
   description_raw: z
     .preprocess((val) => (!val ? null : String(val)), z.string().nullish())

@@ -17,8 +17,8 @@ The platform implements a Decoupled Client-Server (REST API) architecture:
 | Service | Role | Notes |
 |---|---|---|
 | Google Gemini API | Powers Vector, which returns up to 3 ranked recommendations as structured JSON | Called only from the backend |
-| RAWG API | Primary game catalog and metadata | Results cached in the `games` table |
-| IGDB API (via Twitch OAuth) | Fallback catalog when RAWG fails | Token cached in memory; requests time out after 6 s |
+| IGDB API (via Twitch OAuth) | Primary game catalog and metadata | Token cached in memory; requests time out after 6 s |
+| RAWG API | Fallback catalog when IGDB fails | Requests time out after 6 s |
 | Game difficulty dataset | Community difficulty votes for about 3,000 games | `backend/data/game_difficulty.csv`, loaded at server start. Source: [Video Games: Gameplay, Reviews, Sentiment Scores](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores) (aaronrmartin, Kaggle) |
 | Firebase Authentication | Email/password and Google sign-in | Backend verifies ID tokens with `firebase-admin` |
 | TiDB Cloud | MySQL 8.0-compatible database | Port 4000, TLS required |
@@ -30,7 +30,7 @@ The platform implements a Decoupled Client-Server (REST API) architecture:
 3. If personalization is on, the backend loads the user's saved preferences: platforms, genres, difficulty and time budget.
 4. Genre detection selects difficulty reference data from the dataset.
 5. Gemini returns up to three ranked recommendations in JSON.
-6. Each recommendation is enriched with RAWG metadata (IGDB on failure), cached, and logged to `recommendations` for signed-in users.
+6. Each recommendation is enriched with IGDB metadata (RAWG on failure), cached, and logged to `recommendations` for signed-in users.
 7. If Gemini is unreachable, the API returns HTTP 500 with the error code `VECTOR_UNREACHABLE`, and the client shows a friendly message.
 
 ---
@@ -123,6 +123,9 @@ NativeWind's PostCSS transformations can collide with Metro's web bundling. If y
 The numbered files in `backend/database/migrations/` are the source of truth. `npm run migrate` (in `backend/`) applies the ones a database is missing and records each in `schema_migrations`; new databases are built the same way, starting from `001_initial.sql`. Existing databases created before the runner need `npm run migrate:baseline` once.
 
 To change the schema: add a new migration with the next number (`NNN_short_description.sql`), and update `schema.sql` to match. `schema.sql` is the readable snapshot of the current schema, and `npm run test:migrations` fails if it and the migrations disagree. Never edit a migration that has already been applied anywhere; the runner detects edits (by checksum) and refuses to continue. TiDB/MySQL schema changes can't be rolled back, so keep each migration small and statement-by-statement safe.
+
+### Game Metadata Sources
+`services/gameMetadata.ts` routes catalog lookups: IGDB first, RAWG as the fallback (`GAME_METADATA_PRIMARY=rawg` swaps them). A provider that fails is skipped for 2 minutes, so an outage costs one timeout rather than one per request. IGDB and RAWG number their games differently, so every game carries `api_source` alongside `external_api_id`; detail lookups (`GET /api/games/:id?source=igdb|rawg`), the `games` cache and library saves all use the pair, and an ID is never sent to the other provider. Games cached before IGDB became primary are `rawg`, which is also the default when a client omits the source. The `games.rawg_rating` column holds the community rating from whichever provider the game came from.
 
 ### 5. TiDB Cloud Connections
 TiDB Cloud listens on port **4000** and requires TLS. Connection errors such as `ER_SECURE_TRANSPORT_REQUIRED` mean TLS is missing; check `backend/src/config/dbConn.ts` and your `.env` values.
