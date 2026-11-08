@@ -153,7 +153,7 @@ function normalizeIgdbGame(game: any, playtimeHours = 0): CatalogGame {
 
   return {
     external_api_id: String(game.id),
-    api_source: 'igdb', // Maintained as 'rawg' for frontend/DB compatibility
+    api_source: 'igdb', // IGDB IDs are only valid with api_source 'igdb' (never looked up on RAWG)
     title: game.name || 'Untitled Game',
     genre: genresStr || 'Action',
     platforms: platformsStr || 'PC',
@@ -249,6 +249,10 @@ export async function searchGamesFromIgdb(
 }
 
 export async function getGameDetailsFromIgdb(gameId: string) {
+  // The ID is interpolated into an Apicalypse query, so only plain positive integers are accepted.
+  if (!/^[1-9]\d{0,18}$/.test(String(gameId))) {
+    throw new Error(`Invalid IGDB game ID: ${gameId}`);
+  }
   const query = `
     fields name, summary, storyline, cover.image_id, genres.name, platforms.name, total_rating, rating, first_release_date, involved_companies.company.name, websites.url;
     where id = ${gameId};

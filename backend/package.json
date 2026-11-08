@@ -4,6 +4,7 @@
   "description": "Video Game Recommender API",
   "main": "src/server.ts",
   "scripts": {
+    "test": "tsx --test tests/gameMetadata.test.ts tests/recommendationHistory.test.ts tests/reviewValidation.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js"

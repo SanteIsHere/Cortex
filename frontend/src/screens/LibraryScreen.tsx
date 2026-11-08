@@ -13,6 +13,7 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
+import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import {
   getDifficultyBadge,
   getEstimatedSessionTime,
@@ -27,6 +28,7 @@ export interface LibraryGame {
   library_id: number;
   game_id: number;
   external_api_id: string;
+  api_source?: 'igdb' | 'rawg';
   title: string;
   description?: string;
   cover_image_url?: string;
@@ -126,7 +128,7 @@ export default function LibraryScreen({
     setModalLoading(true);
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const res = await fetch(`${baseUrl}/games/${game.external_api_id}`);
+      const res = await fetch(gameDetailsUrl(baseUrl, game.external_api_id, gameSource(game)));
       if (res.ok) {
         const fullDetails = await res.json();
         setSelectedGame((prev) => {
@@ -564,7 +566,7 @@ const handleSaveReview = async () => {
                   {/* Ratings + Difficulty: three matching bordered boxes */}
                   <View style={styles.modalRatingsContainer}>
                     <View style={styles.modalRatingCard}>
-                      <Text style={styles.modalRatingCardLabel}>RAWG COMMUNITY</Text>
+                      <Text style={styles.modalRatingCardLabel}>COMMUNITY</Text>
                       <Text style={styles.modalRatingText}>
                         {rawgScore ? `★ ${rawgScore.toFixed(1)} / 5` : 'N/A'}
                       </Text>

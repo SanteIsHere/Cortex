@@ -2,7 +2,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { gameInputSchema, GameInput, validate } from '../database/validation';
 import { transaction } from '../database/transaction';
 
-export type MetadataFetcher = (id: string) => Promise<Record<string, any>>;
+export type MetadataFetcher = (id: string, source: 'rawg' | 'igdb') => Promise<Record<string, any>>;
 
 function usableImage(value: unknown): string | null {
   return typeof value === 'string' && value.trim() && value.trim().length <= 500 ? value.trim() : null;
@@ -43,7 +43,7 @@ export async function prepareGame(input: unknown, fetchMetadata: MetadataFetcher
       // Never let a slow metadata provider block saving to the library
       details =
         (await Promise.race([
-          fetchMetadata(game.id),
+          fetchMetadata(game.id, game.api_source),
           new Promise<Record<string, any>>((_, reject) =>
             setTimeout(() => reject(new Error('Metadata lookup timed out')), 5000)
           ),
@@ -121,7 +121,7 @@ export async function writeGame(connection: PoolConnection, game: GameInput): Pr
 
   await connection.execute(
     `INSERT INTO games (api_source, external_api_id, ${columns.join(', ')})
-     VALUES ('rawg', ?, ${columns.map(() => '?').join(', ')})
+     VALUES (?, ?, ${columns.map(() => '?').join(', ')})
      ON DUPLICATE KEY UPDATE ${columns
        .map(
          (column) =>
@@ -132,12 +132,12 @@ export async function writeGame(connection: PoolConnection, game: GameInput): Pr
            }, VALUES(${column}))`
        )
        .join(', ')}`,
-    [game.id, ...values]
+    [game.api_source, game.id, ...values]
   );
 
   const [rows] = await connection.query<RowDataPacket[]>(
-    "SELECT game_id FROM games WHERE api_source = 'rawg' AND external_api_id = ? FOR UPDATE",
-    [game.id]
+    'SELECT game_id FROM games WHERE api_source = ? AND external_api_id = ? FOR UPDATE',
+    [game.api_source, game.id]
   );
   const gameId = Number(rows[0].game_id);
 
