@@ -11,7 +11,7 @@ Built with React Native (Expo), Node.js (Express), the Google Gemini API and MyS
 ## Features
 
 - **Vector recommendations:** up to three ranked games with a match rationale, difficulty, session length and platforms. It can use your saved preferences, with a toggle to turn that off.
-- **Game catalog:** search, plus filters for genre, playtime, rating, platform and difficulty. RAWG is the primary data source, with IGDB as an automatic fallback.
+- **Game catalog:** search, plus filters for genre, playtime, rating, platform and difficulty. IGDB is the primary data source, with RAWG as an automatic fallback (set `GAME_METADATA_PRIMARY=rawg` to swap them).
 - **Difficulty data:** community difficulty ratings for about 3,000 games.
 - **Library:** a Kanban-style board (Backlog, Playing, Completed, Dropped) with 1–5 star ratings and reviews that can be public or private.
 - **Accounts:** email/password or Google sign-in (Firebase), persistent sessions, a profile and preferences screen, and account deletion.
@@ -39,8 +39,8 @@ Project documentation (SRS, progress reports) is maintained separately in the te
   - a [TiDB Cloud](https://tidbcloud.com/) cluster (the team's shared database)
 - API credentials (see `backend/.env.example`):
   - Google Gemini API key ([Google AI Studio](https://aistudio.google.com/))
-  - RAWG API key ([rawg.io/apidocs](https://rawg.io/apidocs))
-  - Twitch developer client ID and secret, used for the IGDB fallback ([dev.twitch.tv](https://dev.twitch.tv/))
+  - Twitch developer client ID and secret, used for IGDB, the primary game data source ([dev.twitch.tv](https://dev.twitch.tv/))
+  - RAWG API key, used as the fallback and for games saved with RAWG IDs ([rawg.io/apidocs](https://rawg.io/apidocs))
   - A Firebase project (service account for the backend, web config for the frontend)
 
 ---
@@ -56,13 +56,7 @@ cd Cortex
 
 ### 2. Create the database
 
-Create an empty database (for example, `cortex_db`), then run the schema once:
-
-```shell
-mysql -h <host> -P <port> -u <user> -p cortex_db < backend/database/schema.sql
-```
-
-`schema.sql` always reflects the **current** schema. The files in `backend/database/migrations/` are only for upgrading a database created from an older version: run the ones you're missing, in numeric order.
+Create an empty database (for example, `cortex_db`). The tables are created in the next step with `npm run migrate`.
 
 > **TiDB Cloud:** use the host and user shown in your cluster's *Connect* dialog. The port is **4000**, and TLS is required.
 
@@ -72,6 +66,7 @@ mysql -h <host> -P <port> -u <user> -p cortex_db < backend/database/schema.sql
 cd backend
 npm install
 cp .env.example .env     # then fill in the values described in the file
+npm run migrate          # creates or updates the tables in DATABASE_NAME
 npm run dev
 ```
 
@@ -86,6 +81,20 @@ Obtain the CA from your database provider's authenticated connection instruction
 `DATABASE_CA_PATH` is now mandatory for **every backend environment**, including existing teammate and deployment configurations. Missing, unreadable or empty CA files stop startup; untrusted certificates and hostname mismatches reject connections. Provision the CA file on each machine/deployment before starting this version; a developer's local path is not portable. Keep `.env`, passwords, service-account keys and local certificate files out of Git. This setup does not change or initialize any database; select only your approved target and restricted account. Backend test runs use mocks and do not require a live database.
 
 Run chat regressions from `backend` with `npm run test:chat`. Frontend test scripts also use the existing backend `tsx` development dependency, so install both projects' dependencies before running frontend tests.
+
+#### Database migrations
+
+Schema changes live in `backend/database/migrations/` as numbered files. Each database records which ones it has in a `schema_migrations` table, so you never need to track this by hand:
+
+| Command | What it does |
+| --- | --- |
+| `npm run migrate` | Applies any migrations this database doesn't have yet, in order. Safe to run any time. |
+| `npm run migrate:status` | Lists applied and pending migrations, and any columns or indexes the database is missing. |
+| `npm run migrate:baseline` | **Once per existing database** created before the runner existed (including the team's TiDB databases): detects which migrations it already has and records them, so they aren't re-run. Use `npm run migrate:baseline -- --through 003` to set the cut-off yourself. |
+
+`npm run migrate` refuses to touch a database that has tables but no migration history (run the baseline first), and refuses to run if an already-applied migration file was edited. TiDB can't roll back schema changes, so a failing migration stops at the failing statement and reports what was already applied.
+
+`schema.sql` is a readable snapshot of the full current schema; a test (`npm run test:migrations`) checks it matches the migrations.
 
 ### 4. Frontend setup
 
@@ -151,8 +160,8 @@ Phase 4 (Polish & Refinement) runs through December 8, 2026. Remaining work:
 
 ## Data Sources & Credits
 
-- **[RAWG Video Games Database API](https://rawg.io/apidocs):** primary game catalog and metadata.
-- **[IGDB API](https://api-docs.igdb.com/):** fallback catalog source (via Twitch).
+- **[IGDB API](https://api-docs.igdb.com/):** primary game catalog and metadata (via Twitch).
+- **[RAWG Video Games Database API](https://rawg.io/apidocs):** fallback catalog source.
 - **Game difficulty dataset:** `backend/data/game_difficulty.csv`, community difficulty votes for about 3,000 games.
   *Source: [Video Games: Gameplay, Reviews, Sentiment Scores](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores) by aaronrmartin on Kaggle. Difficulty columns are taken from this dataset; see the Kaggle page for its license terms.*
 - **[Google Gemini API](https://ai.google.dev/):** powers the Vector assistant.

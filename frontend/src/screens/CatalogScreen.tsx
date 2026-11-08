@@ -13,6 +13,7 @@ import {
   Pressable,
   useWindowDimensions,
 } from 'react-native';
+import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
 
@@ -51,6 +52,7 @@ export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
 interface CatalogGame {
   external_api_id: string;
+  api_source?: 'igdb' | 'rawg';
   title: string;
   genre: string;
   platforms: string;
@@ -436,7 +438,7 @@ export default function CatalogScreen({
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const res = await fetch(`${baseUrl}/games/${gameSummary.external_api_id}`);
+      const res = await fetch(gameDetailsUrl(baseUrl, gameSummary.external_api_id, gameSource(gameSummary)));
       if (res.ok) {
         const fullDetails = await res.json();
         setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : fullDetails));
@@ -471,6 +473,7 @@ export default function CatalogScreen({
           status,
           game: {
             id: numericId,
+            api_source: gameSource(selectedGame),
             name: selectedGame.title,
             description_raw: selectedGame.description || null,
             background_image: selectedGame.cover_image_url || null,
@@ -574,6 +577,7 @@ export default function CatalogScreen({
             status: 'backlog',
             game: {
               id: sanitizeNumericId(extId),
+              api_source: gameSource(item),
               name: item.title,
               background_image: item.cover_image_url || null,
               cover_image_url: item.cover_image_url || null,

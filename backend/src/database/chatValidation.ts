@@ -56,6 +56,8 @@ export const recommendationSnapshot = z.object({
   playtime: z.number().int().min(0).max(100000).nullish(),
   gameId: z.number().int().positive().max(2147483647).nullable(),
   external_api_id: z.string().regex(/^[1-9]\d*$/).max(100).nullish(),
+  // Absent on cards saved before IGDB became primary; those ids are RAWG ids.
+  api_source: z.enum(['igdb', 'rawg']).optional(),
   title: textBytes(255, 1020), rating: z.number().finite().min(0).max(5).nullable(),
   sessionLength: textBytes(100, 400).nullable(), platforms: z.array(textBytes(100, 400)).max(30),
   matchRationale: textBytes(4000, 16000).nullable(), description: z.string().max(12000).optional(),

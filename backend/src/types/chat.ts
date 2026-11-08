@@ -17,6 +17,7 @@ export interface ChatRecommendationSnapshot {
   playtime?: number | null;
   gameId: number | null;
   external_api_id?: string | null;
+  api_source?: 'igdb' | 'rawg';
   title: string;
   rating: number | null;
   sessionLength: string | null;

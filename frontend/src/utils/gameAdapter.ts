@@ -61,6 +61,7 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     id: raw.id || raw.external_api_id || raw.game_id || Math.random().toString(),
     game_id: raw.game_id,
     external_api_id: String(raw.external_api_id || raw.id || ''),
+    api_source: raw.api_source === 'igdb' ? 'igdb' : 'rawg',
     title: raw.title || raw.name || 'Untitled Game',
     description: raw.description || raw.description_raw || null,
     cover_image_url: raw.cover_image_url || raw.background_image || null,

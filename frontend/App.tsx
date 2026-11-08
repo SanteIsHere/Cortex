@@ -171,6 +171,7 @@ export default function App() {
       } else {
         const payloadGame = {
           id: String(gameObj?.external_api_id || gameObj?.id || gameId),
+          api_source: gameObj?.api_source === 'igdb' ? 'igdb' : 'rawg',
           name: gameObj?.title || gameObj?.name || 'Untitled Game',
           description_raw: gameObj?.description || gameObj?.description_raw || '',
           background_image: gameObj?.cover_image_url || gameObj?.background_image || null,

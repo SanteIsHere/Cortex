@@ -93,6 +93,7 @@ export function snapshotFromHydrated(card: HydratedRecommendation): ChatRecommen
       rankPosition: card.rankPosition >= 1 && card.rankPosition <= 3 ? card.rankPosition : undefined,
       gameId: cachedGameId.safeParse(card.internalGameId).success ? card.internalGameId : null,
       external_api_id: metadata.externalId,
+      ...(metadata.externalId && card.apiSource ? { api_source: card.apiSource } : {}),
       title, rating: metadata.rating,
       sessionLength: boundedMetadataText(card.sessionLength, 100, 400) ?? null,
       platforms: metadata.platforms,

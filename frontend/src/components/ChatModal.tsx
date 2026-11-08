@@ -998,7 +998,7 @@ export default function ChatModal({
                         <View style={styles.modalMetaRow}>
                           <Text style={styles.modalRating}>
                             {selectedGameForModal.rating
-                              ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (RAWG)`
+                              ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (Community)`
                               : 'Rating unavailable'}
                           </Text>
                         </View>

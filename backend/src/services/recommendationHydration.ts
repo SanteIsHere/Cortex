@@ -9,6 +9,8 @@ export type PreferredDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Any';
 
 export interface CacheGameInput {
   id: string;
+  /** Provider `id` belongs to; the cache stores (api_source, external_api_id) pairs. */
+  api_source?: 'igdb' | 'rawg';
   name: string;
   description_raw?: string;
   background_image?: string;
@@ -46,7 +48,9 @@ export interface HydratedRecommendation {
   recommendationId: number | null;
   rankPosition: number;
   internalGameId: number | null;
+  /** Provider id of the matched game (IGDB or RAWG, see apiSource). Name kept from the RAWG-only days. */
   rawgExternalId: string | null;
+  apiSource: 'igdb' | 'rawg' | null;
   title: string;
   description?: string;
   genre?: string;
@@ -109,6 +113,7 @@ export async function hydrateRecommendations(
       try {
         internalGameId = await withTimeout(() => deps.cacheGame({
           id: gameData.external_api_id,
+          api_source: gameData.api_source === 'igdb' ? 'igdb' : 'rawg',
           name: gameData.title,
           description_raw: gameData.description,
           background_image: gameData.cover_image_url,
@@ -148,6 +153,7 @@ export async function hydrateRecommendations(
       rankPosition,
       internalGameId,
       rawgExternalId: gameData?.external_api_id ? String(gameData.external_api_id) : null,
+      apiSource: gameData ? (gameData.api_source === 'igdb' ? 'igdb' : 'rawg') : null,
       title: text(gameData?.title) || rec.gameTitle,
       description: text(gameData?.description),
       genre: text(gameData?.genre) || rec.gameGenre || undefined,

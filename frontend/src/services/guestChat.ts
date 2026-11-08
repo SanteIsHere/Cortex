@@ -19,6 +19,7 @@ export async function sendGuestChat(baseUrl: string, message: string, filter: st
   const recommendations: GameRecommendation[] = raw.map((rec, index) => ({
     gameId: rec.gameId ?? null, rankPosition: typeof rec.rankPosition === 'number' ? rec.rankPosition : index + 1,
     external_api_id: rec.external_api_id ?? null, title: rec.title ?? 'Suggested Game',
+    ...(rec.api_source === 'igdb' || rec.api_source === 'rawg' ? { api_source: rec.api_source } : {}),
     rating: typeof rec.rating === 'number' && Number.isFinite(rec.rating) ? rec.rating : null,
     sessionLength: rec.sessionLength ?? null, platforms: Array.isArray(rec.platforms) ? rec.platforms : [],
     matchRationale: rec.matchRationale ?? null, description: rec.description, genre: rec.genre,

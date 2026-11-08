@@ -351,3 +351,12 @@ test('durable incognito turns keep the flag through retries and reject reuse of 
   assert.equal((await h.f.service.retryRequest(alice, id, sent.requestId)).status, 'completed');
   assert.deepEqual(seen, [true, true]); assert.deepEqual(h.recorded, []);
 });
+test('saved-chat cards record which provider their id belongs to, so Library saves use the right source', async () => {
+  const h = harness();
+  h.deps.hydration.rawg = {
+    async searchGames() { return { games: [{ external_api_id: '186725', api_source: 'igdb' as const }] }; },
+    async getGameDetails(id, source) { assert.equal(source, 'igdb'); return { external_api_id: id, api_source: 'igdb', title: 'Woodle', platforms: 'PC', rating: 4 }; },
+  };
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.equal(result.recommendations[0].api_source, 'igdb'); assert.equal(result.recommendations[0].external_api_id, '186725');
+});

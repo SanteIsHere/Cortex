@@ -608,3 +608,7 @@ test('saved chat sends the personalization toggle and renders ranked cards in ra
   const api = createChatApi('https://mock.invalid/api', async () => 'fake', (async () => new Response(JSON.stringify(ranked))) as typeof fetch);
   assert.equal((await api.turn(id(1), id(90), new AbortController().signal)).messages[1].recommendations.length, 3);
 });
+test('Library saves from chat send the card source (older cards default to RAWG)', () => {
+  assert.equal(libraryPayload({ ...card, api_source: 'igdb' }).game.api_source, 'igdb');
+  assert.equal(libraryPayload(card).game.api_source, 'rawg');
+});

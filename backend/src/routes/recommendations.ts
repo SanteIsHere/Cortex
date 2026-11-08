@@ -88,6 +88,7 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
       rankPosition: card.rankPosition,
       gameId: card.internalGameId || 100 + i,
       external_api_id: card.rawgExternalId ?? (card.internalGameId ? String(card.internalGameId) : undefined),
+      api_source: card.apiSource ?? 'rawg',
       title: card.title,
       description: card.description,
       genre: card.genre,

@@ -11,7 +11,7 @@ export function persistentMessage(message: PersistentMessage): ChatMessage {
 export function libraryPayload(card: GameRecommendation) {
   if (!canSaveRecommendation(card)) throw new Error('A verified RAWG identifier is required.');
   const cover = card.coverUrl && card.coverUrl.length <= 500 ? card.coverUrl : null;
-  return { status: 'backlog', game: { id: card.external_api_id, name: card.title,
+  return { status: 'backlog', game: { id: card.external_api_id, api_source: card.api_source === 'igdb' ? 'igdb' : 'rawg', name: card.title,
     description_raw: card.description ?? card.matchRationale ?? null, background_image: cover,
     cover_image_url: cover, difficulty: card.difficulty ?? null,
     playtime: card.playtime ?? null, rawg_rating: card.rating ?? null,

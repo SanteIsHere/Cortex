@@ -1,8 +1,11 @@
 import pool from '../config/dbConn';
 import { getGameDetails } from './rawgService';
+import type { MetadataSource } from './gameMetadata';
 
 export interface RawgGameInput {
   id: number | string;
+  /** Provider `id` belongs to. Defaults to 'rawg' (all games cached before IGDB became primary). */
+  api_source?: MetadataSource;
   name: string;
   description_raw?: string | null;
   background_image?: string | null;
@@ -17,10 +20,12 @@ export interface RawgGameInput {
 
 export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
   const externalId = String(game.id);
+  const source: MetadataSource = game.api_source === 'igdb' ? 'igdb' : 'rawg';
 
+  // rawg_rating holds the community rating (0-5) from whichever provider the game came from.
   const [existingGames]: any = await pool.query(
-    "SELECT game_id, cover_image_url, rawg_rating FROM games WHERE api_source = 'rawg' AND external_api_id = ?",
-    [externalId]
+    'SELECT game_id, cover_image_url, rawg_rating FROM games WHERE api_source = ? AND external_api_id = ?',
+    [source, externalId]
   );
 
   let coverImage = game.background_image || game.cover_image_url || null;
@@ -39,7 +44,7 @@ export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
 
   if (!coverImage || rawgRating == null) {
     try {
-      const details = await getGameDetails(externalId);
+      const details = await getGameDetails(externalId, source);
       coverImage = coverImage || details.cover_image_url || null;
       rawgRating = rawgRating ?? details.rating ?? null;
       if (!game.description_raw) {
@@ -49,15 +54,16 @@ export async function cacheGameByDemand(game: RawgGameInput): Promise<number> {
         game.playtime = details.playtime;
       }
     } catch (err) {
-      console.warn(`Could not fetch fallback RAWG details for game ${externalId}:`, err);
+      console.warn(`Could not fetch ${source.toUpperCase()} details for game ${externalId}:`, err);
     }
   }
 
   const [insertResult]: any = await pool.query(
     `INSERT INTO games (external_api_id, api_source, title, description, cover_image_url, average_playtime_hours, rawg_rating)
-     VALUES (?, 'rawg', ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
       externalId,
+      source,
       game.name,
       game.description_raw || null,
       coverImage,

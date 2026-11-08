@@ -45,7 +45,8 @@ function message(value: unknown): PersistentMessage {
       (r.coverUrl === undefined || (text(r.coverUrl, 2048) && /^https?:\/\//i.test(r.coverUrl))) &&
       (r.difficulty == null || ['Easy', 'Medium', 'Hard', 'Variable'].includes(r.difficulty)) &&
       (r.rankPosition === undefined || (Number.isInteger(r.rankPosition) && r.rankPosition >= 1 && r.rankPosition <= 3)) &&
-      (r.playtime == null || (Number.isInteger(r.playtime) && r.playtime >= 0)));
+      (r.playtime == null || (Number.isInteger(r.playtime) && r.playtime >= 0)) &&
+      (r.api_source === undefined || r.api_source === 'igdb' || r.api_source === 'rawg'));
   }
   if (m.role === 'user') check(m.status === 'completed' && typeof m.content === 'string' && m.content.trim().length > 0 &&
     m.content.length <= 4000 && m.recommendations.length === 0 && m.errorCode === null && m.completedAt !== null);

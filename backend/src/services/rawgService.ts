@@ -1,12 +1,13 @@
 // backend/src/services/rawgService.ts
 import { getGameDifficulty } from './difficultyService';
 
-// IGDB fallback - in case of RAWG failure
+// IGDB is the primary metadata provider; RAWG is the fallback (see gameMetadata.ts).
 import {
   browseGamesFromIgdb,
   searchGamesFromIgdb,
   getGameDetailsFromIgdb,
 } from './igdbService';
+import { createMetadataRouter, MetadataSource, parsePrimarySource } from './gameMetadata';
 
 
 interface RawgNamedItem {
@@ -50,7 +51,8 @@ interface RawgSearchResponse {
 
 export interface CatalogGame {
   external_api_id: string;
-  api_source: 'rawg';
+  /** Which provider external_api_id belongs to. IGDB and RAWG IDs are not interchangeable. */
+  api_source: MetadataSource;
   title: string;
   genre: string;
   platforms: string;
@@ -279,91 +281,98 @@ const getCatalogPage = async (
   };
 };
 
-export const searchGames = async (
+const searchGamesFromRawg = (
   query: string,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-): Promise<CatalogResponse> => {
-  try {
-    return await getCatalogPage({ search: query }, page, pageSize, options);
-  } catch (rawgErr) {
-    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for search: "${query}"`, rawgErr);
-    try {
-      return await searchGamesFromIgdb(query, page, pageSize, options);
-    } catch (igdbErr) {
-      console.error('[IGDB Fallback Failure]:', igdbErr);
-      throw rawgErr;
-    }
-  }
-};
+): Promise<CatalogResponse> => getCatalogPage({ search: query }, page, pageSize, options);
 
-export const browseGames = async (
+const browseGamesFromRawg = (
   genres: string | undefined,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-): Promise<CatalogResponse> => {
-  try {
-    return await getCatalogPage(
-      {
-        ...(genres ? { genres } : {}),
-        ordering: options.officialOnly ? '-added' : '-released',
-        dates: releasedDateRange(),
-      },
-      page,
-      pageSize,
-      options
-    );
-  } catch (rawgErr) {
-    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for genre: "${genres}"`, rawgErr);
-    try {
-      return await browseGamesFromIgdb(genres ?? '', page, pageSize, options);
-    } catch (igdbErr) {
-      console.error('[IGDB Fallback Failure]:', igdbErr);
-      throw rawgErr;
-    }
+): Promise<CatalogResponse> =>
+  getCatalogPage(
+    {
+      ...(genres ? { genres } : {}),
+      ordering: options.officialOnly ? '-added' : '-released',
+      dates: releasedDateRange(),
+    },
+    page,
+    pageSize,
+    options
+  );
+
+const getGameDetailsFromRawg = async (gameId: string) => {
+  const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(RAWG_TIMEOUT_MS) });
+  if (!response.ok) {
+    throw new Error(`RAWG API request failed with status ${response.status}`);
   }
+  const game = (await response.json()) as any;
+  const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
+
+  return {
+    external_api_id: game.id.toString(),
+    api_source: 'rawg' as const,
+    title: game.name,
+    description: game.description_raw,
+    genre: joinRawgNames(game.genres),
+    platforms: joinRawgNames(
+      Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
+    ),
+    developers: joinRawgNames(game.developers),
+    publishers: joinRawgNames(game.publishers),
+    cover_image_url: game.background_image,
+    release_date: game.released,
+    playtime: game.playtime || 0,
+    age_rating: game.esrb_rating?.name ?? null,
+    metacritic: game.metacritic,
+    rating: communityRating,
+    rawg_rating: communityRating,
+    website: game.website,
+    difficulty: resolveDifficultyFromTitle(game.name),
+  };
 };
 
-export const getGameDetails = async (gameId: string) => {
-  try {
-    const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(RAWG_TIMEOUT_MS) });
-    if (!response.ok) {
-      throw new Error(`RAWG API request failed with status ${response.status}`);
-    }
-    const game = (await response.json()) as any;
-    const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
+export type GameDetails = Awaited<ReturnType<typeof getGameDetailsFromRawg>> | Awaited<ReturnType<typeof getGameDetailsFromIgdb>>;
 
-    return {
-      external_api_id: game.id.toString(),
-      api_source: 'rawg',
-      title: game.name,
-      description: game.description_raw,
-      genre: joinRawgNames(game.genres),
-      platforms: joinRawgNames(
-        Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
-      ),
-      developers: joinRawgNames(game.developers),
-      publishers: joinRawgNames(game.publishers),
-      cover_image_url: game.background_image,
-      release_date: game.released,
-      playtime: game.playtime || 0,
-      age_rating: game.esrb_rating?.name ?? null,
-      metacritic: game.metacritic,
-      rating: communityRating,
-      rawg_rating: communityRating,
-      website: game.website,
-      difficulty: resolveDifficultyFromTitle(game.name),
-    };
-  } catch (rawgErr) {
-    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for game ID: ${gameId}`);
-    try {
-      return await getGameDetailsFromIgdb(gameId);
-    } catch (igdbErr) {
-      console.error('[IGDB Fallback Failure]:', igdbErr);
-      throw rawgErr;
-    }
-  }
-};
+// GAME_METADATA_PRIMARY=rawg switches the order back; anything else (or unset) means IGDB first.
+const metadata = createMetadataRouter<CatalogResponse, GameDetails>(
+  {
+    igdb: {
+      search: (query, page, pageSize, options) => searchGamesFromIgdb(query, page, pageSize, options as FilterOptions),
+      browse: (genres, page, pageSize, options) => browseGamesFromIgdb(genres ?? '', page, pageSize, options as FilterOptions),
+      details: (id) => getGameDetailsFromIgdb(id),
+    },
+    rawg: {
+      search: (query, page, pageSize, options) => searchGamesFromRawg(query, page, pageSize, options as FilterOptions),
+      browse: (genres, page, pageSize, options) => browseGamesFromRawg(genres, page, pageSize, options as FilterOptions),
+      details: (id) => getGameDetailsFromRawg(id),
+    },
+  },
+  { primary: parsePrimarySource(process.env.GAME_METADATA_PRIMARY) }
+);
+
+export const searchGames = (
+  query: string,
+  page = 1,
+  pageSize = 20,
+  options: FilterOptions = { excludeAdult: true, officialOnly: true }
+): Promise<CatalogResponse> => metadata.search(query, page, pageSize, options);
+
+export const browseGames = (
+  genres: string | undefined,
+  page = 1,
+  pageSize = 20,
+  options: FilterOptions = { excludeAdult: true, officialOnly: true }
+): Promise<CatalogResponse> => metadata.browse(genres, page, pageSize, options);
+
+/**
+ * Full details for one game. `source` must be the provider the ID came from; it defaults to
+ * 'rawg' because every game cached before IGDB became primary has a RAWG ID.
+ */
+export const getGameDetails = (gameId: string, source: MetadataSource = 'rawg'): Promise<GameDetails> =>
+  metadata.details(gameId, source);

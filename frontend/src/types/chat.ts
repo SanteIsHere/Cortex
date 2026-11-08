@@ -2,6 +2,8 @@ export interface GameRecommendation {
   gameId: number | null;
   rankPosition?: number;
   external_api_id?: string | null;
+  /** Provider external_api_id belongs to; missing on older saved cards (RAWG). */
+  api_source?: 'igdb' | 'rawg';
   title: string;
   rating: number | null;
   sessionLength: string | null;
