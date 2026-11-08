@@ -1,4 +1,4 @@
--- Additive migration: apply after 001 and 002, never after the consolidated schema.
+-- Additive migration: apply after 001, 002 and 003 on databases created before chat history; never after the current schema.sql.
 -- Status/role validation is enforced by the application; no CHECK enforcement assumed.
 CREATE TABLE chat_conversations (
     conversation_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,

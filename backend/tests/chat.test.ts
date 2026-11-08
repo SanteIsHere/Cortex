@@ -122,7 +122,7 @@ test('unexpected persistence error rolls back and releases connection', async ()
   assert.deepEqual(events, ['rollback', 'release']);
 });
 test('migration is additive and fresh schema contains identical chat DDL', () => {
-  const migration = readFileSync(resolve(__dirname, '../database/migrations/003_chat_history.sql'), 'utf8');
+  const migration = readFileSync(resolve(__dirname, '../database/migrations/004_chat_history.sql'), 'utf8');
   const schema = readFileSync(resolve(__dirname, '../database/schema.sql'), 'utf8');
   assert.ok(schema.endsWith(migration));
   assert.equal((migration.match(/CREATE TABLE /g) || []).length, 2);

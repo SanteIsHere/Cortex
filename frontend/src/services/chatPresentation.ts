@@ -4,7 +4,7 @@ export function canSaveRecommendation(card: GameRecommendation): boolean { retur
 export function persistentMessage(message: PersistentMessage): ChatMessage {
   return { id: message.messageId, sender: message.role, text: message.content ?? (message.status === 'pending' ? 'Vector is working on this request…'
     : message.errorCode === 'RETRY_LIMIT_REACHED' ? 'This request reached its retry limit. Start a new turn.' : 'Vector could not complete this request.'),
-    timestamp: new Date(message.createdAt), recommendation: message.recommendation ?? undefined,
+    timestamp: new Date(message.createdAt), recommendations: message.recommendation ? [message.recommendation] : undefined,
     requestId: message.requestId, turnNo: message.turnNo, status: message.status };
 }
 export function libraryPayload(card: GameRecommendation) {
@@ -13,6 +13,7 @@ export function libraryPayload(card: GameRecommendation) {
   return { status: 'backlog', game: { id: card.external_api_id, name: card.title,
     description_raw: card.description ?? card.matchRationale ?? null, background_image: cover,
     cover_image_url: cover, difficulty: card.difficulty ?? null,
+    playtime: card.playtime ?? null, rawg_rating: card.rating ?? null,
     genres: card.genre ? card.genre.split(',').map(name => ({ name: name.trim() })).filter(g => g.name && g.name.length <= 100) : [],
     platforms: card.platforms.map(name => ({ platform: { name } })),
   } };

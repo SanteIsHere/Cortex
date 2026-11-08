@@ -12,6 +12,9 @@ import { libraryRouter } from './routes/library';
 import { preferencesRouter } from './routes/preferences';
 import { chatRouter } from './routes/chat';
 import { loadDifficultyData } from './services/difficultyService';
+import { createReviewRouter } from './routes/reviewRouter';
+import { reviewService } from './services/reviewService';
+import { userService } from './services/userService';
 
 
 const app = express();
@@ -25,6 +28,10 @@ app.use('/api/library', libraryRouter);
 app.use('/api/recommendations', recommendationsRouter);
 app.use('/api/preferences', preferencesRouter);
 app.use('/api/chat', chatRouter);
+app.use(
+  '/api/reviews',
+  createReviewRouter(authenticateUser, userService(pool), reviewService(pool))
+);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({
@@ -43,6 +50,11 @@ app.get('/', (_req: Request, res: Response) => {
             'GET /api/library',
             'POST /api/library',
             'DELETE /api/library/:gameId',
+          ],
+          reviews: [
+            'PUT /api/reviews/:gameId',
+            'GET /api/reviews/:gameID',
+            'DELETE /api/reviews/:gameId',
           ],
           recommendations: [
             'POST /api/recommendations/chat',
@@ -75,12 +87,12 @@ function parseFilterOptions(req: Request) {
 }
 
 app.get('/api/games', async (req: Request, res: Response) => {
-  const genres = (req.query.genres as string) || (req.query.genre as string) || 'action';
+  const genres = (req.query.genres as string) || (req.query.genre as string) || undefined;
   const pagination = parsePagination(req) || { page: 1, pageSize: 20 };
   const filterOptions = parseFilterOptions(req);
 
   try {
-    const data = await browseGames(genres.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
+    const data = await browseGames(genres?.toLowerCase(), pagination.page, pagination.pageSize, filterOptions);
     res.json(data);
   } catch (error) {
     console.error('RAWG genre browse failed:', error);

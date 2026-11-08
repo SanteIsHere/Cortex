@@ -1,5 +1,13 @@
 // backend/src/services/rawgService.ts
-import { knownGameDifficulty } from './difficultyService';
+import { getGameDifficulty } from './difficultyService';
+
+// IGDB fallback - in case of RAWG failure
+import {
+  browseGamesFromIgdb,
+  searchGamesFromIgdb,
+  getGameDetailsFromIgdb,
+} from './igdbService';
+
 
 interface RawgNamedItem {
   id?: number;
@@ -30,6 +38,7 @@ interface RawgGame {
   added?: number;
   metacritic?: number | null;
   playtime?: number | null;
+  rating?: number | null;
 }
 
 interface RawgSearchResponse {
@@ -50,6 +59,8 @@ export interface CatalogGame {
   playtime: number;
   age_rating?: string | null;
   difficulty?: string | null;
+  rating?: number | null;
+  rawg_rating?: number | null;
 }
 
 export interface CatalogResponse {
@@ -60,11 +71,13 @@ export interface CatalogResponse {
 export interface FilterOptions {
   excludeAdult?: boolean;
   officialOnly?: boolean;
-  playtime?: string; // "1,10", "10,30", "30,100"
+  playtime?: string;
 }
 
 const RAWG_BASE_URL = 'https://api.rawg.io/api';
 const RAWG_API_KEY = process.env.RAWG_API_KEY;
+// Fail fast so the IGDB fallback (and the UI) never hangs on a stalled RAWG request
+const RAWG_TIMEOUT_MS = 6000;
 
 if (!RAWG_API_KEY) {
   throw new Error('Missing RAWG API key.');
@@ -82,34 +95,72 @@ const releasedDateRange = (): string => {
   return `0001-01-01,${part('year')}-${part('month')}-${part('day')}`;
 };
 
-// Explicit adult terms blacklist for games that bypass RAWG's native flag
 const NSFW_TERMS = [
   'hentai', 'nude', 'nsfw', 'erotic', 'waifu', 'sex', 'ecchi',
   'succubus', 'lewd', 'adult', 'yuri', 'yaoi', 'sensual', 'uncensored',
   'porn', 'sexual-content', 'nudity', 'mature'
 ];
 
-// Expanded fan game, ROM hack, clone, amateur and homebrew indicators
+// Target specific fan projects, clones, and ROM hacks
 const FAN_TERMS = [
   'fan made', 'fangame', 'fan-game', 'fan game', 'fanmade', 'unofficial',
-  'homebrew', 'demake', 'tribute', 'hack', 'rom hack', 'romhack',
-  'clone', 'remake by', 'edition by', 'fan port', 'fanport', 'flashback',
-  'revival', 'reborn', 'engine test', 'open-source', 'open source',
-  'itch.io', 'itchio', 'game maker', 'gamemaker', 'rpgmaker', 'rpg maker',
-  'mugan', 'mugen', 'scratch', 'pico-8', 'standalone mod', 'total conversion',
-  'tc mod', 'mod pack', 'modpack', 'prototype', 'tech demo', 'fan project',
-  'unauthorized', 'bootleg'
+  'homebrew', 'demake', 'rom hack', 'romhack', 'fan port', 'fanport',
+  'scratch', 'pico-8', 'mugen', 'mugan', 'rpgmaker', 'rpg maker',
+  'latam edition', '-like', 'dark links quest', 'trident of power'
 ];
 
-// Protected console-only franchise keywords that are never released officially on standalone PC
+// Non-game add-ons (soundtracks, cosmetic packs, season passes)
+const NON_GAME_TERMS = [
+  'soundtrack', 'original soundtrack', ' ost', 'season pass',
+  'expansion pass', 'dlc pack', 'content pack', 'costume pack',
+  'skin pack', 'item pack', 'booster pack', 'wallpaper pack', 'artbook'
+];
+
 const NINTENDO_EXCLUSIVE_FRANCHISES = [
   'mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby',
   'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
 ];
 
-function resolveDifficultyFromTitle(title: string): string {
-  return knownGameDifficulty(title) ?? 'Medium';
+const NINTENDO_PLATFORM_TERMS = [
+  'nintendo', 'switch', 'wii', 'game boy', 'gba', 'gbc', 'ds', '3ds',
+  'nes', 'snes', 'gamecube', 'n64', 'virtual console', 'famicom'
+];
+
+export function resolveDifficultyFromTitle(title: string): string {
+  const diffData = getGameDifficulty(title);
+  if (!diffData) return 'Medium';
+
+  const easy = diffData.simple + diffData.easy;
+  const normal = diffData.justRight;
+  const hard = diffData.tough + diffData.unforgiving;
+
+  if (hard >= 35 || (hard > normal && hard > easy)) {
+    return 'Hard';
+  }
+
+  if (easy >= 35 || (easy > normal && easy > hard)) {
+    return 'Easy';
+  }
+
+  return 'Medium';
 }
+
+/**
+ * Shared playtime range check ("min,max" in hours), used by both the RAWG and IGDB paths.
+ * Games with unknown playtime (0/null) are only kept for the "short" bucket (min <= 1).
+ */
+export const matchesPlaytimeRange = (
+  playtime: number | null | undefined,
+  range?: string
+): boolean => {
+  if (!range) return true;
+  const [minStr, maxStr] = range.split(',');
+  const minHours = parseFloat(minStr) || 0;
+  const maxHours = parseFloat(maxStr) || 9999;
+  const pt = playtime || 0;
+  if (pt > 0) return pt >= minHours && pt <= maxHours;
+  return minHours <= 1;
+};
 
 const getCatalogPage = async (
   filter: Record<string, string>,
@@ -117,22 +168,23 @@ const getCatalogPage = async (
   pageSize: number,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
 ): Promise<CatalogResponse> => {
+  // Query with headroom so in-memory filters don't leave results short
+  const fetchSize = options.officialOnly ? Math.min(pageSize + 15, 40) : pageSize;
+
   const params = new URLSearchParams({
     key: RAWG_API_KEY!,
     ...filter,
     page: String(page),
-    page_size: String(pageSize),
+    page_size: String(fetchSize),
   });
 
   if (options.excludeAdult) {
     params.set('exclude_adult', 'true');
   }
-  if (options.officialOnly) {
-    params.set('exclude_additions', 'true');
-    params.set('exclude_parents', 'true');
-  }
 
-  const response = await fetch(`${RAWG_BASE_URL}/games?${params}`);
+  const response = await fetch(`${RAWG_BASE_URL}/games?${params}`, {
+    signal: AbortSignal.timeout(RAWG_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`RAWG API request failed with status ${response.status}`);
   }
@@ -145,12 +197,11 @@ const getCatalogPage = async (
       const lowerTitle = (game.name || '').toLowerCase();
       const lowerSlug = (game.slug || '').toLowerCase();
       const tags = (game.tags || []).map((t) => (t?.slug || t?.name || '').toLowerCase());
-      const genres = (game.genres || []).map((g) => (g?.slug || g?.name || '').toLowerCase());
       const platformNames = (game.platforms || [])
         .map((p) => (p?.platform?.name || '').toLowerCase())
         .join(' ');
 
-      // 1. Adult Content Filter
+      // 1. SFW Content Check
       if (options.excludeAdult) {
         const hasAdultName = NSFW_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasAdultTag = tags.some((t) => NSFW_TERMS.some((kw) => t.includes(kw)));
@@ -158,148 +209,161 @@ const getCatalogPage = async (
         if (hasAdultName || hasAdultTag || isAdultRated) return false;
       }
 
-      // 2. Strict Official Releases Filter
+      // 2. Official Games Check (Without breaking remasters/remakes)
       if (options.officialOnly) {
-        // A. Title, Slug, & Tag Keyword Blacklist
+        // Exclude standalone soundtracks and DLC-only packs
+        const isNonGameItem = NON_GAME_TERMS.some((kw) => lowerTitle.includes(kw));
+        if (isNonGameItem) return false;
+
+        // Exclude explicit fan keywords
         const isFanTitleOrSlug = FAN_TERMS.some((kw) => lowerTitle.includes(kw) || lowerSlug.includes(kw));
         const hasFanTag = tags.some((t) => FAN_TERMS.some((kw) => t.includes(kw)));
         if (isFanTitleOrSlug || hasFanTag) return false;
 
-        // B. First-Party Console Franchise Anomaly (PC-only Nintendo clone detection)
+        // Franchise Protection: Genuine console franchises must have console platform support
         const isNintendoIP = NINTENDO_EXCLUSIVE_FRANCHISES.some((ip) => lowerTitle.includes(ip));
-        const hasNintendoConsole = platformNames.includes('nintendo') ||
-          platformNames.includes('switch') ||
-          platformNames.includes('wii') ||
-          platformNames.includes('game boy') ||
-          platformNames.includes('ds') ||
-          platformNames.includes('nes') ||
-          platformNames.includes('snes');
+        const hasNintendoHardware = NINTENDO_PLATFORM_TERMS.some((term) => platformNames.includes(term));
 
-        if (isNintendoIP && !hasNintendoConsole) return false;
+        if (isNintendoIP && !hasNintendoHardware) {
+          return false;
+        }
 
-        // C. Commercial Verification Threshold
         const ratingsCount = game.ratings_count || 0;
         const reviewsCount = game.reviews_count || 0;
         const addedCount = game.added || 0;
         const hasOfficialCert = Boolean(game.esrb_rating) || Boolean(game.metacritic);
 
-        // Discard entries with no official cert and zero/negligible community interaction
-        if (!hasOfficialCert && ratingsCount < 10 && addedCount < 20) {
-          return false;
-        }
-
-        // Absolute zero engagement hobbyist uploads
-        if (!hasOfficialCert && ratingsCount === 0 && reviewsCount === 0) {
-          return false;
-        }
-
-        // Filter unvetted indie projects without official certs or verified player base
-        if (genres.includes('indie') && !hasOfficialCert && (ratingsCount < 15 || addedCount < 30)) {
+        // Filter out zero-engagement hobbyist uploads (PC-only with no reviews/ratings)
+        const isPcOnly = platformNames.length > 0 && !platformNames.includes('playstation') && !platformNames.includes('xbox') && !hasNintendoHardware;
+        if (!hasOfficialCert && isPcOnly && ratingsCount === 0 && reviewsCount === 0 && addedCount < 10) {
           return false;
         }
       }
 
-      // 3. Playtime Range Check
-      if (options.playtime) {
-        const [minStr, maxStr] = options.playtime.split(',');
-        const minHours = parseFloat(minStr) || 0;
-        const maxHours = parseFloat(maxStr) || 9999;
-        const pt = game.playtime || 0;
-        if (pt > 0) {
-          return pt >= minHours && pt <= maxHours;
-        }
-        return minHours <= 1;
-      }
+      // 3. Playtime range check
+      if (!matchesPlaytimeRange(game.playtime, options.playtime)) return false;
 
       return true;
     });
   }
 
+  const finalGames = results.slice(0, pageSize);
+
   return {
-    games: results.map((game) => ({
-      external_api_id: game.id.toString(),
-      api_source: 'rawg',
-      title: game.name,
-      genre: joinRawgNames(game.genres),
-      platforms: joinRawgNames(
-        Array.isArray(game.platforms) ? game.platforms.map((item) => item?.platform) : null
-      ),
-      cover_image_url: game.background_image,
-      release_date: game.released,
-      playtime: game.playtime || 0,
-      age_rating: game.esrb_rating?.name ?? null,
-      difficulty: resolveDifficultyFromTitle(game.name),
-    })),
+    games: finalGames.map((game) => {
+      const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
+      return {
+        external_api_id: game.id.toString(),
+        api_source: 'rawg',
+        title: game.name,
+        genre: joinRawgNames(game.genres),
+        platforms: joinRawgNames(
+          Array.isArray(game.platforms) ? game.platforms.map((item) => item?.platform) : null
+        ),
+        cover_image_url: game.background_image,
+        release_date: game.released,
+        playtime: game.playtime || 0,
+        age_rating: game.esrb_rating?.name ?? null,
+        difficulty: resolveDifficultyFromTitle(game.name),
+        rating: communityRating,
+        rawg_rating: communityRating,
+      };
+    }),
     pagination: {
       page,
       pageSize,
       total: data.count,
-      hasMore: data.next !== null,
-      hasPrev: data.previous !== null,
+      hasMore: data.next !== null || results.length > pageSize,
+      hasPrev: page > 1,
     },
   };
 };
 
-export const searchGames = (
+export const searchGames = async (
   query: string,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-) =>
-  getCatalogPage(
-    {
-      search: query,
-      search_precise: 'true',
-      ordering: '-relevance',
-      dates: releasedDateRange(),
-    },
-    page,
-    pageSize,
-    options
-  );
+): Promise<CatalogResponse> => {
+  try {
+    return await getCatalogPage({ search: query }, page, pageSize, options);
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for search: "${query}"`, rawgErr);
+    try {
+      return await searchGamesFromIgdb(query, page, pageSize, options);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
+};
 
-export const browseGames = (
-  genres: string,
+export const browseGames = async (
+  genres: string | undefined,
   page = 1,
   pageSize = 20,
   options: FilterOptions = { excludeAdult: true, officialOnly: true }
-) =>
-  getCatalogPage(
-    {
-      genres,
-      ordering: options.officialOnly ? '-added' : '-released',
-      dates: releasedDateRange(),
-    },
-    page,
-    pageSize,
-    options
-  );
+): Promise<CatalogResponse> => {
+  try {
+    return await getCatalogPage(
+      {
+        ...(genres ? { genres } : {}),
+        ordering: options.officialOnly ? '-added' : '-released',
+        dates: releasedDateRange(),
+      },
+      page,
+      pageSize,
+      options
+    );
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for genre: "${genres}"`, rawgErr);
+    try {
+      return await browseGamesFromIgdb(genres ?? '', page, pageSize, options);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
+};
 
 export const getGameDetails = async (gameId: string) => {
-  const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`RAWG API request failed with status ${response.status}`);
-  }
-  const game = (await response.json()) as any;
+  try {
+    const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(RAWG_TIMEOUT_MS) });
+    if (!response.ok) {
+      throw new Error(`RAWG API request failed with status ${response.status}`);
+    }
+    const game = (await response.json()) as any;
+    const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
 
-  return {
-    external_api_id: game.id.toString(),
-    api_source: 'rawg',
-    title: game.name,
-    description: game.description_raw,
-    genre: joinRawgNames(game.genres),
-    platforms: joinRawgNames(
-      Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
-    ),
-    developers: joinRawgNames(game.developers),
-    publishers: joinRawgNames(game.publishers),
-    cover_image_url: game.background_image,
-    release_date: game.released,
-    playtime: game.playtime || 0,
-    age_rating: game.esrb_rating?.name ?? null,
-    metacritic: game.metacritic,
-    website: game.website,
-    difficulty: resolveDifficultyFromTitle(game.name),
-  };
+    return {
+      external_api_id: game.id.toString(),
+      api_source: 'rawg',
+      title: game.name,
+      description: game.description_raw,
+      genre: joinRawgNames(game.genres),
+      platforms: joinRawgNames(
+        Array.isArray(game.platforms) ? game.platforms.map((item: any) => item?.platform) : null
+      ),
+      developers: joinRawgNames(game.developers),
+      publishers: joinRawgNames(game.publishers),
+      cover_image_url: game.background_image,
+      release_date: game.released,
+      playtime: game.playtime || 0,
+      age_rating: game.esrb_rating?.name ?? null,
+      metacritic: game.metacritic,
+      rating: communityRating,
+      rawg_rating: communityRating,
+      website: game.website,
+      difficulty: resolveDifficultyFromTitle(game.name),
+    };
+  } catch (rawgErr) {
+    console.warn(`[RAWG Outage/Failure] Falling back to IGDB for game ID: ${gameId}`);
+    try {
+      return await getGameDetailsFromIgdb(gameId);
+    } catch (igdbErr) {
+      console.error('[IGDB Fallback Failure]:', igdbErr);
+      throw rawgErr;
+    }
+  }
 };

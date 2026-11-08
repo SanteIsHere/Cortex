@@ -1,119 +1,158 @@
 // frontend/App.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Pressable, Alert } from 'react-native';
-import HomeScreen from './src/screens/HomeScreen';
-import LibraryScreen from './src/screens/LibraryScreen';
-import ChatModal, { GameRecommendation } from './src/components/ChatModal';
-import CatalogScreen from './src/screens/CatalogScreen';
-import AdminStatusScreen from './src/screens/AdminStatusScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
-import AuthModal from './src/components/AuthModal';
-import { colors } from './src/themes/colors';
-
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { auth } from './src/services/firebase';
 import { chatMayStart } from './src/services/chatLogin';
 import { bindGuestSaveIntent, createGuestSaveIntent, guestSaveForOwner, type GuestSaveIntent } from './src/services/guestSaveIntent';
 import { newChatRequestId } from './src/services/chatStorage';
-
-export type ScreenType = 'home' | 'library' | 'catalog' | 'status' | 'profile';
+import HomeScreen from './src/screens/HomeScreen';
+import CatalogScreen from './src/screens/CatalogScreen';
+import LibraryScreen from './src/screens/LibraryScreen';
+import AdminStatusScreen from './src/screens/AdminStatusScreen';
+import ProfileScreen from './src/screens/ProfileScreen';
+import ChatModal, { GameRecommendation } from './src/components/ChatModal';
+import AuthModal from './src/components/AuthModal';
+import { colors } from './src/themes/colors';
 
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
+  const [currentScreen, setCurrentScreen] = useState<
+    'home' | 'catalog' | 'library' | 'admin' | 'profile'
+  >('home');
+
+  // Session State
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string>('Guest');
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [initializingAuth, setInitializingAuth] = useState<boolean>(true);
+
+  // Chat identity state: saved Vector chats are scoped to the signed-in Firebase uid
   const [authUid, setAuthUid] = useState<string | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [loginInProgress, setLoginInProgress] = useState(false);
   const [chatLoginRevision, setChatLoginRevision] = useState(0);
   const [guestSaveIntent, setGuestSaveIntent] = useState<GuestSaveIntent | null>(null);
   const identityEpoch = useRef(0);
   const identityUid = useRef<string | null>(null);
-  useEffect(() => {
-    if (!auth) { setAuthReady(true); return; }
-    return onIdTokenChanged(auth, async user => {
-      const epoch = ++identityEpoch.current;
-      if (identityUid.current !== (user?.uid ?? null)) {
-        if (identityUid.current !== null) setGuestSaveIntent(null);
-        identityUid.current = user?.uid ?? null;
-        setAuthToken(null); setAuthUid(user?.uid ?? null); setUserRole('user');
-        setUserName(user?.displayName || 'Gamer');
-      }
-      try {
-        const token = user ? await user.getIdToken() : null;
-        if (epoch === identityEpoch.current) setAuthToken(token);
-      } catch { if (epoch === identityEpoch.current) setAuthToken(null); }
-      finally { if (epoch === identityEpoch.current) setAuthReady(true); }
-    });
-  }, []);
-  const [userName, setUserName] = useState<string>('Gamer');
-  const [userRole, setUserRole] = useState<'user' | 'admin'>('user');
+
+  // Modal Visibility State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [isChatModalOpen, setIsChatModalOpen] = useState<boolean>(false);
+  // Bumped whenever the Vector chat closes so the Home screen refreshes recent recommendations (US015)
+  const [recommendationsRefreshKey, setRecommendationsRefreshKey] = useState<number>(0);
+
+  const handleCloseChat = () => {
+    setIsChatModalOpen(false);
+    setRecommendationsRefreshKey((key) => key + 1);
+  };
 
   const handleOpenLogin = () => {
     setIsAuthModalOpen(true);
   };
 
+  // 1. Session Persistence Listener
+  // onIdTokenChanged also fires on token refresh; the epoch drops stale async results
+  // when the signed-in identity changes mid-request.
+  useEffect(() => {
+    if (!auth) {
+      setInitializingAuth(false);
+      return;
+    }
+
+    return onIdTokenChanged(auth, async (user) => {
+      const epoch = ++identityEpoch.current;
+      const uid = user?.uid ?? null;
+      if (identityUid.current !== uid) {
+        if (identityUid.current !== null) setGuestSaveIntent(null);
+        identityUid.current = uid;
+        setAuthToken(null);
+        setAuthUid(uid);
+        setIsAdmin(false);
+        setUserName(user ? user.displayName?.trim() || user.email?.split('@')[0] || 'Gamer' : 'Guest');
+      }
+      try {
+        const token = user ? await user.getIdToken() : null;
+        if (epoch !== identityEpoch.current) return;
+        setAuthToken(token);
+
+        if (token) {
+          // Check if admin role
+          const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+          const roleRes = await fetch(`${baseUrl}/auth/role`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => null);
+
+          if (roleRes && roleRes.ok) {
+            const roleData = await roleRes.json();
+            if (epoch === identityEpoch.current) setIsAdmin(roleData.role === 'admin');
+          }
+        }
+      } catch (err) {
+        console.warn('[App] Error re-authenticating session:', err);
+        if (epoch === identityEpoch.current) setAuthToken(null);
+      } finally {
+        if (epoch === identityEpoch.current) setInitializingAuth(false);
+      }
+    });
+  }, []);
+
   const handleLoginSuccess = async (token: string, name: string | undefined, uid: string) => {
     if (auth?.currentUser?.uid !== uid) return;
     // AuthModal invokes this only after explicit SQL synchronization succeeds.
-    setGuestSaveIntent(intent => bindGuestSaveIntent(intent, uid));
-    setChatLoginRevision(revision => revision + 1);
-    setAuthUid(uid); setAuthToken(token);
-    if (name && name.trim()) {
-      setUserName(name.trim());
-    }
+    setGuestSaveIntent((intent) => bindGuestSaveIntent(intent, uid));
+    setChatLoginRevision((revision) => revision + 1);
+    setAuthUid(uid);
+    setAuthToken(token);
+    if (name && name.trim()) setUserName(name.trim());
 
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
     try {
-      const res = await fetch(`${baseUrl}/auth/role`, {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const roleRes = await fetch(`${baseUrl}/auth/role`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) {
-        const data = await res.json();
+      if (roleRes.ok) {
+        const data = await roleRes.json();
         if (auth?.currentUser?.uid !== uid) return;
-        setUserRole(data.role === 'admin' ? 'admin' : 'user');
+        setIsAdmin(data.role === 'admin');
       }
     } catch {
-      if (auth?.currentUser?.uid === uid) setUserRole('user');
+      if (auth?.currentUser?.uid === uid) setIsAdmin(false);
     }
 
     if (auth?.currentUser?.uid === uid) setIsAuthModalOpen(false);
   };
 
-  const handleLogout = () => {
-    ++identityEpoch.current; identityUid.current = null; setAuthUid(null); setGuestSaveIntent(null);
-    if (auth) void signOut(auth).catch(() => Alert.alert('Sign out incomplete', 'Please retry signing out.'));
-    setAuthToken(null);
-    setUserName('Gamer');
-    setUserRole('user');
-    setIsChatOpen(false);
-    setCurrentScreen('home');
-  };
-
-  const handleNavigateToAdmin = () => {
-    if (!authToken || userRole !== 'admin') {
-      Alert.alert(
-        'Access Denied',
-        'You do not have administrative privileges to view the system diagnostics panel.'
-      );
-      return;
+  const handleLogout = async () => {
+    ++identityEpoch.current;
+    identityUid.current = null;
+    setAuthUid(null);
+    setGuestSaveIntent(null);
+    setIsChatModalOpen(false);
+    if (auth) {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.warn('[App] Error signing out of Firebase:', err);
+        Alert.alert('Sign out incomplete', 'Please retry signing out.');
+      }
     }
-    setIsChatOpen(false);
-    setCurrentScreen('status');
-  };
-
-  const handleNavigateToProfile = () => {
-    setIsChatOpen(false);
-    setCurrentScreen('profile');
+    setAuthToken(null);
+    setUserName('Guest');
+    setIsAdmin(false);
+    setCurrentScreen('home');
   };
 
   const handleToggleLibrary = async (
     gameId: number | string,
     nextSavedState: boolean,
-    status: string = 'backlog',
     gameObj?: any
-  ): Promise<boolean> => {
+  ) => {
     if (!authToken) {
       handleOpenLogin();
       return false;
@@ -123,17 +162,26 @@ export default function App() {
 
     try {
       if (!nextSavedState) {
-        const res = await fetch(`${baseUrl}/library/${gameId}`, {
+        const internalId = gameObj?.game_id || gameId;
+        const res = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
+          headers: { Authorization: `Bearer ${authToken}` },
         });
-        return res.ok;
+        if (!res.ok) throw new Error(`Library deletion failed (${res.status})`);
       } else {
-        const payloadGame = gameObj || {
-          id: gameId,
-          name: 'Game Entry',
+        const payloadGame = {
+          id: String(gameObj?.external_api_id || gameObj?.id || gameId),
+          name: gameObj?.title || gameObj?.name || 'Untitled Game',
+          description_raw: gameObj?.description || gameObj?.description_raw || '',
+          background_image: gameObj?.cover_image_url || gameObj?.background_image || null,
+          cover_image_url: gameObj?.cover_image_url || gameObj?.background_image || null,
+          difficulty: gameObj?.difficulty || 'Medium',
+          genres: (gameObj?.genres || ['Action']).map((name: any) => ({
+            name: typeof name === 'string' ? name : name?.name || 'Action',
+          })),
+          platforms: (gameObj?.platforms || ['PC']).map((name: any) => ({
+            platform: { name: typeof name === 'string' ? name : name?.platform?.name || 'PC' },
+          })),
         };
 
         const res = await fetch(`${baseUrl}/library`, {
@@ -142,59 +190,60 @@ export default function App() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${authToken}`,
           },
-          body: JSON.stringify({
-            status,
-            game: {
-              id: payloadGame.gameId || payloadGame.id || gameId,
-              name: payloadGame.title || payloadGame.name,
-              description_raw: payloadGame.description || payloadGame.description_raw || payloadGame.matchRationale,
-              background_image: payloadGame.coverUrl || payloadGame.cover_image_url || payloadGame.background_image,
-              cover_image_url: payloadGame.coverUrl || payloadGame.cover_image_url || payloadGame.background_image,
-              released: payloadGame.release_date || payloadGame.released,
-              playtime: payloadGame.playtime || payloadGame.avg_session_minutes,
-              genres: payloadGame.genre
-                ? payloadGame.genre.split(', ').map((name: string) => ({ name }))
-                : payloadGame.genres || [{ name: 'Action' }],
-              platforms: Array.isArray(payloadGame.platforms)
-                ? payloadGame.platforms.map((p: string | any) =>
-                    typeof p === 'string' ? { platform: { name: p } } : p
-                  )
-                : [{ platform: { name: 'PC' } }],
-            },
-          }),
+          body: JSON.stringify({ status: 'backlog', game: payloadGame }),
         });
-        return res.ok;
+
+        if (!res.ok) throw new Error(`Library addition failed (${res.status})`);
       }
+      return true;
     } catch (err) {
-      console.error('[App] Failed to update library item:', err);
+      console.error('[App] Failed to update library:', err);
       return false;
     }
   };
 
+  if (initializingAuth) {
+    return (
+      <View style={styles.splashContainer}>
+        <ActivityIndicator size="large" color={colors.primaryLight} />
+        <Text style={styles.splashText}>Restoring session...</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.root}>
-      {/* 1. Landing & Home Dashboard */}
+      {/* 1. Underlying Active Screen */}
       {currentScreen === 'home' && (
         <HomeScreen
           authToken={authToken}
           userName={userName}
-          isAdmin={userRole === 'admin'}
           onNavigateToCatalog={() => setCurrentScreen('catalog')}
           onNavigateToLibrary={() => {
-            if (!authToken) {
-              handleOpenLogin();
-            } else {
-              setCurrentScreen('library');
-            }
+            if (!authToken) handleOpenLogin();
+            else setCurrentScreen('library');
           }}
+          onNavigateToProfile={() => setCurrentScreen('profile')}
+          onNavigateToAdmin={() => setCurrentScreen('admin')}
+          onOpenVector={() => setIsChatModalOpen(true)}
+          recommendationsRefreshKey={recommendationsRefreshKey}
           onNavigateToLogin={handleOpenLogin}
-          onNavigateToAdmin={handleNavigateToAdmin}
-          onNavigateToProfile={handleNavigateToProfile}
+          onOpenLoginModal={handleOpenLogin}
           onLogout={handleLogout}
+          isAdmin={isAdmin}
+          onToggleLibrary={handleToggleLibrary}
         />
       )}
 
-      {/* 2. User Backlog & Library Screen */}
+      {currentScreen === 'catalog' && (
+        <CatalogScreen
+          authToken={authToken}
+          onNavigateBack={() => setCurrentScreen('home')}
+          onNavigateToLibrary={() => setCurrentScreen('library')}
+          onRequireAuth={handleOpenLogin}
+        />
+      )}
+
       {currentScreen === 'library' && (
         <LibraryScreen
           authToken={authToken}
@@ -202,47 +251,6 @@ export default function App() {
         />
       )}
 
-      {/* 3. AI Recommendation Chat Modal (Vector) */}
-      <ChatModal
-        key={authUid ?? (authReady ? 'guest' : 'restoring')}
-        visible={isChatOpen}
-        authUid={authUid}
-        authRestoring={!chatMayStart(true, authReady, loginInProgress)}
-        loginRevision={chatLoginRevision}
-        guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
-        onGuestSaveRequested={card => {
-          if (auth?.currentUser) return;
-          setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
-          handleOpenLogin();
-        }}
-        onDismissGuestSave={id => setGuestSaveIntent(intent => intent?.id === id ? null : intent)}
-        onClose={() => setIsChatOpen(false)}
-        authToken={authToken}
-        onRequireAuth={handleOpenLogin}
-        onViewGameDetails={(_game: GameRecommendation) => {}}
-        onToggleLibrary={(gameId, nextSavedState, status, gameObj) =>
-          handleToggleLibrary(gameId, nextSavedState, status, gameObj)
-        }
-      />
-
-      {/* 4. Master Catalog Screen */}
-      {currentScreen === 'catalog' && (
-        <CatalogScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-          onRequireAuth={handleOpenLogin}
-        />
-      )}
-
-      {/* 5. Gated Admin Diagnostics Screen */}
-      {currentScreen === 'status' && (
-        <AdminStatusScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-        />
-      )}
-
-      {/* 6. Profile & Settings Screen (No FAB or Chat Overlay) */}
       {currentScreen === 'profile' && (
         <ProfileScreen
           authToken={authToken}
@@ -252,34 +260,75 @@ export default function App() {
         />
       )}
 
-      {/* Global Authentication Modal */}
+      {currentScreen === 'admin' && (
+        <AdminStatusScreen
+          authToken={authToken}
+          onNavigateBack={() => setCurrentScreen('home')}
+        />
+      )}
+
+      {/* 2. Floating Action Button (FAB) for Assistant
+        - Rendered on ALL screens, excluding the Profile Screen
+        */}
+      {currentScreen !== 'profile' && (
+        <Pressable
+          style={({ hovered }: any) => [
+            styles.chatFab,
+            hovered && styles.chatFabHovered,
+          ]}
+          onPress={() => setIsChatModalOpen(true)}
+          accessibilityLabel="Open recommendation assistant"
+        >
+          {({ hovered }: any) => (
+            <>
+              <View style={styles.assistantAvatarCircle}>
+                <View style={styles.assistantCoreDot} />
+              </View>
+              {hovered && (
+                <View style={styles.chatFabTooltipWrap} pointerEvents="none">
+                  <View style={styles.chatFabTooltip}>
+                    <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
+                  </View>
+                </View>
+              )}
+            </>
+          )}
+        </Pressable>)}
+
+      {/* 3. Global Vector Chat Modal */}
+      <ChatModal
+        key={authUid ?? (initializingAuth ? 'restoring' : 'guest')}
+        visible={isChatModalOpen}
+        authToken={authToken}
+        authUid={authUid}
+        authRestoring={!chatMayStart(true, !initializingAuth, loginInProgress)}
+        loginRevision={chatLoginRevision}
+        guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
+        onGuestSaveRequested={(card) => {
+          if (auth?.currentUser) return;
+          setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
+          handleOpenLogin();
+        }}
+        onDismissGuestSave={(id) => setGuestSaveIntent((intent) => (intent?.id === id ? null : intent))}
+        onClose={handleCloseChat}
+        onRequireAuth={() => {
+          setIsChatModalOpen(false);
+          handleOpenLogin();
+        }}
+        onViewGameDetails={(_game: GameRecommendation) => {}}
+      />
+
+      {/* 4. Global Auth Modal */}
       <AuthModal
         visible={isAuthModalOpen}
         onClose={() => {
           setIsAuthModalOpen(false);
-          setGuestSaveIntent(intent => intent?.ownerUid ? intent : null);
+          setGuestSaveIntent((intent) => (intent?.ownerUid ? intent : null));
         }}
         onAuthAttemptStart={() => setLoginInProgress(true)}
         onAuthAttemptEnd={() => setLoginInProgress(false)}
         onLoginSuccess={handleLoginSuccess}
       />
-
-      {/* Floating Action Button (FAB) with Vector Logo Emblem: Hidden on Admin and Profile screens */}
-      {currentScreen !== 'status' && currentScreen !== 'profile' && (
-        <Pressable
-          style={({ hovered }: any) => [
-            styles.chatFab,
-            hovered && styles.chatFabHover,
-          ]}
-          onPress={() => setIsChatOpen(true)}
-          accessibilityLabel="Open Vector recommendation assistant"
-        >
-          {/* Branded Vector Emblem */}
-          <View style={styles.vectorAvatarCircle}>
-            <View style={styles.vectorCoreDot} />
-          </View>
-        </Pressable>
-      )}
     </View>
   );
 }
@@ -287,9 +336,19 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    width: '100%',
-    height: '100%',
     backgroundColor: colors.background,
+  },
+  splashContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  splashText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    marginTop: 12,
+    fontWeight: '600',
   },
   chatFab: {
     position: 'absolute',
@@ -301,40 +360,56 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 5,
+    elevation: 8,
+    boxShadow: '0 8px 16px rgba(0, 0, 0, 0.45)',
     zIndex: 999,
     cursor: 'pointer',
-    transitionProperty: 'transform, box-shadow, background-color',
-    transitionDuration: '180ms',
-    transitionTimingFunction: 'ease-out',
+    transitionDuration: '150ms',
   } as any,
-  chatFabHover: {
-    transform: [{ scale: 1.08 }, { translateY: -2 }],
+  chatFabHovered: {
     backgroundColor: colors.primaryHover,
-    boxShadow: '0 8px 24px -2px rgba(99, 102, 241, 0.55)',
+    transform: [{ scale: 1.08 }],
+    boxShadow: '0 10px 24px rgba(79, 70, 229, 0.6)',
   } as any,
-
-  /* Vector Assistant Emblem Tokens */
-  vectorAvatarCircle: {
+  // Full-height strip beside the FAB so the tooltip is vertically centred on it
+  // (and can never run off the bottom of the screen). max-content stops text wrapping.
+  chatFabTooltipWrap: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 68,
+    justifyContent: 'center',
+    width: 'max-content',
+  } as any,
+  chatFabTooltip: {
+    backgroundColor: colors.surfaceModal,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)',
+  } as any,
+  chatFabTooltipText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+    whiteSpace: 'nowrap',
+  } as any,
+  assistantAvatarCircle: {
     width: 32,
     height: 32,
     borderRadius: 16,
     backgroundColor: colors.primarySubtle,
-    borderWidth: 2,
-    borderColor: colors.accentSky,
+    borderWidth: 1.5,
+    borderColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
-    boxShadow: '0 0 10px rgba(56, 189, 248, 0.4)',
-  } as any,
-  vectorCoreDot: {
+  },
+  assistantCoreDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
     backgroundColor: colors.accentSky,
-    boxShadow: '0 0 6px #38BDF8',
-  } as any,
+  },
 });

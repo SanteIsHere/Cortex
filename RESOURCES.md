@@ -55,6 +55,18 @@ Our project implements a **Decoupled Client-Server Architecture** using a unifie
 * **UI Styling:** NativeWind (Tailwind CSS for React Native)
 * **Schema Validation:** Zod (HTTP request runtime validation on Express routes)
 * **Authentication:** Firebase Authentication (Stateless JWT token verification)
-* **Database Driver / Storage:** MySQL 8.0 hosted on Google Cloud SQL / GCP VM
-* **AI Orchestration:** Google Gemini API
-* **Catalog APIs:** RAWG Video Games Database API / IGDB
+* **Database Driver / Storage:** mysql2 driver; MySQL 8.0-compatible database hosted on TiDB Cloud (previously Google Cloud SQL and Microsoft Azure)
+* **AI Orchestration:** Google Gemini API (`@google/genai`), powering the Vector assistant
+* **Catalog APIs:** RAWG Video Games Database API (primary) / IGDB via Twitch OAuth (fallback)
+* **Difficulty Data:** `backend/data/game_difficulty.csv`, derived from [Video Games: Gameplay, Reviews, Sentiment Scores](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores) by aaronrmartin on Kaggle
+
+---
+
+## 5. Service Documentation
+
+* **[Google Gemini API Docs](https://ai.google.dev/gemini-api/docs):** Structured output (JSON mode) and the `@google/genai` SDK.
+* **[RAWG API Docs](https://rawg.io/apidocs):** Game search, details and filtering parameters.
+* **[IGDB API Docs](https://api-docs.igdb.com/):** Apicalypse query syntax and Twitch client-credentials authentication.
+* **[TiDB Cloud Docs](https://docs.pingcap.com/tidbcloud/):** Connecting from Node.js (`mysql2`), TLS requirements and MySQL compatibility.
+* **[Video Games: Gameplay, Reviews, Sentiment Scores (Kaggle)](https://www.kaggle.com/datasets/aaronrmartin/video-games-gameplay-reviews-sentiment-scores):** Source dataset for game difficulty ratings (aaronrmartin).
+* **[Firebase Authentication Docs](https://firebase.google.com/docs/auth):** Client sign-in and verifying ID tokens with the Admin SDK.

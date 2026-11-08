@@ -1,5 +1,6 @@
 export interface GameRecommendation {
   gameId: number | null;
+  rankPosition?: number;
   external_api_id?: string | null;
   title: string;
   rating: number | null;
@@ -10,6 +11,7 @@ export interface GameRecommendation {
   genre?: string;
   coverUrl?: string;
   difficulty?: string | null;
+  playtime?: number | null;
 }
 export type TurnStatus = 'pending' | 'completed' | 'failed';
 export interface Conversation {
@@ -26,6 +28,6 @@ export interface MessagePage { messages: PersistentMessage[]; nextBeforeTurn: nu
 export interface ChatTurn { conversationId: string; requestId: string; turnNo: number; status: TurnStatus; messages: PersistentMessage[] }
 export interface SendChatInput { requestId: string; expectedLastTurnNo: number; message: string; filter: string | null }
 export interface ChatMessage {
-  id: string; sender: 'user' | 'assistant'; text: string; timestamp: Date; recommendation?: GameRecommendation;
+  id: string; sender: 'user' | 'assistant'; text: string; timestamp: Date; recommendations?: GameRecommendation[];
   requestId?: string; turnNo?: number; status?: TurnStatus;
 }

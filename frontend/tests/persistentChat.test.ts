@@ -60,7 +60,8 @@ test('refresh and reopen restore server messages in explicit turn/role order and
   await f.controller.start();
   assert.deepEqual(f.controller.getSnapshot().messages.map(m => m.role), ['user', 'assistant']);
   const rendered = persistentMessage(f.controller.getSnapshot().messages[1]);
-  assert.equal(rendered.recommendation?.rating, null); assert.equal(rendered.recommendation?.gameId, null);
+  assert.equal(rendered.recommendations?.length, 1);
+  assert.equal(rendered.recommendations?.[0].rating, null); assert.equal(rendered.recommendations?.[0].gameId, null);
   f.controller.pause(); await f.controller.start(); assert.equal(f.controller.getSnapshot().messages.length, 2);
   assert.equal(f.calls.filter(c => c.operation === 'send').length, 0);
 });
@@ -193,7 +194,7 @@ test('stale in-flight polling cannot replace a completed manual recovery result'
   assert.equal(f.controller.getSnapshot().pending, null); assert.equal(f.controller.getSnapshot().messages[1].status, 'completed');
 });
 test('nullable recommendation renders faithfully and Library gating requires external RAWG ID', () => {
-  assert.equal(persistentMessage(turn().messages[1]).recommendation?.rating, null);
+  assert.equal(persistentMessage(turn().messages[1]).recommendations?.[0].rating, null);
   assert.equal(canSaveRecommendation({ ...card, external_api_id: null, gameId: 3498 }), false);
   for (const invalid of ['', '-1', '0', '12bad', '1'.repeat(101)]) assert.equal(canSaveRecommendation({ ...card, external_api_id: invalid }), false);
   assert.equal(canSaveRecommendation(card), true);
@@ -230,12 +231,13 @@ test('UID-bound token getter rejects logout/account switch before or during toke
 test('guest remains ephemeral on original endpoint without tokens or persistent API calls', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
   const response = await sendGuestChat('https://mock.invalid/api', 'hello', 'Casual', new AbortController().signal, (async (url, init) => {
-    calls.push({ url: String(url), init: init! }); return new Response(JSON.stringify({ reply: 'Guest reply', recommendation: card }));
+    calls.push({ url: String(url), init: init! }); return new Response(JSON.stringify({ reply: 'Guest reply', recommendations: [card, { ...card, title: 'Second', rankPosition: 2 }] }));
   }) as typeof fetch);
   assert.equal(calls.length, 1); assert.equal(calls[0].url, 'https://mock.invalid/api/recommendations/chat');
   assert.equal((calls[0].init.headers as any).Authorization, undefined);
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), { message: 'hello', filter: 'Casual' });
-  assert.equal(response.text, 'Guest reply'); assert.equal(response.recommendation?.rating, null);
+  assert.equal(response.text, 'Guest reply'); assert.equal(response.recommendations?.length, 2);
+  assert.equal(response.recommendations?.[0].rating, null); assert.equal(response.recommendations?.[1].rankPosition, 2);
 });
 
 test('completion between metadata and message GETs does not leave input permanently blocked', async () => {

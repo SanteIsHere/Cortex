@@ -1,20 +1,21 @@
+// frontend/src/screens/HomeScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  FlatList,
   ScrollView,
   SafeAreaView,
   StyleSheet,
   ActivityIndicator,
   Modal,
-  Image,
   Pressable,
 } from 'react-native';
 import GameCard from '../components/GameCard';
+import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
+import CoverArt from '../components/CoverArt';
 
 interface HomeScreenProps {
   authToken: string | null;
@@ -25,8 +26,28 @@ interface HomeScreenProps {
   onNavigateToLogin: () => void;
   onNavigateToAdmin?: () => void;
   onNavigateToProfile?: () => void;
+  onOpenVector?: () => void;
+  /** Bump this to make the Home screen refetch recent recommendations (e.g. after a Vector chat). */
+  recommendationsRefreshKey?: number;
   onLogout: () => void;
 }
+
+/** A recommendation card on the Home screen, with the reason Vector gave for it (US015). */
+type RecentRecommendationCard = CatalogGameCardItem & {
+  recommendationId: number;
+  recommendedAt: string | null;
+};
+
+const formatRecommendedAt = (value: string | null): string => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
 
 const GENRE_SECTIONS = [
   { label: '🔥 Top Action Games', slug: 'action' },
@@ -53,22 +74,26 @@ export default function HomeScreen({
   onNavigateToLogin,
   onNavigateToAdmin,
   onNavigateToProfile,
+  onOpenVector,
+  recommendationsRefreshKey = 0,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
   const [loadingGenres, setLoadingGenres] = useState<Record<string, boolean>>({});
   const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
+  const [recentRecommendations, setRecentRecommendations] = useState<RecentRecommendationCard[]>([]);
+  const [loadingRecommendations, setLoadingRecommendations] = useState<boolean>(false);
+  const [recommendationsError, setRecommendationsError] = useState<boolean>(false);
 
-  // Modal State
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [savedStatus, setSavedStatus] = useState<LibraryStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-    // 1. Fetch genre sections
     GENRE_SECTIONS.forEach(async (genre) => {
       setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
       try {
@@ -90,7 +115,6 @@ export default function HomeScreen({
       }
     });
 
-    // 2. Fetch User Library if signed in
     if (authToken) {
       setLoadingLibrary(true);
       fetch(`${baseUrl}/library`, {
@@ -110,30 +134,80 @@ export default function HomeScreen({
     }
   }, [authToken]);
 
+  // US015: the signed-in user's recent Vector recommendations.
+  // Refetches when the user signs in/out or after a Vector chat closes.
+  useEffect(() => {
+    if (!authToken) {
+      setRecentRecommendations([]);
+      setRecommendationsError(false);
+      return;
+    }
+
+    let cancelled = false;
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    setLoadingRecommendations(true);
+    setRecommendationsError(false);
+
+    fetch(`${baseUrl}/recommendations/recent?limit=10`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const cards: RecentRecommendationCard[] = (data.recommendations || []).map((row: any) => ({
+          ...normalizeToGameCard(row),
+          recommendationId: row.recommendation_id,
+          recommendedAt: row.created_at ?? null,
+        }));
+        setRecentRecommendations(cards);
+      })
+      .catch((err) => {
+        console.error('Error fetching recent recommendations:', err);
+        if (!cancelled) setRecommendationsError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRecommendations(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, recommendationsRefreshKey]);
+
   const handleOpenDetails = async (cardItem: CatalogGameCardItem) => {
     setSelectedGame({
       ...cardItem,
       description: 'Loading detailed game information...',
     });
     setSavedStatus(cardItem.library_status || null);
+    setStatusError(null);
     setModalLoading(true);
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const externalId = cardItem.external_api_id || cardItem.id;
-      const res = await fetch(`${baseUrl}/games/${externalId}`);
+      // Don't let a slow metadata provider leave the modal spinning forever
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const res = await fetch(`${baseUrl}/games/${externalId}`, { signal: controller.signal }).finally(() =>
+        clearTimeout(timer)
+      );
       if (res.ok) {
         const fullDetails = await res.json();
         setSelectedGame((prev: any) => ({
           ...prev,
           ...fullDetails,
+          rating: typeof fullDetails.rating === 'number' && fullDetails.rating > 0 ? fullDetails.rating : prev.rating,
           genres: fullDetails.genre ? fullDetails.genre.split(', ') : prev.genres,
           platforms: fullDetails.platforms ? fullDetails.platforms.split(', ') : prev.platforms,
           description: fullDetails.description || fullDetails.description_raw || prev.description,
         }));
       }
     } catch {
-      // Retain basic summary on failure
+      // Retain cardItem summary on error
     } finally {
       setModalLoading(false);
     }
@@ -148,6 +222,41 @@ export default function HomeScreen({
 
     if (!selectedGame) return;
 
+    const extId = String(selectedGame.external_api_id || selectedGame.id);
+    const previousStatus = savedStatus;
+    const wasInLibrary = userLibraryGames.some((g) => String(g.external_api_id || g.id) === extId);
+    if (previousStatus === status) return;
+
+    // Optimistic update: the pill and the My Library carousel react immediately
+    setStatusError(null);
+    setSavedStatus(status);
+    setUserLibraryGames((prev) => {
+      if (prev.some((g) => String(g.external_api_id || g.id) === extId)) {
+        return prev.map((g) =>
+          String(g.external_api_id || g.id) === extId ? { ...g, library_status: status } : g
+        );
+      }
+      return [...prev, { ...selectedGame, library_status: status }];
+    });
+
+    // Send everything we already know so the server does not have to wait on an
+    // external metadata lookup just to change a status.
+    const toList = (value: any): string[] =>
+      Array.isArray(value)
+        ? value.map((v) => (typeof v === 'string' ? v : v?.name || '')).filter(Boolean)
+        : typeof value === 'string'
+        ? value.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    const uniq = (list: string[]) => [...new Set(list.map((s) => s.trim()))].filter(Boolean);
+    const genres = uniq(toList(selectedGame.genres));
+    const platforms = uniq(toList(selectedGame.platforms));
+    const playtime = Number(selectedGame.playtime);
+    const score = Number(selectedGame.rawg_rating ?? selectedGame.rating);
+    const description =
+      selectedGame.description && !String(selectedGame.description).startsWith('Loading detailed')
+        ? selectedGame.description
+        : null;
+
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
       const res = await fetch(`${baseUrl}/library`, {
@@ -161,36 +270,45 @@ export default function HomeScreen({
           game: {
             id: selectedGame.external_api_id || selectedGame.id,
             name: selectedGame.title,
-            description_raw: selectedGame.description,
-            background_image: selectedGame.cover_image_url,
-            cover_image_url: selectedGame.cover_image_url,
-            released: selectedGame.release_date,
-            playtime: selectedGame.playtime,
-            genres: Array.isArray(selectedGame.genres)
-              ? selectedGame.genres.map((name: string) => ({ name }))
-              : [{ name: 'Action' }],
-            platforms: Array.isArray(selectedGame.platforms)
-              ? selectedGame.platforms.map((name: string) => ({ platform: { name } }))
-              : [{ platform: { name: 'PC' } }],
+            description_raw: description,
+            background_image: selectedGame.cover_image_url || null,
+            cover_image_url: selectedGame.cover_image_url || null,
+            released: selectedGame.release_date || null,
+            playtime: Number.isFinite(playtime) && playtime > 0 ? Math.round(playtime) : null,
+            difficulty: ['Easy', 'Medium', 'Hard', 'Variable'].includes(selectedGame.difficulty)
+              ? selectedGame.difficulty
+              : null,
+            rawg_rating: Number.isFinite(score) && score > 0 && score <= 5 ? score : null,
+            genres: (genres.length ? genres : ['Action']).map((name) => ({ name })),
+            platforms: (platforms.length ? platforms : ['PC']).map((name) => ({ platform: { name } })),
           },
         }),
       });
 
-      if (!res.ok) throw new Error(`Library save failed (${res.status})`);
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${detail ? ` - ${detail.slice(0, 160)}` : ''}`);
+      }
       const saved = await res.json();
-      setSavedStatus(status);
-      const extId = String(selectedGame.external_api_id || selectedGame.id);
-      setUserLibraryGames((prev) => {
-        const exists = prev.some((g) => String(g.external_api_id || g.id) === extId);
-        if (exists) {
-          return prev.map((g) =>
-            String(g.external_api_id || g.id) === extId ? { ...g, game_id: saved.game_id, library_status: status } : g
-          );
-        }
-        return [...prev, { ...selectedGame, game_id: saved.game_id, library_status: status }];
-      });
-    } catch (err) {
+      setUserLibraryGames((prev) =>
+        prev.map((g) =>
+          String(g.external_api_id || g.id) === extId
+            ? { ...g, game_id: saved.game_id, library_status: status }
+            : g
+        )
+      );
+    } catch (err: any) {
       console.warn('Failed to save to library:', err);
+      // Roll back the optimistic change
+      setSavedStatus(previousStatus);
+      setUserLibraryGames((prev) =>
+        wasInLibrary
+          ? prev.map((g) =>
+              String(g.external_api_id || g.id) === extId ? { ...g, library_status: previousStatus } : g
+            )
+          : prev.filter((g) => String(g.external_api_id || g.id) !== extId)
+      );
+      setStatusError(`Couldn't update status (${err?.message || 'network error'}).`);
     }
   };
 
@@ -270,7 +388,6 @@ export default function HomeScreen({
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Header Bar */}
         <View style={styles.header}>
           <View>
             <Text style={styles.subGreeting}>
@@ -280,7 +397,6 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActionGroup}>
-            {/* Admin Diagnostic Panel Access Pill */}
             {isAdmin && onNavigateToAdmin && (
               <Pressable
                 style={({ hovered }: any) => [
@@ -305,7 +421,6 @@ export default function HomeScreen({
 
             {authToken ? (
               <>
-                {/* Profile Button (Conditionally Rendered for Authenticated Users) */}
                 {onNavigateToProfile && (
                   <Pressable
                     style={({ hovered }: any) => [
@@ -365,9 +480,7 @@ export default function HomeScreen({
             loadingLibrary ? (
               <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
-              <FlatList
-                horizontal
-                showsHorizontalScrollIndicator={false}
+              <Carousel
                 data={userLibraryGames}
                 keyExtractor={(item) => `lib-${item.id}`}
                 contentContainerStyle={styles.carouselList}
@@ -422,7 +535,80 @@ export default function HomeScreen({
           )}
         </View>
 
-        {/* 2. Top Hottest Games by Genre Carousels */}
+        {/* 2. Recent Recommendations from Vector (US015) - signed-in users only */}
+        {authToken && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Recent Recommendations</Text>
+              {onOpenVector && recentRecommendations.length > 0 && (
+                <Pressable
+                  style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                  onPress={onOpenVector}
+                >
+                  <Text style={styles.seeAllText}>Ask Vector ›</Text>
+                </Pressable>
+              )}
+            </View>
+
+            {loadingRecommendations ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+            ) : recommendationsError ? (
+              <Text style={styles.emptyText}>Couldn't load your recent recommendations. Try again later.</Text>
+            ) : recentRecommendations.length > 0 ? (
+              <Carousel
+                data={recentRecommendations}
+                keyExtractor={(item) => `rec-${item.recommendationId}`}
+                contentContainerStyle={styles.carouselList}
+                renderItem={({ item }) => {
+                  const isSaved = userLibraryGames.some(
+                    (libGame) =>
+                      String(libGame.external_api_id || libGame.id) ===
+                      String(item.external_api_id || item.id)
+                  );
+                  const when = formatRecommendedAt(item.recommendedAt);
+
+                  return (
+                    <View style={{ width: 220, marginRight: 12 }}>
+                      <GameCard
+                        game={item}
+                        initialIsSaved={isSaved}
+                        onPressDetails={handleOpenDetails}
+                        onToggleLibrary={handleToggleLibrary}
+                      />
+                      {(item.match_reason || when) && (
+                        <View style={styles.recReasonBox}>
+                          {when ? <Text style={styles.recReasonWhen}>Vector · {when}</Text> : null}
+                          {item.match_reason ? (
+                            <Text style={styles.recReasonText} numberOfLines={3}>
+                              {item.match_reason}
+                            </Text>
+                          ) : null}
+                        </View>
+                      )}
+                    </View>
+                  );
+                }}
+              />
+            ) : (
+              <View style={styles.emptyLibraryBox}>
+                <Text style={styles.emptyLibraryTitle}>No recommendations yet</Text>
+                <Text style={styles.emptyLibrarySub}>
+                  Ask Vector for a game, and your recommendations will show up here.
+                </Text>
+                {onOpenVector && (
+                  <Pressable
+                    style={({ hovered }: any) => [styles.recAskBtn, hovered && styles.recAskBtnHover]}
+                    onPress={onOpenVector}
+                  >
+                    <Text style={styles.recAskBtnText}>Ask Vector</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* 3. Top Hottest Games by Genre Carousels */}
         {GENRE_SECTIONS.map((section) => {
           const games = genreGamesMap[section.slug] || [];
           const isLoading = loadingGenres[section.slug];
@@ -442,9 +628,7 @@ export default function HomeScreen({
               {isLoading ? (
                 <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
               ) : (
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
+                <Carousel
                   data={games}
                   keyExtractor={(item) => `${section.slug}-${item.id}`}
                   contentContainerStyle={styles.carouselList}
@@ -498,20 +682,27 @@ export default function HomeScreen({
 
               <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
                 {selectedGame.cover_image_url && (
-                  <Image
-                    source={{ uri: selectedGame.cover_image_url }}
-                    style={styles.modalCover}
-                    resizeMode="cover"
-                  />
+                  <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
                 )}
 
                 {modalLoading ? (
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
                 ) : null}
 
+                {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 && (
+                  <View style={styles.modalRatingRow}>
+                    <Text style={styles.modalRatingText}>
+                      ★ {Number(selectedGame.rating).toFixed(1)} / 5
+                    </Text>
+                    <Text style={styles.modalRatingSource}>RAWG Community Rating</Text>
+                  </View>
+                )}
+
                 <Text style={styles.modalSectionLabel}>Genres</Text>
                 <Text style={styles.modalBodyText}>
-                  {Array.isArray(selectedGame.genres) ? selectedGame.genres.join(', ') : selectedGame.genre || 'Action'}
+                  {Array.isArray(selectedGame.genres)
+                    ? [...new Set(selectedGame.genres)].join(', ')
+                    : selectedGame.genre || 'Action'}
                 </Text>
 
                 <Text style={styles.modalSectionLabel}>Platforms</Text>
@@ -526,6 +717,16 @@ export default function HomeScreen({
                     <Text style={styles.modalSectionLabel}>Estimated Playtime</Text>
                     <Text style={styles.modalBodyText}>{selectedGame.playtime} hours</Text>
                   </>
+                ) : null}
+
+                {selectedGame.match_reason ? (
+                  <View style={styles.modalReasonBox}>
+                    <Text style={styles.modalReasonLabel}>
+                      Why Vector recommended this
+                      {selectedGame.recommendedAt ? ` · ${formatRecommendedAt(selectedGame.recommendedAt)}` : ''}
+                    </Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.match_reason}</Text>
+                  </View>
                 ) : null}
 
                 {selectedGame.description && (
@@ -560,6 +761,7 @@ export default function HomeScreen({
                         );
                       })}
                     </View>
+                    {statusError ? <Text style={styles.statusErrorText}>{statusError}</Text> : null}
                   </>
                 ) : (
                   <Pressable
@@ -720,7 +922,7 @@ const styles = StyleSheet.create({
 
   carouselList: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 16,
   },
   emptyText: { color: colors.textSubtle, fontSize: 12, paddingHorizontal: 16 },
@@ -807,6 +1009,25 @@ const styles = StyleSheet.create({
   emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
   emptyLibrarySub: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
 
+  recReasonBox: {
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
+  recReasonWhen: { color: colors.linkText, fontSize: 11, fontWeight: '600', marginBottom: 2 },
+  recReasonText: { color: colors.textMuted, fontSize: 12, lineHeight: 16 },
+  recAskBtn: {
+    marginTop: 12,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  recAskBtnHover: {
+    backgroundColor: colors.primaryHover,
+    cursor: 'pointer',
+  } as any,
+  recAskBtnText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+
   modalBackdrop: {
     flex: 1,
     backgroundColor: colors.overlayModal,
@@ -845,9 +1066,36 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.15 }],
   } as any,
   modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
-  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  // 16:9 matches RAWG's banner art, so the whole image shows at any modal width.
+  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
+  modalReasonBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primarySubtle,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.linkText,
+  },
+  modalReasonLabel: { color: colors.badgeText, fontSize: 12, fontWeight: '700', marginBottom: 4 },
+  modalRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  modalRatingText: {
+    color: colors.ratingYellow,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalRatingSource: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
   modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
   modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
+  statusErrorText: { color: colors.dangerText, fontSize: 12, marginTop: 8 },
   statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: {
     backgroundColor: colors.surface,
@@ -864,23 +1112,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceHover,
     transform: [{ translateY: -1 }],
   } as any,
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
+  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
   statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white },
+  statusPillTextSelected: { color: colors.white, fontWeight: '700' },
+
   guestStatusPrompt: {
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: 8,
     marginTop: 14,
-    alignItems: 'center',
+    backgroundColor: colors.surface,
+    padding: 10,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.border,
+    alignItems: 'center',
     cursor: 'pointer',
     transitionDuration: '150ms',
   } as any,
   guestStatusPromptHover: {
     backgroundColor: colors.surfaceHover,
-    borderColor: colors.primaryLight,
+    borderColor: colors.linkText,
   } as any,
   guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

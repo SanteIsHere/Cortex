@@ -1,7 +1,6 @@
 -- ==========================================
 -- 1. Users
 -- Stores account and profile information.
--- Gaming preferences are stored separately because they can change.
 -- ==========================================
 
 CREATE TABLE users (
@@ -19,8 +18,7 @@ CREATE TABLE users (
 
 -- ==========================================
 -- 2. User Preferences
--- Stores the user's current preferences used for recommendations.
--- Genre and platform preferences are stored in separate junction tables.
+-- Stores user gaming preferences.
 -- ==========================================
 
 CREATE TABLE user_preferences (
@@ -41,8 +39,6 @@ CREATE TABLE user_preferences (
 
 -- ==========================================
 -- 3. Genres
--- Stores the available game genres.
--- Used by both games and user genre preferences.
 -- ==========================================
 
 CREATE TABLE genres (
@@ -53,8 +49,6 @@ CREATE TABLE genres (
 
 -- ==========================================
 -- 4. Platforms
--- Stores the available gaming platforms.
--- Used by both games and user platform preferences.
 -- ==========================================
 
 CREATE TABLE platforms (
@@ -65,8 +59,7 @@ CREATE TABLE platforms (
 
 -- ==========================================
 -- 5. Games
--- Stores game information from RAWG, IGDB, or custom sources.
--- Genres and platforms are connected through separate junction tables.
+-- Stores cached game metadata and RAWG ratings.
 -- ==========================================
 
 CREATE TABLE games (
@@ -85,7 +78,9 @@ CREATE TABLE games (
     release_date DATE NULL,
     metacritic TINYINT UNSIGNED NULL,
     website VARCHAR(2048) NULL,
+    rawg_rating DECIMAL(3, 2) NULL,
     CONSTRAINT chk_games_metacritic CHECK (metacritic BETWEEN 0 AND 100),
+    CONSTRAINT chk_games_rawg_rating CHECK (rawg_rating BETWEEN 0.00 AND 5.00),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     UNIQUE (api_source, external_api_id)
@@ -94,8 +89,6 @@ CREATE TABLE games (
 
 -- ==========================================
 -- 6. Game Genres
--- Connects games with their genres.
--- Allows each game to have multiple genres.
 -- ==========================================
 
 CREATE TABLE game_genres (
@@ -116,8 +109,6 @@ CREATE TABLE game_genres (
 
 -- ==========================================
 -- 7. Game Platforms
--- Connects games with the platforms they support.
--- Allows each game to be available on multiple platforms.
 -- ==========================================
 
 CREATE TABLE game_platforms (
@@ -138,8 +129,6 @@ CREATE TABLE game_platforms (
 
 -- ==========================================
 -- 8. User Preferred Genres
--- Connects users with their preferred genres.
--- Allows each user to select multiple genre preferences.
 -- ==========================================
 
 CREATE TABLE user_preferred_genres (
@@ -160,8 +149,6 @@ CREATE TABLE user_preferred_genres (
 
 -- ==========================================
 -- 9. User Platforms
--- Connects users with their preferred gaming platforms.
--- Allows each user to select multiple platforms.
 -- ==========================================
 
 CREATE TABLE user_platforms (
@@ -182,8 +169,6 @@ CREATE TABLE user_platforms (
 
 -- ==========================================
 -- 10. Recommendations
--- Stores ranked game recommendations for each user.
--- Includes the reason why each game was recommended.
 -- ==========================================
 
 CREATE TABLE recommendations (
@@ -207,8 +192,7 @@ CREATE TABLE recommendations (
 
 -- ==========================================
 -- 11. User Game Library
--- Stores a user's saved and played games, ratings, and reviews.
--- Also helps track previous gaming experience for recommendations.
+-- rating stores user's 1-to-5 star evaluation.
 -- ==========================================
 
 CREATE TABLE user_game_library (
@@ -243,7 +227,7 @@ CREATE TABLE user_game_library (
         ON DELETE CASCADE
 );
 
--- Additive migration: apply after 001 and 002, never after the consolidated schema.
+-- Chat history (also available as migrations/004_chat_history.sql for existing databases).
 -- Status/role validation is enforced by the application; no CHECK enforcement assumed.
 CREATE TABLE chat_conversations (
     conversation_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
