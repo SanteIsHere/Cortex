@@ -6,7 +6,6 @@ import {
   TextInput,
   FlatList,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
   SafeAreaView,
   StyleSheet,
@@ -20,6 +19,7 @@ import {
   getPlatformBadgeInfo,
 } from '../components/GameCard';
 import { colors } from '../themes/colors';
+import CoverArt from '../components/CoverArt';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -405,11 +405,7 @@ const handleSaveReview = async () => {
                           onPress={() => handleOpenGameModal(game)}
                         >
                           {game.cover_image_url ? (
-                            <Image
-                              source={{ uri: game.cover_image_url }}
-                              style={styles.cardThumbnail}
-                              resizeMode="cover"
-                            />
+                            <CoverArt uri={game.cover_image_url} style={styles.cardThumbnail} />
                           ) : (
                             <View style={[styles.cardThumbnail, styles.placeholderThumb]}>
                               <Text style={{ fontSize: 22 }}>🎮</Text>
@@ -554,11 +550,7 @@ const handleSaveReview = async () => {
 
                 <ScrollView style={{ maxHeight: 450 }} showsVerticalScrollIndicator={false}>
                   {selectedGame.cover_image_url && (
-                    <Image
-                      source={{ uri: selectedGame.cover_image_url }}
-                      style={styles.modalCover}
-                      resizeMode="cover"
-                    />
+                    <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
                   )}
 
                   {modalLoading ? (
@@ -971,7 +963,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.15 }],
   } as any,
   modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
   modalRatingsContainer: {
     flexDirection: 'row',
     gap: 8,

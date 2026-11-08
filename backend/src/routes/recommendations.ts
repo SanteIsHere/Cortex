@@ -8,6 +8,11 @@ import pool from '../config/dbConn';
 import { cacheGameByDemand } from '../services/cacheService';
 import { auth } from '../config/firebase';
 import { getOrCreateUser } from './auth';
+import {
+  getRecentRecommendations,
+  RECENT_RECOMMENDATIONS_DEFAULT_LIMIT,
+  RECENT_RECOMMENDATIONS_MAX_LIMIT,
+} from '../services/recommendationHistory';
 
 export const recommendationsRouter = Router();
 
@@ -216,5 +221,38 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
       reply: "Vector's encountering some issues, please try again later.",
       error: 'VECTOR_UNREACHABLE',
     });
+  }
+});
+
+const recentQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(RECENT_RECOMMENDATIONS_MAX_LIMIT)
+    .optional()
+    .default(RECENT_RECOMMENDATIONS_DEFAULT_LIMIT),
+});
+
+// GET /api/recommendations/recent - the signed-in user's recent recommendations (US015)
+recommendationsRouter.get('/recent', async (req: Request, res: Response) => {
+  const parsed = recentQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const userId = await getOptionalUserId(req);
+  if (!userId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  try {
+    const recommendations = await getRecentRecommendations(pool, userId, parsed.data.limit);
+    res.json({ recommendations });
+  } catch (error) {
+    console.error('Recent recommendations error:', error);
+    res.status(500).json({ error: 'Failed to fetch recent recommendations' });
   }
 });

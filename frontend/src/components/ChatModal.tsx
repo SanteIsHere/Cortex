@@ -12,10 +12,10 @@ import {
   Platform,
   Modal,
   ScrollView,
-  Image,
   Pressable,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import CoverArt from './CoverArt';
 import { auth } from '../services/firebase';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
@@ -350,11 +350,7 @@ export default function ChatModal({
         onPress={() => setSelectedGameForModal(rec)}
       >
         {rec.coverUrl ? (
-          <Image
-            source={{ uri: rec.coverUrl }}
-            style={[styles.cardBanner, isFullScreen && styles.cardBannerFullScreen]}
-            resizeMode="cover"
-          />
+          <CoverArt uri={rec.coverUrl} style={[styles.cardBanner, isFullScreen && styles.cardBannerFullScreen]} />
         ) : null}
 
         <View style={styles.cardHeader}>
@@ -652,11 +648,7 @@ export default function ChatModal({
 
                       <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
                         {selectedGameForModal.coverUrl ? (
-                          <Image
-                            source={{ uri: selectedGameForModal.coverUrl }}
-                            style={styles.modalBanner}
-                            resizeMode="cover"
-                          />
+                          <CoverArt uri={selectedGameForModal.coverUrl} style={styles.modalBanner} />
                         ) : null}
 
                         <View style={styles.modalMetaRow}>
@@ -1031,7 +1023,7 @@ const styles = StyleSheet.create({
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   modalTitle: { color: colors.white, fontSize: 16, fontWeight: 'bold', flex: 1 },
   modalBody: { flexGrow: 0 },
-  modalBanner: { width: '100%', height: 160, borderRadius: 8, marginBottom: 10 },
+  modalBanner: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 10 },
   modalMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
   modalRating: { color: colors.ratingYellow, fontSize: 13, fontWeight: 'bold' },
   modalTag: { color: colors.textMuted, fontSize: 12 },
@@ -1072,4 +1064,3 @@ const styles = StyleSheet.create({
   modalSaveBtnHover: { opacity: 0.9 },
   modalSaveBtnText: { color: colors.white, fontSize: 13, fontWeight: 'bold' },
 });
-

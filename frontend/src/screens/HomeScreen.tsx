@@ -3,19 +3,19 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  FlatList,
   ScrollView,
   SafeAreaView,
   StyleSheet,
   ActivityIndicator,
   Modal,
-  Image,
   Pressable,
 } from 'react-native';
 import GameCard from '../components/GameCard';
+import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
+import CoverArt from '../components/CoverArt';
 
 interface HomeScreenProps {
   authToken: string | null;
@@ -26,8 +26,28 @@ interface HomeScreenProps {
   onNavigateToLogin: () => void;
   onNavigateToAdmin?: () => void;
   onNavigateToProfile?: () => void;
+  onOpenVector?: () => void;
+  /** Bump this to make the Home screen refetch recent recommendations (e.g. after a Vector chat). */
+  recommendationsRefreshKey?: number;
   onLogout: () => void;
 }
+
+/** A recommendation card on the Home screen, with the reason Vector gave for it (US015). */
+type RecentRecommendationCard = CatalogGameCardItem & {
+  recommendationId: number;
+  recommendedAt: string | null;
+};
+
+const formatRecommendedAt = (value: string | null): string => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
 
 const GENRE_SECTIONS = [
   { label: '🔥 Top Action Games', slug: 'action' },
@@ -54,12 +74,17 @@ export default function HomeScreen({
   onNavigateToLogin,
   onNavigateToAdmin,
   onNavigateToProfile,
+  onOpenVector,
+  recommendationsRefreshKey = 0,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
   const [loadingGenres, setLoadingGenres] = useState<Record<string, boolean>>({});
   const [userLibraryGames, setUserLibraryGames] = useState<CatalogGameCardItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
+  const [recentRecommendations, setRecentRecommendations] = useState<RecentRecommendationCard[]>([]);
+  const [loadingRecommendations, setLoadingRecommendations] = useState<boolean>(false);
+  const [recommendationsError, setRecommendationsError] = useState<boolean>(false);
 
   const [selectedGame, setSelectedGame] = useState<any | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
@@ -108,6 +133,49 @@ export default function HomeScreen({
       setUserLibraryGames([]);
     }
   }, [authToken]);
+
+  // US015: the signed-in user's recent Vector recommendations.
+  // Refetches when the user signs in/out or after a Vector chat closes.
+  useEffect(() => {
+    if (!authToken) {
+      setRecentRecommendations([]);
+      setRecommendationsError(false);
+      return;
+    }
+
+    let cancelled = false;
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    setLoadingRecommendations(true);
+    setRecommendationsError(false);
+
+    fetch(`${baseUrl}/recommendations/recent?limit=10`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const cards: RecentRecommendationCard[] = (data.recommendations || []).map((row: any) => ({
+          ...normalizeToGameCard(row),
+          recommendationId: row.recommendation_id,
+          recommendedAt: row.created_at ?? null,
+        }));
+        setRecentRecommendations(cards);
+      })
+      .catch((err) => {
+        console.error('Error fetching recent recommendations:', err);
+        if (!cancelled) setRecommendationsError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRecommendations(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, recommendationsRefreshKey]);
 
   const handleOpenDetails = async (cardItem: CatalogGameCardItem) => {
     setSelectedGame({
@@ -412,9 +480,7 @@ export default function HomeScreen({
             loadingLibrary ? (
               <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
-              <FlatList
-                horizontal
-                showsHorizontalScrollIndicator={false}
+              <Carousel
                 data={userLibraryGames}
                 keyExtractor={(item) => `lib-${item.id}`}
                 contentContainerStyle={styles.carouselList}
@@ -469,7 +535,80 @@ export default function HomeScreen({
           )}
         </View>
 
-        {/* 2. Top Hottest Games by Genre Carousels */}
+        {/* 2. Recent Recommendations from Vector (US015) - signed-in users only */}
+        {authToken && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Recent Recommendations</Text>
+              {onOpenVector && recentRecommendations.length > 0 && (
+                <Pressable
+                  style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                  onPress={onOpenVector}
+                >
+                  <Text style={styles.seeAllText}>Ask Vector ›</Text>
+                </Pressable>
+              )}
+            </View>
+
+            {loadingRecommendations ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+            ) : recommendationsError ? (
+              <Text style={styles.emptyText}>Couldn't load your recent recommendations. Try again later.</Text>
+            ) : recentRecommendations.length > 0 ? (
+              <Carousel
+                data={recentRecommendations}
+                keyExtractor={(item) => `rec-${item.recommendationId}`}
+                contentContainerStyle={styles.carouselList}
+                renderItem={({ item }) => {
+                  const isSaved = userLibraryGames.some(
+                    (libGame) =>
+                      String(libGame.external_api_id || libGame.id) ===
+                      String(item.external_api_id || item.id)
+                  );
+                  const when = formatRecommendedAt(item.recommendedAt);
+
+                  return (
+                    <View style={{ width: 220, marginRight: 12 }}>
+                      <GameCard
+                        game={item}
+                        initialIsSaved={isSaved}
+                        onPressDetails={handleOpenDetails}
+                        onToggleLibrary={handleToggleLibrary}
+                      />
+                      {(item.match_reason || when) && (
+                        <View style={styles.recReasonBox}>
+                          {when ? <Text style={styles.recReasonWhen}>Vector · {when}</Text> : null}
+                          {item.match_reason ? (
+                            <Text style={styles.recReasonText} numberOfLines={3}>
+                              {item.match_reason}
+                            </Text>
+                          ) : null}
+                        </View>
+                      )}
+                    </View>
+                  );
+                }}
+              />
+            ) : (
+              <View style={styles.emptyLibraryBox}>
+                <Text style={styles.emptyLibraryTitle}>No recommendations yet</Text>
+                <Text style={styles.emptyLibrarySub}>
+                  Ask Vector for a game, and your recommendations will show up here.
+                </Text>
+                {onOpenVector && (
+                  <Pressable
+                    style={({ hovered }: any) => [styles.recAskBtn, hovered && styles.recAskBtnHover]}
+                    onPress={onOpenVector}
+                  >
+                    <Text style={styles.recAskBtnText}>Ask Vector</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* 3. Top Hottest Games by Genre Carousels */}
         {GENRE_SECTIONS.map((section) => {
           const games = genreGamesMap[section.slug] || [];
           const isLoading = loadingGenres[section.slug];
@@ -489,9 +628,7 @@ export default function HomeScreen({
               {isLoading ? (
                 <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
               ) : (
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
+                <Carousel
                   data={games}
                   keyExtractor={(item) => `${section.slug}-${item.id}`}
                   contentContainerStyle={styles.carouselList}
@@ -545,11 +682,7 @@ export default function HomeScreen({
 
               <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
                 {selectedGame.cover_image_url && (
-                  <Image
-                    source={{ uri: selectedGame.cover_image_url }}
-                    style={styles.modalCover}
-                    resizeMode="cover"
-                  />
+                  <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
                 )}
 
                 {modalLoading ? (
@@ -584,6 +717,16 @@ export default function HomeScreen({
                     <Text style={styles.modalSectionLabel}>Estimated Playtime</Text>
                     <Text style={styles.modalBodyText}>{selectedGame.playtime} hours</Text>
                   </>
+                ) : null}
+
+                {selectedGame.match_reason ? (
+                  <View style={styles.modalReasonBox}>
+                    <Text style={styles.modalReasonLabel}>
+                      Why Vector recommended this
+                      {selectedGame.recommendedAt ? ` · ${formatRecommendedAt(selectedGame.recommendedAt)}` : ''}
+                    </Text>
+                    <Text style={styles.modalBodyText}>{selectedGame.match_reason}</Text>
+                  </View>
                 ) : null}
 
                 {selectedGame.description && (
@@ -866,6 +1009,25 @@ const styles = StyleSheet.create({
   emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
   emptyLibrarySub: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
 
+  recReasonBox: {
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
+  recReasonWhen: { color: colors.linkText, fontSize: 11, fontWeight: '600', marginBottom: 2 },
+  recReasonText: { color: colors.textMuted, fontSize: 12, lineHeight: 16 },
+  recAskBtn: {
+    marginTop: 12,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  recAskBtnHover: {
+    backgroundColor: colors.primaryHover,
+    cursor: 'pointer',
+  } as any,
+  recAskBtnText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+
   modalBackdrop: {
     flex: 1,
     backgroundColor: colors.overlayModal,
@@ -904,7 +1066,17 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.15 }],
   } as any,
   modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
-  modalCover: { width: '100%', height: 160, borderRadius: 8, marginBottom: 12 },
+  // 16:9 matches RAWG's banner art, so the whole image shows at any modal width.
+  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
+  modalReasonBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primarySubtle,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.linkText,
+  },
+  modalReasonLabel: { color: colors.badgeText, fontSize: 12, fontWeight: '700', marginBottom: 4 },
   modalRatingRow: {
     flexDirection: 'row',
     alignItems: 'center',
