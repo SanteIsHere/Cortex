@@ -25,8 +25,10 @@ Write imperative commit summaries with a type prefix:
    * The frontend type-checks (`cd frontend && npx tsc --noEmit`)
    * The app starts and the changed feature was tested manually
    * Any automated tests pass (once the test suite is merged into `main`)
+   * If the PR changes the database: it adds a new numbered migration (never edits an applied one), updates `schema.sql` to match, and `npm run test:migrations` passes
 4. **Merge Style:** Use **Squash and Merge** to keep the `main` history clean and linear.
 5. **Branch Cleanup:** Delete the feature branch immediately after merging.
+6. **Database Migrations After Merging:** When a merged PR adds a migration, run `npm run migrate` against the shared TiDB database (and tell the team so they can run it on their own databases).
 
 ## 4. Secrets
 * Never commit `.env` files, API keys or Firebase service account files. Use the `.env.example` templates in `backend/` and `frontend/`.

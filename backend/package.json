@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "migrate": "tsx scripts/migrate.ts up",
+    "migrate:status": "tsx scripts/migrate.ts status",
+    "migrate:baseline": "tsx scripts/migrate.ts baseline",
+    "test:migrations": "tsx --test tests/migrations.test.ts tests/migrationRunner.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.24.0",
