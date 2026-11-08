@@ -1,14 +1,18 @@
 // frontend/App.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { auth } from './src/services/firebase';
+import { chatMayStart } from './src/services/chatLogin';
+import { bindGuestSaveIntent, createGuestSaveIntent, guestSaveForOwner, type GuestSaveIntent } from './src/services/guestSaveIntent';
+import { newChatRequestId } from './src/services/chatStorage';
 import HomeScreen from './src/screens/HomeScreen';
 import CatalogScreen from './src/screens/CatalogScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
@@ -29,6 +33,14 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [initializingAuth, setInitializingAuth] = useState<boolean>(true);
 
+  // Chat identity state: saved Vector chats are scoped to the signed-in Firebase uid
+  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [loginInProgress, setLoginInProgress] = useState(false);
+  const [chatLoginRevision, setChatLoginRevision] = useState(0);
+  const [guestSaveIntent, setGuestSaveIntent] = useState<GuestSaveIntent | null>(null);
+  const identityEpoch = useRef(0);
+  const identityUid = useRef<string | null>(null);
+
   // Modal Visibility State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isChatModalOpen, setIsChatModalOpen] = useState<boolean>(false);
@@ -45,22 +57,31 @@ export default function App() {
   };
 
   // 1. Session Persistence Listener
+  // onIdTokenChanged also fires on token refresh; the epoch drops stale async results
+  // when the signed-in identity changes mid-request.
   useEffect(() => {
     if (!auth) {
       setInitializingAuth(false);
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const token = await user.getIdToken();
-          setAuthToken(token);
+    return onIdTokenChanged(auth, async (user) => {
+      const epoch = ++identityEpoch.current;
+      const uid = user?.uid ?? null;
+      if (identityUid.current !== uid) {
+        if (identityUid.current !== null) setGuestSaveIntent(null);
+        identityUid.current = uid;
+        setAuthToken(null);
+        setAuthUid(uid);
+        setIsAdmin(false);
+        setUserName(user ? user.displayName?.trim() || user.email?.split('@')[0] || 'Gamer' : 'Guest');
+      }
+      try {
+        const token = user ? await user.getIdToken() : null;
+        if (epoch !== identityEpoch.current) return;
+        setAuthToken(token);
 
-          // Resolve display name
-          const resolvedName = user.displayName?.trim() || user.email?.split('@')[0] || 'Gamer';
-          setUserName(resolvedName);
-
+        if (token) {
           // Check if admin role
           const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
           const roleRes = await fetch(`${baseUrl}/auth/role`, {
@@ -69,26 +90,26 @@ export default function App() {
 
           if (roleRes && roleRes.ok) {
             const roleData = await roleRes.json();
-            setIsAdmin(roleData.role === 'admin');
+            if (epoch === identityEpoch.current) setIsAdmin(roleData.role === 'admin');
           }
-        } catch (err) {
-          console.warn('[App] Error re-authenticating session:', err);
         }
-      } else {
-        // Guest mode
-        setAuthToken(null);
-        setUserName('Guest');
-        setIsAdmin(false);
+      } catch (err) {
+        console.warn('[App] Error re-authenticating session:', err);
+        if (epoch === identityEpoch.current) setAuthToken(null);
+      } finally {
+        if (epoch === identityEpoch.current) setInitializingAuth(false);
       }
-      setInitializingAuth(false);
     });
-
-    return () => unsubscribe();
   }, []);
 
-  const handleLoginSuccess = async (token: string, name?: string) => {
+  const handleLoginSuccess = async (token: string, name: string | undefined, uid: string) => {
+    if (auth?.currentUser?.uid !== uid) return;
+    // AuthModal invokes this only after explicit SQL synchronization succeeds.
+    setGuestSaveIntent((intent) => bindGuestSaveIntent(intent, uid));
+    setChatLoginRevision((revision) => revision + 1);
+    setAuthUid(uid);
     setAuthToken(token);
-    if (name) setUserName(name);
+    if (name && name.trim()) setUserName(name.trim());
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -97,21 +118,28 @@ export default function App() {
       });
       if (roleRes.ok) {
         const data = await roleRes.json();
+        if (auth?.currentUser?.uid !== uid) return;
         setIsAdmin(data.role === 'admin');
       }
     } catch {
-      setIsAdmin(false);
+      if (auth?.currentUser?.uid === uid) setIsAdmin(false);
     }
 
-    setIsAuthModalOpen(false);
+    if (auth?.currentUser?.uid === uid) setIsAuthModalOpen(false);
   };
 
   const handleLogout = async () => {
+    ++identityEpoch.current;
+    identityUid.current = null;
+    setAuthUid(null);
+    setGuestSaveIntent(null);
+    setIsChatModalOpen(false);
     if (auth) {
       try {
         await signOut(auth);
       } catch (err) {
         console.warn('[App] Error signing out of Firebase:', err);
+        Alert.alert('Sign out incomplete', 'Please retry signing out.');
       }
     }
     setAuthToken(null);
@@ -270,8 +298,19 @@ export default function App() {
 
       {/* 3. Global Vector Chat Modal */}
       <ChatModal
+        key={authUid ?? (initializingAuth ? 'restoring' : 'guest')}
         visible={isChatModalOpen}
         authToken={authToken}
+        authUid={authUid}
+        authRestoring={!chatMayStart(true, !initializingAuth, loginInProgress)}
+        loginRevision={chatLoginRevision}
+        guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
+        onGuestSaveRequested={(card) => {
+          if (auth?.currentUser) return;
+          setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
+          handleOpenLogin();
+        }}
+        onDismissGuestSave={(id) => setGuestSaveIntent((intent) => (intent?.id === id ? null : intent))}
         onClose={handleCloseChat}
         onRequireAuth={() => {
           setIsChatModalOpen(false);
@@ -283,7 +322,12 @@ export default function App() {
       {/* 4. Global Auth Modal */}
       <AuthModal
         visible={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setGuestSaveIntent((intent) => (intent?.ownerUid ? intent : null));
+        }}
+        onAuthAttemptStart={() => setLoginInProgress(true)}
+        onAuthAttemptEnd={() => setLoginInProgress(false)}
         onLoginSuccess={handleLoginSuccess}
       />
     </View>

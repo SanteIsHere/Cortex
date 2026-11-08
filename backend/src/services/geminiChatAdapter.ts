@@ -1,0 +1,89 @@
+import { stored, providerReply } from '../database/chatValidation';
+import { generationContext, vectorPreferences, vectorProviderInput, vectorResult, GenerationContext } from '../database/vectorValidation';
+import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VectorGenerate } from './vectorPrompt';
+import { completedExchanges, buildVectorRequest } from './chatVectorContext';
+import type { ChatContextStore } from './chatContextStore';
+import { detectGenreFromMessage } from './genreService';
+import { ChatProviderError } from './chatProviderError';
+import { hydrateRecommendations, HydrationDependencies } from './recommendationHydration';
+import { snapshotFromHydrated } from './chatRecommendation';
+import type { ChatProvider, ChatRecommendationSnapshot } from '../types/chat';
+
+export interface GeminiChatDependencies {
+  store: ChatContextStore;
+  preferences: (ownerUserId: number) => Promise<unknown>;
+  difficultyContext: (genre: string | null, difficulty: 'Easy' | 'Normal' | 'Hard' | 'Any') => Promise<string>;
+  generate: VectorGenerate;
+  /** Same RAWG/cache/history/difficulty steps as POST /api/recommendations/chat. */
+  hydration: HydrationDependencies;
+}
+/** Incognito: no profile preferences, exactly as the stateless endpoint behaves for ignoreUserPreferences. */
+const NO_PREFERENCES = { preferredDifficulty: 'Any' as const, availableTimeMinutes: null, userPlatforms: [], favoriteGenres: [] };
+const RAWG_LOOKUP_TIMEOUT_MS = 5000;
+const DATABASE_TIMEOUT_MS = 2000;
+async function deadline<T>(operation: () => Promise<T>, milliseconds: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([Promise.resolve().then(operation), new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new ChatProviderError('PROVIDER_TIMEOUT')), milliseconds);
+  })]); } finally { if (timer) clearTimeout(timer); }
+}
+export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
+  return async rawInput => {
+    const input = stored(vectorProviderInput, rawInput);
+    const original = await deps.store.loadRequest(input);
+    let context: GenerationContext;
+    if (original.generationContext) context = original.generationContext;
+    else {
+      const preferences = stored(vectorPreferences, input.ignoreUserPreferences ? NO_PREFERENCES : await deps.preferences(input.ownerUserId));
+      const effectiveFilter = original.filter ?? (preferences.availableTimeMinutes ? `< ${preferences.availableTimeMinutes} Mins` : null);
+      const genre = detectGenreFromMessage(input.message) || preferences.favoriteGenres[0] || null;
+      let difficultyContext = '';
+      try { difficultyContext = await deadline(() => deps.difficultyContext(genre, preferences.preferredDifficulty), 4000); }
+      catch { /* Optional external difficulty context is unavailable; do not invent it. */ }
+      context = stored(generationContext, { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
+        preferences, effectiveFilter, difficultyContext });
+    }
+    // Freeze server-resolved context for subsequent retries, and fence stale workers before generation.
+    context = await deps.store.freezeRequest(input, context);
+    const history = completedExchanges(await deps.store.history(input), input);
+    const request = buildVectorRequest(input, context, history);
+    let rawResult: unknown;
+    try {
+      const response = await deadline(() => deps.generate(request), 30000);
+      if (typeof response.text !== 'string' || Buffer.byteLength(response.text, 'utf8') > 65536) throw new ChatProviderError('PROVIDER_INVALID');
+      rawResult = JSON.parse(response.text);
+    } catch (error) {
+      if (error instanceof ChatProviderError) throw error;
+      if (error instanceof SyntaxError) throw new ChatProviderError('PROVIDER_INVALID');
+      // Transport failures never include provider messages, keys, or full prompts in logs/errors.
+      throw new ChatProviderError('PROVIDER_FAILED');
+    }
+    const parsed = vectorResult.safeParse(rawResult);
+    if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
+    const result = parsed.data;
+    const cards = await hydrateRecommendations(result.recommendations.map((candidate, index) => ({
+      rankPosition: candidate.rankPosition ?? index + 1,
+      gameTitle: candidate.gameTitle,
+      gameGenre: candidate.gameGenre ?? null,
+      matchRationale: candidate.matchRationale ?? undefined,
+      sessionLength: candidate.sessionLength ?? undefined,
+      platforms: candidate.platforms,
+    })), {
+      // Incognito requests are not recorded in the Recent Recommendations history, matching the stateless endpoint.
+      userId: input.ignoreUserPreferences ? null : input.ownerUserId,
+      preferredDifficulty: context.preferences.preferredDifficulty,
+      effectiveFilter: context.effectiveFilter,
+      lookupTimeoutMs: RAWG_LOOKUP_TIMEOUT_MS,
+      databaseTimeoutMs: DATABASE_TIMEOUT_MS,
+      parallelLookups: true,
+    }, { ...deps.hydration, warn: () => { /* Never log provider/RAWG errors that may echo user text. */ } });
+    const recommendations: ChatRecommendationSnapshot[] = [];
+    for (const card of cards.sort((x, y) => x.rankPosition - y.rankPosition)) {
+      const snapshot = snapshotFromHydrated(card);
+      if (snapshot) recommendations.push(snapshot);
+    }
+    const response = providerReply.safeParse({ reply: result.reply, recommendations });
+    if (!response.success) throw new ChatProviderError('PROVIDER_INVALID');
+    return response.data;
+  };
+}

@@ -1,3 +1,4 @@
+// backend/src/services/rawgService.ts
 import { getGameDifficulty } from './difficultyService';
 
 // IGDB is the primary metadata provider; RAWG is the fallback (see gameMetadata.ts).

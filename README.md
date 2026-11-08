@@ -72,6 +72,16 @@ npm run dev
 
 The server starts on **http://localhost:5000** with hot reloading.
 
+#### Database TLS (required)
+
+When filling in `.env`, provide your MySQL credentials, GEMINI_API_KEY, and Firebase service account details. Set `DATABASE_CA_PATH` to an absolute path to the trusted **public CA certificate/bundle** for that database server, for example `/absolute/path/to/trusted-ca-bundle.pem` (replace the placeholder).
+
+Obtain the CA from your database provider's authenticated connection instructions or your database administrator through a trusted channel. For a publicly trusted server, use the provider-recommended system CA bundle; for a local/private-CA server, use your administrator's CA and configure the server for TLS. `DATABASE_HOST` must match the server certificate's DNS name or IP SAN. Do not use a private key, an unverified certificate copied from a failing connection, or disable certificate/hostname verification.
+
+`DATABASE_CA_PATH` is now mandatory for **every backend environment**, including existing teammate and deployment configurations. Missing, unreadable or empty CA files stop startup; untrusted certificates and hostname mismatches reject connections. Provision the CA file on each machine/deployment before starting this version; a developer's local path is not portable. Keep `.env`, passwords, service-account keys and local certificate files out of Git. This setup does not change or initialize any database; select only your approved target and restricted account. Backend test runs use mocks and do not require a live database.
+
+Run chat regressions from `backend` with `npm run test:chat`. Frontend test scripts also use the existing backend `tsx` development dependency, so install both projects' dependencies before running frontend tests.
+
 #### Database migrations
 
 Schema changes live in `backend/database/migrations/` as numbered files. Each database records which ones it has in a `schema_migrations` table, so you never need to track this by hand:

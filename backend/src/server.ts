@@ -11,6 +11,7 @@ import pool from './config/dbConn';
 import { authRouter } from './routes/auth';
 import { libraryRouter } from './routes/library';
 import { preferencesRouter } from './routes/preferences';
+import { chatRouter } from './routes/chat';
 import { loadDifficultyData } from './services/difficultyService';
 import { createReviewRouter } from './routes/reviewRouter';
 import { reviewService } from './services/reviewService';
@@ -27,6 +28,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/recommendations', recommendationsRouter);
 app.use('/api/preferences', preferencesRouter);
+app.use('/api/chat', chatRouter);
 app.use(
   '/api/reviews',
   createReviewRouter(authenticateUser, userService(pool), reviewService(pool))

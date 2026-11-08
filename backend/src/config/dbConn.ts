@@ -3,6 +3,17 @@
  */
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { readFileSync } from 'node:fs';
+
+const caPath = process.env.DATABASE_CA_PATH;
+if (!caPath) throw new Error('DATABASE_CA_PATH is required for verified database TLS.');
+let ca: Buffer;
+try {
+  ca = readFileSync(caPath);
+  if (!ca.length) throw new Error();
+} catch {
+  throw new Error('Database TLS CA file could not be loaded.');
+}
 
 /** Initialize the SQL connection - if environment vars not set, fallback to defaults */
 export const pool = mysql.createPool({
@@ -15,8 +26,10 @@ export const pool = mysql.createPool({
   connectionLimit: 10,
   queueLimit: 0,
   ssl: {
-      rejectUnauthorized: false, // <-- REQUIRED for remote Cloud SQL connections
-    },
+    ca,
+    rejectUnauthorized: true,
+    verifyIdentity: true,
+  },
 });
 
 // Export the pool object

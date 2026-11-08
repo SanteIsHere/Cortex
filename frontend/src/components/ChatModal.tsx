@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+// frontend/src/components/ChatModal.tsx
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -14,40 +15,32 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
-import { gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from './CoverArt';
 import { auth } from '../services/firebase';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
-export interface GameRecommendation {
-  gameId: number | null;
-  rankPosition?: number;
-  external_api_id?: string | null;
-  api_source?: 'igdb' | 'rawg';
-  title: string;
-  rating: number;
-  sessionLength: string;
-  platforms: string[];
-  matchRationale: string;
-  description?: string;
-  genre?: string;
-  coverUrl?: string;
-  difficulty?: string | null;
-  playtime?: number | null;
-}
-
-export interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  timestamp: Date;
-  recommendations?: GameRecommendation[];
-}
+export type { GameRecommendation, ChatMessage } from '../types/chat';
+import type { GameRecommendation, ChatMessage } from '../types/chat';
+import { usePersistentChat } from '../hooks/usePersistentChat';
+import { chatCanSend } from '../services/persistentChat';
+import { persistentMessage, canSaveRecommendation, libraryPayload, chatDifficultyLabel } from '../services/chatPresentation';
+import { sendGuestChat } from '../services/guestChat';
+import { RequestInterrupted, RequestScope } from '../services/boundedRequest';
+import type { GuestSaveIntent } from '../services/guestSaveIntent';
+import { confirmGuestLibrarySave } from '../services/guestLibrarySave';
+import { ChatScrollPolicy } from '../services/chatScroll';
+import { freshChatToken, isCurrentChatUser } from '../services/chatAuth';
 
 export interface ChatScreenProps {
   authToken?: string | null;
+  authUid?: string | null;
+  authRestoring?: boolean;
+  loginRevision?: number;
+  guestSaveIntent?: GuestSaveIntent | null;
+  onGuestSaveRequested?: (card: GameRecommendation) => void;
+  onDismissGuestSave?: (id: string) => void;
   visible: boolean;
   onNavigateBack?: () => void;
   onRequireAuth?: () => void;
@@ -69,6 +62,11 @@ const createWelcomeMessage = (): ChatMessage => ({
 });
 
 function resolveDifficultyBadge(difficulty?: string | null) {
+  const badge = resolveBaseDifficultyBadge(difficulty);
+  return { ...badge, label: chatDifficultyLabel(difficulty, badge.label) ?? badge.label };
+}
+
+function resolveBaseDifficultyBadge(difficulty?: string | null) {
   const norm = (difficulty || 'Medium').toLowerCase();
   if (norm.includes('easy') || norm.includes('simple')) {
     return {
@@ -94,18 +92,57 @@ function resolveDifficultyBadge(difficulty?: string | null) {
   };
 }
 
+interface BannerAction { label: string; onPress: () => void; disabled?: boolean; primary?: boolean }
+
+function Banner({ text, tone = 'info', actions = [] }: { text: string; tone?: 'info' | 'warning' | 'danger'; actions?: BannerAction[] }) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.banner, tone === 'warning' && styles.bannerWarning, tone === 'danger' && styles.bannerDanger]}
+    >
+      <Text style={styles.bannerText}>{text}</Text>
+      {actions.length > 0 && (
+        <View style={styles.bannerActions}>
+          {actions.map((action) => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              disabled={action.disabled}
+              onPress={action.onPress}
+              style={({ hovered }: any) => [
+                styles.bannerBtn,
+                action.primary && styles.bannerBtnPrimary,
+                hovered && !action.disabled && (action.primary ? styles.bannerBtnPrimaryHover : styles.bannerBtnHover),
+                action.disabled && styles.bannerBtnDisabled,
+              ]}
+            >
+              <Text style={[styles.bannerBtnText, action.primary && styles.bannerBtnTextPrimary]}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export default function ChatModal({
   authToken,
+  authUid = null,
+  authRestoring = false,
+  loginRevision = 0,
+  guestSaveIntent = null,
+  onGuestSaveRequested,
+  onDismissGuestSave,
   onClose,
   onNavigateBack,
   visible,
   onRequireAuth,
   initialConstraint,
 }: ChatScreenProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([createWelcomeMessage()]);
+  const [guestMessages, setMessages] = useState<ChatMessage[]>([createWelcomeMessage()]);
   const [inputText, setInputText] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string | null>(initialConstraint || null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [guestLoading, setIsLoading] = useState<boolean>(false);
   const [savedGameIds, setSavedGameIds] = useState<StringSet>(() => new Set());
   const [savedInternalIds, setSavedInternalIds] = useState<InternalIdMap>(() => new Map());
   const [savingGameIds, setSavingGameIds] = useState<StringSet>(() => new Set());
@@ -114,8 +151,152 @@ export default function ChatModal({
   const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
 
+  const { controller, state: chat } = usePersistentChat(authUid, visible && !authRestoring, loginRevision);
+  // If saved chats can't be loaded (and it isn't an auth problem), Vector keeps working
+  // through the stateless endpoint instead of leaving the user with a dead chat.
+  const savedChatUnavailable = Boolean(authUid) && !authRestoring && !chat.loading && !chat.accountVerified && !!chat.error && !chat.fatal;
+  const persistent = Boolean(authUid || authToken) && !savedChatUnavailable;
+  const accountReady = chat.accountVerified || savedChatUnavailable;
+  const savedWelcome = useMemo(createWelcomeMessage, [chat.active?.conversationId]);
+  const savedMessages = chat.messages.map(persistentMessage);
+  // Like guest chat, the greeting sits at the top of the thread once its first page is loaded.
+  const messages = persistent
+    ? (chat.loading ? savedMessages : chat.nextBeforeTurn ? savedMessages : [savedWelcome, ...savedMessages])
+    : guestMessages;
+  const isLoading = persistent ? chat.loading || chat.busy : guestLoading;
+  const newChatDisabled = authRestoring || (persistent && (chat.loading || chat.busy || chat.fatal || (!chat.active && !chat.messages.length)));
+  // The saved thread shows its own pending bubble once the server accepts the turn; before that, show a typing row.
+  const awaitingReply = persistent && !!chat.pending && chat.pending.status !== 'failed' && !chat.pending.exhausted &&
+    !chat.error && messages[messages.length - 1]?.sender === 'user';
+  const sendEnabled = !authRestoring && (persistent ? !!controller && chatCanSend(chat) : !guestLoading);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const identity = useRef(0);
+  const guestAbort = useRef<AbortController | null>(null);
+  const guestSaveRequests = useRef(new RequestScope());
+  useEffect(() => {
+    identity.current++; guestAbort.current?.abort();
+    setMessages([createWelcomeMessage()]); setIsLoading(false); setInputText('');
+    setSelectedFilter(initialConstraint || null); setSavedGameIds(new Set());
+    setSavedInternalIds(new Map()); setSavingGameIds(new Set()); setSelectedGameForModal(null);
+    setShowHistory(false); setConfirmDelete(false); setLibraryError(null); setIncognitoMode(false);
+    return () => { identity.current++; guestAbort.current?.abort(); guestSaveRequests.current.cancel(); };
+  }, [authUid]);
+  useEffect(() => { setSelectedGameForModal(null); setConfirmDelete(false); setInputText(''); }, [chat.active?.conversationId]);
   const flatListRef = useRef<FlatList>(null);
+  const scroll = useRef(new ChatScrollPolicy());
+  const threadKey = persistent ? chat.active?.conversationId ?? 'saved-empty' : 'guest';
+  const firstMessageId = messages[0]?.id;
+  const latest = messages[messages.length - 1];
+  const scrollThread = useRef(''), scrollLast = useRef('');
+  // Virtualized rows/spacers can change total height independently of the visible row.
+  // Keep a real row anchor on web; native continues using the measured-height policy.
+  const webAnchor = useRef<{ id: string; top: number; seeks: number } | null>(null);
+  const webScrollNode = (): HTMLElement | null => Platform.OS === 'web' ? flatListRef.current?.getScrollableNode() ?? null : null;
+  const contentHeight = useRef(0);
+  const scrollFrame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
+  const scheduleScroll = () => {
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      const action = scroll.current.onSize(contentHeight.current);
+      // Use the measured boundary, not FlatList's estimate of variable-height rows.
+      const node = webScrollNode(), anchor = webAnchor.current;
+      const row = anchor && node ? document.getElementById(anchor.id) : null;
+      if (row && node && node.contains(row)) {
+        anchor!.seeks = 0;
+        const delta = row.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor!.top;
+        if (Math.abs(delta) > 0.5) flatListRef.current?.scrollToOffset({ offset: node.scrollTop + delta, animated: false });
+      } else if (anchor && node && anchor.seeks++ < 16) {
+        // Prepending may temporarily unmount the anchor. Seek its new index to
+        // materialize it, then correct with actual geometry on a later frame.
+        const index = messages.findIndex(message => `vector-message-${message.id}` === anchor.id);
+        if (index >= 0) flatListRef.current?.scrollToIndex({ index, animated: false, viewOffset: anchor.top });
+        scheduleScroll();
+      } else if (action?.kind === 'bottom') flatListRef.current?.scrollToOffset({ offset: node?.scrollHeight ?? contentHeight.current, animated: false });
+      else if (action?.kind === 'offset') flatListRef.current?.scrollToOffset({ offset: action.offset, animated: false });
+    });
+  };
+  useLayoutEffect(() => {
+    const lastSignature = latest ? `${latest.id}:${latest.status ?? ''}:${latest.text}` : '';
+    if (scrollThread.current !== threadKey || scrollLast.current !== lastSignature) webAnchor.current = null;
+    scroll.current.update(threadKey, messages);
+    scrollThread.current = threadKey; scrollLast.current = lastSignature;
+    scheduleScroll();
+  }, [threadKey, firstMessageId, latest?.id, latest?.status, latest?.text]);
+  useEffect(() => () => { if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current); }, []);
+  useEffect(() => {
+    const node = webScrollNode();
+    if (!node) return;
+    const release = () => { webAnchor.current = null; scroll.current.onUserScroll(); };
+    node.addEventListener('wheel', release, { passive: true });
+    node.addEventListener('touchstart', release, { passive: true });
+    node.addEventListener('pointerdown', release, { passive: true });
+    node.addEventListener('keydown', release);
+    return () => { node.removeEventListener('wheel', release); node.removeEventListener('touchstart', release); node.removeEventListener('pointerdown', release); node.removeEventListener('keydown', release); };
+  }, [threadKey]);
+  const loadOlderMessages = async () => {
+    if (!controller || chat.busy) return;
+    const node = webScrollNode();
+    if (node) {
+      const box = node.getBoundingClientRect();
+      const row = Array.from(node.querySelectorAll<HTMLElement>('[id^="vector-message-"]')).find(row => {
+        const rect = row.getBoundingClientRect(); return rect.bottom > box.top && rect.top < box.bottom;
+      });
+      webAnchor.current = row ? { id: row.id, top: row.getBoundingClientRect().top - box.top, seeks: 0 } : null;
+    }
+    scroll.current.beginPrepend();
+    const before = controller.getSnapshot().messages[0]?.messageId;
+    await controller.olderMessages();
+    if (controller.getSnapshot().messages[0]?.messageId === before) { scroll.current.cancelPrepend(); webAnchor.current = null; }
+  };
+  const [confirmingGuestSave, setConfirmingGuestSave] = useState(false);
+  const guestSaveBusy = useRef(false);
+  const libraryVersion = useRef(0);
+  const confirmGuestSave = async () => {
+    if (!guestSaveIntent || guestSaveIntent.ownerUid !== authUid || !authUid || guestSaveBusy.current ||
+      authRestoring || !accountReady || chat.fatal) return;
+    const epoch = identity.current, intent = guestSaveIntent;
+    const attempt = guestSaveRequests.current.begin();
+    ++libraryVersion.current; guestSaveBusy.current = true; setConfirmingGuestSave(true); setLibraryError(null);
+    try {
+      const result = await confirmGuestLibrarySave(intent, authUid,
+        process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api', () => freshChatToken(authUid),
+        () => epoch === identity.current && guestSaveRequests.current.current(attempt) && isCurrentChatUser(authUid),
+        undefined, { signal: attempt.signal });
+      if (epoch !== identity.current || !guestSaveRequests.current.current(attempt)) return;
+      const externalId = intent.card.external_api_id!;
+      setSavedGameIds(ids => new Set(ids).add(externalId));
+      if (result.gameId) setSavedInternalIds(ids => new Map(ids).set(externalId, result.gameId!));
+      onDismissGuestSave?.(intent.id);
+    } catch (error) {
+      if (epoch === identity.current && guestSaveRequests.current.current(attempt)) setLibraryError(error instanceof RequestInterrupted
+        ? 'Library save timed out. It may have completed. Confirm Save again to check Library before retrying.'
+        : 'Could not confirm the Library save. Check Library before trying again.');
+    } finally {
+      if (guestSaveRequests.current.finish(attempt) && epoch === identity.current) { guestSaveBusy.current = false; setConfirmingGuestSave(false); }
+    }
+  };
+
+  const cancelGuestSave = () => {
+    if (guestSaveRequests.current.cancel()) {
+      guestSaveBusy.current = false; setConfirmingGuestSave(false);
+      setLibraryError('Save canceled. A request already sent may still complete; check Library before saving again.');
+    }
+    if (guestSaveIntent) onDismissGuestSave?.(guestSaveIntent.id);
+  };
+  useEffect(() => {
+    if (!visible && guestSaveRequests.current.cancel()) {
+      guestSaveBusy.current = false; setConfirmingGuestSave(false);
+      setLibraryError('Save interrupted. Check Library or confirm again to verify its outcome.');
+    }
+  }, [visible]);
+
+
   const handleClose = onClose || onNavigateBack || (() => {});
+  const historyDate = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   const getUserInitial = (): string => {
     try {
@@ -130,16 +311,22 @@ export default function ChatModal({
   };
 
   useEffect(() => {
-    if (!authToken || !visible) return;
+    // The legacy Library route can provision users. Never call it for an unverified/rejected chat account.
+    if (!authUid || !visible || authRestoring || !accountReady || chat.fatal) return;
+    const epoch = identity.current;
+    const abort = new AbortController();
+    const version = libraryVersion.current;
 
     const fetchUserLibrary = async () => {
       try {
         const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const token = await freshChatToken(authUid);
         const res = await fetch(`${baseUrl}/library`, {
-          headers: { Authorization: `Bearer ${authToken}` },
+          signal: abort.signal, headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
           const data = await res.json();
+          if (epoch !== identity.current || abort.signal.aborted || version !== libraryVersion.current) return;
           const lib: any[] = data.library || [];
           const extSet = new Set<string>();
           const idMap = new Map<string, number>();
@@ -148,31 +335,38 @@ export default function ChatModal({
               extSet.add(String(g.external_api_id));
               idMap.set(String(g.external_api_id), g.game_id);
             }
-            if (g.game_id) {
-              extSet.add(String(g.game_id));
-              idMap.set(String(g.game_id), g.game_id);
-            }
+
           }
           setSavedGameIds(extSet);
           setSavedInternalIds(idMap);
         }
       } catch (err) {
-        console.warn('[ChatModal] Could not fetch user library:', err);
+        // Chat remains usable when the optional Library status lookup is unavailable.
       }
     };
 
-    fetchUserLibrary();
-  }, [authToken, visible]);
+    void fetchUserLibrary();
+    return () => abort.abort();
+  }, [authUid, visible, authRestoring, accountReady, chat.fatal]);
 
   const handleClearChat = () => {
+    identity.current++; guestAbort.current?.abort(); setIsLoading(false);
     setMessages([createWelcomeMessage()]);
     setInputText('');
     setSelectedFilter(null);
   };
 
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string, filterOverride = selectedFilter) => {
     const query = (textToSend || inputText).trim();
-    if (!query || isLoading) return;
+    if (!query || !sendEnabled) return;
+    if (persistent) {
+      setInputText('');
+      const started = await controller?.send(query, filterOverride, incognitoMode);
+      if (!started) setInputText((current) => current || query);
+      return;
+    }
+    const epoch = identity.current;
+    const abort = new AbortController(); guestAbort.current = abort;
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -187,58 +381,14 @@ export default function ChatModal({
 
     try {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-      const endpoint = `${baseUrl}/recommendations/chat`;
-
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          message: query,
-          filter: selectedFilter || undefined,
-          ignoreUserPreferences: incognitoMode,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('SERVER_COMMUNICATION_ERROR');
-      }
-
-      const data = await response.json();
-      const rawRecs: any[] = Array.isArray(data.recommendations)
-        ? data.recommendations
-        : data.recommendation
-        ? [data.recommendation]
-        : [];
-
-      const parsedRecs: GameRecommendation[] = rawRecs.map((r: any, idx: number) => ({
-        gameId: r.gameId ?? null,
-        rankPosition: r.rankPosition ?? idx + 1,
-        external_api_id: r.external_api_id ?? (r.gameId ? String(r.gameId) : null),
-        title: r.title ?? 'Suggested Game',
-        rating: typeof r.rating === 'number' ? r.rating : 4.5,
-        sessionLength: r.sessionLength ?? (selectedFilter || 'Flexible'),
-        platforms: Array.isArray(r.platforms) ? r.platforms : ['PC'],
-        matchRationale: r.matchRationale ?? 'Selected based on your preferences.',
-        description: r.description,
-        genre: r.genre,
-        coverUrl: r.coverUrl,
-        difficulty: r.difficulty || 'Medium',
-        playtime: typeof r.playtime === 'number' ? r.playtime : null,
-      }));
-
-      const aiMessage: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        sender: 'assistant',
-        text: data.reply || 'Here are ranked recommendations tailored for you:',
-        timestamp: new Date(),
-        recommendations: parsedRecs.length > 0 ? parsedRecs : undefined,
-      };
+      const options = authUid ? { token: await freshChatToken(authUid), ignoreUserPreferences: incognitoMode } : {};
+      if (epoch !== identity.current || abort.signal.aborted) return;
+      const aiMessage = await sendGuestChat(baseUrl, query, filterOverride, abort.signal, fetch, options);
+      if (epoch !== identity.current || abort.signal.aborted) return;
 
       setMessages((prev) => [...prev, aiMessage]);
     } catch {
+      if (epoch !== identity.current || abort.signal.aborted) return;
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
@@ -247,38 +397,45 @@ export default function ChatModal({
       };
       setMessages((prev) => [...prev, errorMessage]);
     } finally {
+      if (epoch !== identity.current || abort.signal.aborted) return;
       setIsLoading(false);
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
     }
   };
 
   const handleSaveToggle = async (rec: GameRecommendation) => {
-    const gameIdentifier = rec.external_api_id || (rec.gameId ? String(rec.gameId) : null);
-    if (!gameIdentifier) return;
-
-    if (!authToken) {
-      if (onRequireAuth) onRequireAuth();
+    const gameIdentifier = canSaveRecommendation(rec) ? rec.external_api_id! : null;
+    if (!gameIdentifier) {
+      console.warn('[ChatModal] Game has no identifier to save.');
       return;
     }
 
-    if (savingGameIds.has(gameIdentifier)) return;
+    if (!authUid) {
+      if (onGuestSaveRequested) onGuestSaveRequested(rec);
+      else if (onRequireAuth) onRequireAuth();
+      return;
+    }
 
-    setSavingGameIds((prev: StringSet) => new Set(prev).add(gameIdentifier));
+    if (authRestoring || !accountReady || chat.fatal || confirmingGuestSave || savingGameIds.has(gameIdentifier)) return;
+
+    ++libraryVersion.current;
+    setSavingGameIds((prev) => new Set(prev).add(gameIdentifier));
     const isCurrentlySaved = savedGameIds.has(gameIdentifier);
     const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
+    const epoch = identity.current;
     try {
+      const token = await freshChatToken(authUid);
+      if (epoch !== identity.current) return;
       if (isCurrentlySaved) {
         const internalId = savedInternalIds.get(gameIdentifier) || rec.gameId;
         if (!internalId) return;
         const response = await fetch(`${baseUrl}/library/${internalId}`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${authToken}` },
+          headers: { Authorization: `Bearer ${token}` },
         });
         if (!response.ok) throw new Error(`Library removal failed (${response.status})`);
-        setSavedGameIds((prev: StringSet) => {
+        if (epoch !== identity.current) return;
+        setSavedGameIds((prev) => {
           const updated = new Set(prev);
           updated.delete(gameIdentifier);
           return updated;
@@ -288,47 +445,30 @@ export default function ChatModal({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
+            Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            status: 'backlog',
-            game: {
-              id: gameIdentifier,
-              api_source: gameSource(rec),
-              name: rec.title,
-              description_raw: rec.description || rec.matchRationale,
-              background_image: rec.coverUrl || null,
-              cover_image_url: rec.coverUrl || null,
-              difficulty: rec.difficulty || 'Medium',
-              playtime: rec.playtime || null,
-              rawg_rating: rec.rating || null,
-              rating: rec.rating || null,
-              genres: rec.genre ? [{ name: rec.genre }] : [{ name: 'Action' }],
-              platforms: (rec.platforms || ['PC']).map((p) => ({ platform: { name: p } })),
-            },
-          }),
+          body: JSON.stringify(libraryPayload(rec)),
         });
 
         if (!response.ok) throw new Error(`Library save failed (${response.status})`);
         const saved = await response.json();
+        if (epoch !== identity.current) return;
         const createdId = saved.game_id || rec.gameId;
         if (createdId) {
-          setSavedInternalIds((prev: InternalIdMap) => {
-            const next = new Map(prev);
-            next.set(gameIdentifier, createdId);
-            return next;
-          });
+          setSavedInternalIds((prev) => new Map(prev).set(gameIdentifier, createdId));
         }
-        setSavedGameIds((prev: StringSet) => {
+        if (epoch !== identity.current) return;
+        setSavedGameIds((prev) => {
           const updated = new Set(prev);
           updated.add(gameIdentifier);
           return updated;
         });
       }
     } catch (err) {
-      console.error('[ChatModal] Failed to toggle library game:', err);
+      if (epoch === identity.current) setLibraryError('Could not update Library. Please try again.');
     } finally {
-      setSavingGameIds((prev: StringSet) => {
+      if (epoch !== identity.current) return;
+      setSavingGameIds((prev) => {
         const updated = new Set(prev);
         updated.delete(gameIdentifier);
         return updated;
@@ -337,7 +477,8 @@ export default function ChatModal({
   };
 
   const renderSingleRecCard = (rec: GameRecommendation) => {
-    const recKey = rec.external_api_id || (rec.gameId ? String(rec.gameId) : '');
+    const recKey = rec.external_api_id || '';
+    const saveable = canSaveRecommendation(rec);
     const isSaved = Boolean(recKey && savedGameIds.has(recKey));
     const isSaving = Boolean(recKey && savingGameIds.has(recKey));
     const diffBadge = rec.difficulty ? resolveDifficultyBadge(rec.difficulty) : null;
@@ -364,12 +505,12 @@ export default function ChatModal({
             {rec.title}
           </Text>
           <Text style={styles.cardRating}>
-            {rec.rating ? `★ ${Number(rec.rating).toFixed(1)} / 5` : '★ Unrated'}
+            {rec.rating ? `★ ${Number(rec.rating).toFixed(1)} / 5` : 'Rating unavailable'}
           </Text>
         </View>
 
         <View style={styles.cardMetaRow}>
-          <Text style={styles.cardTag}>⏱ {rec.sessionLength}</Text>
+          <Text style={styles.cardTag}>⏱ {rec.sessionLength || 'Session length unknown'}</Text>
 
           {diffBadge && (
             <View style={[styles.cardTag, diffBadge.style]}>
@@ -379,12 +520,12 @@ export default function ChatModal({
             </View>
           )}
 
-          <Text style={styles.cardTag}>{rec.platforms.join(', ')}</Text>
+          <Text style={styles.cardTag}>{rec.platforms.join(', ') || 'Platforms unavailable'}</Text>
         </View>
 
         <Text style={styles.cardRationale}>
           <Text style={styles.rationaleLabel}>Why this is a good fit: </Text>
-          {rec.matchRationale}
+          {rec.matchRationale || 'Match details unavailable.'}
         </Text>
 
         <View style={styles.cardActions}>
@@ -407,9 +548,11 @@ export default function ChatModal({
               styles.cardBtn,
               isSaved ? styles.savedBtn : styles.saveBtn,
               hovered && (isSaved ? styles.savedBtnHover : styles.saveBtnHover),
-              isSaving && styles.cardBtnPending,
+              (!saveable || isSaving) && styles.cardBtnPending,
             ]}
-            disabled={isSaving}
+            disabled={isSaving || !saveable || (!!authUid && (authRestoring || !accountReady || chat.fatal || confirmingGuestSave))}
+            accessibilityRole="button"
+            accessibilityLabel={saveable ? (isSaved ? 'Remove from Library' : 'Save to Library') : 'Save unavailable: no RAWG identifier'}
             onPress={(e: any) => {
               e?.stopPropagation?.();
               handleSaveToggle(rec);
@@ -419,7 +562,7 @@ export default function ChatModal({
               <ActivityIndicator size="small" color={colors.white} />
             ) : (
               <Text style={[styles.saveBtnText, isSaved && styles.savedBtnText]}>
-                {isSaved ? '✓ Saved' : '+ Library'}
+                {!saveable ? 'Unavailable' : isSaved ? '✓ Saved' : '+ Library'}
               </Text>
             )}
           </Pressable>
@@ -432,7 +575,7 @@ export default function ChatModal({
     const isUser = item.sender === 'user';
 
     return (
-      <View style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
+      <View nativeID={`vector-message-${item.id}`} onLayout={scheduleScroll} style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
         {!isUser && (
           <View style={styles.assistantAvatarCircle}>
             <View style={styles.assistantCoreDot} />
@@ -498,7 +641,7 @@ export default function ChatModal({
                   <View>
                     <Text style={styles.headerTitle}>Vector</Text>
                     <Text style={styles.headerSub}>
-                      {incognitoMode ? 'Incognito Mode' : 'Profile Mode'}
+                      {(savedChatUnavailable ? 'Not saved · ' : '') + (incognitoMode ? 'Incognito Mode' : 'Profile Mode')}
                     </Text>
                   </View>
                 </View>
@@ -536,13 +679,17 @@ export default function ChatModal({
                     <Text style={styles.actionIconBtnText}>{isFullScreen ? '❐' : '⛶'}</Text>
                   </Pressable>
 
-                  <Pressable
-                    style={({ hovered }: any) => [styles.clearBtn, hovered && styles.clearBtnHover]}
-                    onPress={handleClearChat}
-                    accessibilityLabel="Clear chat conversation"
-                  >
-                    <Text style={styles.clearBtnText}>Clear</Text>
-                  </Pressable>
+                  {!persistent && (
+                    <Pressable
+                      style={({ hovered }: any) => [styles.headerPill, hovered && styles.headerPillHover]}
+                      accessibilityRole="button"
+                      disabled={authRestoring}
+                      onPress={handleClearChat}
+                      accessibilityLabel="Clear chat conversation"
+                    >
+                      <Text style={styles.headerPillText}>Clear</Text>
+                    </Pressable>
+                  )}
 
                   <Pressable
                     style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
@@ -554,16 +701,204 @@ export default function ChatModal({
                 </View>
               </View>
 
+              {persistent && (
+                <View style={styles.conversationBar}>
+                  <Text style={styles.conversationTitle} numberOfLines={1}>
+                    {chat.active?.title || 'New chat'}
+                  </Text>
+                  <View style={styles.conversationActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Conversation history"
+                      disabled={authRestoring}
+                      accessibilityState={{ expanded: showHistory }}
+                      style={({ hovered }: any) => [
+                        styles.headerPill,
+                        showHistory && styles.headerPillActive,
+                        hovered && styles.headerPillHover,
+                      ]}
+                      onPress={() => { setShowHistory(!showHistory); setConfirmDelete(false); }}
+                    >
+                      <Text style={[styles.headerPillText, showHistory && styles.headerPillTextActive]}>History</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ hovered }: any) => [
+                        styles.headerPill,
+                        hovered && !newChatDisabled && styles.headerPillHover,
+                        newChatDisabled && styles.headerPillDisabled,
+                      ]}
+                      accessibilityRole="button"
+                      disabled={newChatDisabled}
+                      onPress={() => { setShowHistory(false); setConfirmDelete(false); controller?.newChat(); }}
+                      accessibilityLabel="Start a new chat"
+                    >
+                      <Text style={styles.headerPillText}>New Chat</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+
+              {persistent && showHistory && (
+                <View style={styles.historyPanel} accessibilityLabel="Saved conversations">
+                  <Text style={styles.historyHeading}>Recent chats</Text>
+                  <ScrollView style={styles.historyList}>
+                    {chat.conversations.length === 0 ? (
+                      <Text style={styles.historyEmpty}>
+                        No saved chats yet. Ask Vector something below and the conversation will show up here.
+                      </Text>
+                    ) : (
+                      chat.conversations.map((conversation) => {
+                        const isActive = conversation.conversationId === chat.active?.conversationId;
+                        return (
+                          <View key={conversation.conversationId} style={styles.historyRow}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isActive }}
+                              disabled={authRestoring}
+                              style={({ hovered }: any) => [
+                                styles.historyItem,
+                                isActive && styles.historyItemActive,
+                                hovered && !isActive && styles.historyItemHover,
+                              ]}
+                              onPress={() => {
+                                setShowHistory(false);
+                                if (!isActive) void controller?.open(conversation.conversationId);
+                              }}
+                            >
+                              <Text style={[styles.historyTitle, isActive && styles.historyTitleActive]} numberOfLines={1}>
+                                {conversation.title}
+                              </Text>
+                              <Text style={styles.historyMeta}>{historyDate(conversation.updatedAt)}</Text>
+                            </Pressable>
+                            {isActive && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Delete this conversation"
+                                disabled={authRestoring || chat.busy || chat.loading || chat.fatal}
+                                style={({ hovered }: any) => [styles.deleteBtn, hovered && styles.deleteBtnHover]}
+                                onPress={() => setConfirmDelete(true)}
+                              >
+                                <Text style={styles.deleteBtnText}>Delete</Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        );
+                      })
+                    )}
+                    {!!chat.nextCursor && (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={authRestoring || chat.busy}
+                        style={({ hovered }: any) => [styles.historyMore, hovered && styles.historyItemHover]}
+                        onPress={() => void controller?.moreConversations()}
+                      >
+                        <Text style={styles.historyMoreText}>Load older chats</Text>
+                      </Pressable>
+                    )}
+                  </ScrollView>
+                  {confirmDelete && (
+                    <Banner
+                      tone="danger"
+                      text="Delete this conversation permanently?"
+                      actions={[
+                        { label: 'Delete', onPress: () => { setConfirmDelete(false); setShowHistory(false); void controller?.deleteActive(); } },
+                        { label: 'Cancel', onPress: () => setConfirmDelete(false) },
+                      ]}
+                    />
+                  )}
+                </View>
+              )}
+
+              {authRestoring && <Banner text="Restoring your session…" />}
+              {!!authUid && !controller && (
+                <Banner tone="warning" text="Your account could not be identified. Sign in again to use saved chats."
+                  actions={onRequireAuth ? [{ label: 'Sign in', onPress: onRequireAuth }] : []} />
+              )}
+              {chat.fatal && chat.error && (
+                <Banner tone="warning" text={chat.error}
+                  actions={onRequireAuth ? [{ label: 'Sign in', onPress: onRequireAuth }] : []} />
+              )}
+              {savedChatUnavailable && (
+                <Banner tone="warning"
+                  text="Saved chats couldn't be loaded, so this conversation won't be saved. You can keep chatting."
+                  actions={[{ label: 'Try again', onPress: () => void controller?.start() }]} />
+              )}
+              {persistent && !chat.fatal && !chat.pending && chat.error && (
+                <Banner tone="warning" text={chat.error}
+                  actions={[{ label: 'Reload', disabled: chat.busy || chat.loading, onPress: () => void controller?.start() }]} />
+              )}
+              {libraryError && (
+                <Banner tone="warning" text={libraryError} actions={[{ label: 'Dismiss', onPress: () => setLibraryError(null) }]} />
+              )}
+              {guestSaveIntent?.ownerUid === authUid && authUid && (
+                <Banner
+                  text={`Save ${guestSaveIntent.card.title} to your Library?`}
+                  actions={[
+                    { label: confirmingGuestSave ? 'Saving…' : 'Confirm Save', primary: true,
+                      disabled: confirmingGuestSave || authRestoring || !accountReady || chat.fatal, onPress: () => void confirmGuestSave() },
+                    { label: 'Cancel', onPress: cancelGuestSave },
+                  ]}
+                />
+              )}
+              {persistent && chat.loading && (
+                <ActivityIndicator style={styles.threadSpinner} accessibilityLabel="Loading conversation" color={colors.primaryLight} />
+              )}
+
               <FlatList
+                key={threadKey}
+                testID="vector-chat-messages"
                 ref={flatListRef}
                 data={messages}
                 keyExtractor={(item) => item.id}
+                onScroll={event => scroll.current.onScroll(event.nativeEvent.contentOffset.y, event.nativeEvent.layoutMeasurement.height)}
+                onScrollBeginDrag={() => { webAnchor.current = null; scroll.current.onUserScroll(); }}
+                onScrollToIndexFailed={({ index, averageItemLength }) => {
+                  flatListRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+                }}
+                scrollEventThrottle={16}
+                onContentSizeChange={(_width, height) => {
+                  contentHeight.current = height;
+                  scheduleScroll();
+                }}
                 renderItem={renderMessageItem}
+                ListHeaderComponent={persistent && chat.nextBeforeTurn ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={authRestoring || chat.busy}
+                    style={({ hovered }: any) => [styles.loadEarlierBtn, hovered && styles.headerPillHover]}
+                    onPress={() => void loadOlderMessages()}
+                  >
+                    <Text style={styles.headerPillText}>Load earlier messages</Text>
+                  </Pressable>
+                ) : null}
                 contentContainerStyle={[
                   styles.messageList,
                   isFullScreen && styles.messageListFullScreen,
                 ]}
               />
+
+              {persistent && chat.pending && (chat.pending.status === 'failed' || chat.pending.exhausted || !!chat.error) && (
+                <Banner
+                  tone={chat.pending.status === 'failed' || chat.pending.exhausted ? 'danger' : 'warning'}
+                  text={chat.pending.exhausted
+                    ? "Vector couldn't answer that message after several tries. Send a new message or start a new chat."
+                    : chat.pending.status === 'failed'
+                      ? "Vector couldn't answer that message. Your message is saved, so you can retry it."
+                      : 'Vector is taking longer than usual to confirm that reply.'}
+                  actions={chat.pending.exhausted ? [] : [{
+                    label: chat.pending.status === 'failed' ? 'Retry' : 'Check again',
+                    primary: true,
+                    disabled: authRestoring || chat.busy || chat.fatal,
+                    onPress: () => void controller?.retry(),
+                  }]}
+                />
+              )}
+              {awaitingReply && (
+                <View style={styles.typingRow} accessibilityLiveRegion="polite">
+                  <ActivityIndicator size="small" color={colors.primaryLight} />
+                  <Text style={styles.typingText}>Vector is thinking…</Text>
+                </View>
+              )}
 
               <View style={styles.filterSection}>
                 <FlatList
@@ -579,12 +914,15 @@ export default function ChatModal({
                         style={({ hovered }: any) => [
                           styles.filterChip,
                           isSelected && styles.filterChipActive,
-                          hovered && !isSelected && styles.filterChipHover,
+                          hovered && !isSelected && sendEnabled && styles.filterChipHover,
+                          !sendEnabled && styles.filterChipDisabled,
                         ]}
+                        disabled={!sendEnabled}
+                        accessibilityRole="button"
                         onPress={() => {
                           const next = selectedFilter === item ? null : item;
                           setSelectedFilter(next);
-                          if (next) handleSendMessage(`Looking for something: ${next}`);
+                          if (next) void handleSendMessage(`Looking for something: ${next}`, next);
                         }}
                       >
                         <Text
@@ -606,6 +944,9 @@ export default function ChatModal({
                   style={styles.input}
                   placeholder="Ask Vector for games by playtime or mood..."
                   placeholderTextColor={colors.textSubtle}
+                  editable={sendEnabled}
+                  maxLength={4000}
+                  accessibilityLabel="Message Vector"
                   value={inputText}
                   onChangeText={setInputText}
                   onSubmitEditing={() => handleSendMessage()}
@@ -613,10 +954,10 @@ export default function ChatModal({
                 <TouchableOpacity
                   style={[
                     styles.sendButton,
-                    (!inputText.trim() || isLoading) && styles.sendButtonDisabled,
+                    (!inputText.trim() || !sendEnabled) && styles.sendButtonDisabled,
                   ]}
                   onPress={() => handleSendMessage()}
-                  disabled={!inputText.trim() || isLoading}
+                  disabled={!inputText.trim() || !sendEnabled}
                 >
                   {isLoading ? (
                     <ActivityIndicator color={colors.white} size="small" />
@@ -658,7 +999,7 @@ export default function ChatModal({
                           <Text style={styles.modalRating}>
                             {selectedGameForModal.rating
                               ? `★ ${Number(selectedGameForModal.rating).toFixed(1)} / 5 (Community)`
-                              : '★ Unrated'}
+                              : 'Rating unavailable'}
                           </Text>
                         </View>
 
@@ -680,7 +1021,7 @@ export default function ChatModal({
                           <View style={styles.modalTimeBox}>
                             <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
                             <Text style={[styles.modalTimeBoxVal, { color: colors.accentSky }]}>
-                              {selectedGameForModal.sessionLength}
+                              {selectedGameForModal.sessionLength || 'Unknown'}
                             </Text>
                             <Text style={styles.modalTimeBoxSub}>per sitting</Text>
                           </View>
@@ -694,10 +1035,10 @@ export default function ChatModal({
                         </View>
 
                         <Text style={styles.modalSectionLabel}>Supported Platforms</Text>
-                        <Text style={styles.modalText}>{selectedGameForModal.platforms.join(', ')}</Text>
+                        <Text style={styles.modalText}>{selectedGameForModal.platforms.join(', ') || 'Platforms unavailable'}</Text>
 
                         <Text style={styles.modalSectionLabel}>Why This Game Is A Good Fit For You</Text>
-                        <Text style={styles.modalText}>{selectedGameForModal.matchRationale}</Text>
+                        <Text style={styles.modalText}>{selectedGameForModal.matchRationale || 'Match details unavailable.'}</Text>
 
                         {selectedGameForModal.description ? (
                           <>
@@ -742,6 +1083,132 @@ export default function ChatModal({
 }
 
 const styles = StyleSheet.create({
+  conversationBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  conversationTitle: { flex: 1, color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  conversationActions: { flexDirection: 'row', gap: 8 },
+  headerPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surface,
+    cursor: 'pointer',
+    transitionDuration: '150ms',
+  } as any,
+  headerPillHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  headerPillActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  headerPillDisabled: { opacity: 0.45, cursor: 'default' } as any,
+  headerPillText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
+  headerPillTextActive: { color: colors.white },
+
+  historyPanel: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
+  },
+  historyHeading: {
+    color: colors.textSubtle,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  historyList: { maxHeight: 220 },
+  historyEmpty: { color: colors.textMuted, fontSize: 13, paddingVertical: 8 },
+  historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 2 },
+  historyItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    cursor: 'pointer',
+  } as any,
+  historyItemHover: { backgroundColor: colors.surfaceHover },
+  historyItemActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
+  historyTitle: { flex: 1, color: colors.textBody, fontSize: 13, fontWeight: '600' },
+  historyTitleActive: { color: colors.white },
+  historyMeta: { color: colors.textSubtle, fontSize: 11 },
+  historyMore: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginTop: 4, cursor: 'pointer' } as any,
+  historyMoreText: { color: colors.linkText, fontSize: 12, fontWeight: '600' },
+  deleteBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    cursor: 'pointer',
+  } as any,
+  deleteBtnHover: { backgroundColor: colors.dangerBgHover },
+  deleteBtnText: { color: colors.dangerText, fontSize: 12, fontWeight: '600' },
+
+  banner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: colors.surface,
+  },
+  bannerWarning: { borderColor: colors.warning },
+  bannerDanger: { borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  bannerText: { flexShrink: 1, color: colors.textBody, fontSize: 13 },
+  bannerActions: { flexDirection: 'row', gap: 8 },
+  bannerBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    cursor: 'pointer',
+  } as any,
+  bannerBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
+  bannerBtnPrimary: { backgroundColor: colors.primary, borderColor: colors.primary },
+  bannerBtnPrimaryHover: { backgroundColor: colors.primaryHover },
+  bannerBtnDisabled: { opacity: 0.45, cursor: 'default' } as any,
+  bannerBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
+  bannerBtnTextPrimary: { color: colors.white },
+
+  threadSpinner: { marginTop: 16 },
+  loadEarlierBtn: {
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    marginBottom: 8,
+    cursor: 'pointer',
+  } as any,
+  typingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
+  typingText: { color: colors.textMuted, fontSize: 12, fontStyle: 'italic' },
+  filterChipDisabled: { opacity: 0.45, cursor: 'default' } as any,
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'transparent',

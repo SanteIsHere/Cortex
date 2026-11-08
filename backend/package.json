@@ -8,6 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "test:chat": "tsx --test tests/chat.test.ts tests/chat-turns.test.ts tests/chat-recovery.test.ts tests/chat-vector.test.ts tests/chat-enrichment.test.ts tests/recommendationHydration.test.ts",
     "migrate": "tsx scripts/migrate.ts up",
     "migrate:status": "tsx scripts/migrate.ts status",
     "migrate:baseline": "tsx scripts/migrate.ts baseline",

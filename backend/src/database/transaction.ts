@@ -7,7 +7,9 @@ export async function transaction<T>(pool: Pool, work: (connection: PoolConnecti
     await connection.commit();
     return result;
   } catch (error) {
-    await connection.rollback();
+    // A broken connection can make rollback fail too. Preserve the original failure
+    // so callers can reconcile the commit outcome rather than seeing a cleanup error.
+    try { await connection.rollback(); } catch { /* Original error remains authoritative. */ }
     throw error;
   } finally {
     connection.release();
