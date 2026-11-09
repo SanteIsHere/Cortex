@@ -227,7 +227,7 @@ CREATE TABLE user_game_library (
         ON DELETE CASCADE
 );
 
--- Chat history (also available as migrations/004_chat_history.sql for existing databases).
+-- Migration 004: saved Vector chat history (chat_conversations, chat_messages). Apply with `npm run migrate`.
 -- Status/role validation is enforced by the application; no CHECK enforcement assumed.
 CREATE TABLE chat_conversations (
     conversation_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
