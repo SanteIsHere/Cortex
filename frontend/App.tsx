@@ -1,4 +1,3 @@
-// frontend/App.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -148,61 +147,6 @@ export default function App() {
     setCurrentScreen('home');
   };
 
-  const handleToggleLibrary = async (
-    gameId: number | string,
-    nextSavedState: boolean,
-    gameObj?: any
-  ) => {
-    if (!authToken) {
-      handleOpenLogin();
-      return false;
-    }
-
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
-
-    try {
-      if (!nextSavedState) {
-        const internalId = gameObj?.game_id || gameId;
-        const res = await fetch(`${baseUrl}/library/${internalId}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        if (!res.ok) throw new Error(`Library deletion failed (${res.status})`);
-      } else {
-        const payloadGame = {
-          id: String(gameObj?.external_api_id || gameObj?.id || gameId),
-          api_source: gameObj?.api_source === 'igdb' ? 'igdb' : 'rawg',
-          name: gameObj?.title || gameObj?.name || 'Untitled Game',
-          description_raw: gameObj?.description || gameObj?.description_raw || '',
-          background_image: gameObj?.cover_image_url || gameObj?.background_image || null,
-          cover_image_url: gameObj?.cover_image_url || gameObj?.background_image || null,
-          difficulty: gameObj?.difficulty || 'Medium',
-          genres: (gameObj?.genres || ['Action']).map((name: any) => ({
-            name: typeof name === 'string' ? name : name?.name || 'Action',
-          })),
-          platforms: (gameObj?.platforms || ['PC']).map((name: any) => ({
-            platform: { name: typeof name === 'string' ? name : name?.platform?.name || 'PC' },
-          })),
-        };
-
-        const res = await fetch(`${baseUrl}/library`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ status: 'backlog', game: payloadGame }),
-        });
-
-        if (!res.ok) throw new Error(`Library addition failed (${res.status})`);
-      }
-      return true;
-    } catch (err) {
-      console.error('[App] Failed to update library:', err);
-      return false;
-    }
-  };
-
   if (initializingAuth) {
     return (
       <View style={styles.splashContainer}>
@@ -229,10 +173,8 @@ export default function App() {
           onOpenVector={() => setIsChatModalOpen(true)}
           recommendationsRefreshKey={recommendationsRefreshKey}
           onNavigateToLogin={handleOpenLogin}
-          onOpenLoginModal={handleOpenLogin}
           onLogout={handleLogout}
           isAdmin={isAdmin}
-          onToggleLibrary={handleToggleLibrary}
         />
       )}
 

@@ -45,9 +45,12 @@ async function getTwitchAppToken(): Promise<string | null> {
       return null;
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as { access_token: string; expires_in?: number };
+
     cachedToken = data.access_token;
+
     tokenExpiresAt = Date.now() + (data.expires_in || 3600) * 1000;
+
     return cachedToken;
   } catch (err) {
     console.error('[IGDB Auth Exception]:', err);
@@ -79,7 +82,7 @@ async function queryIgdb(endpoint: string, queryBody: string): Promise<any[]> {
     throw new Error(`IGDB request to /${endpoint} failed with HTTP ${res.status}`);
   }
 
-  return res.json();
+  return (await res.json()) as any[];
 }
 
 /**
