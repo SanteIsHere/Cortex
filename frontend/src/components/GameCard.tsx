@@ -121,7 +121,7 @@ export default function GameCard({
     game.playtime,
     Array.isArray(game.genres) ? game.genres.join(' ') : ''
   );
-  const totalPlaytimeStr = game.playtime ? `~${game.playtime}h total` : '~10h total';
+  const totalPlaytimeStr = game.playtime ? `~${game.playtime}h total` : 'unknown';
 
   const genresDisplay =
     Array.isArray(game.genres) && game.genres.length > 0

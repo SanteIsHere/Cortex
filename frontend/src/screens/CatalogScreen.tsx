@@ -960,7 +960,7 @@ export default function CatalogScreen({
                   const diffInfo = getDifficultyBadge(item.difficulty);
                   const platformsList = parsePlatforms(item.platforms);
                   const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                  const totalCompletion = item.playtime ? `~${item.playtime}h total` : '~10h total';
+                  const totalCompletion = item.playtime ? `~${item.playtime}h total` : 'unknown';
                   const isSaved = savedExternalIds.has(String(item.external_api_id));
                   const isToggling = togglingIds.has(String(item.external_api_id));
 
@@ -1111,7 +1111,7 @@ export default function CatalogScreen({
           const score = selectedGame.rawg_rating ?? selectedGame.rating;
           const diffInfo = getDifficultyBadge(selectedGame.difficulty);
           const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
-          const totalCompletion = selectedGame.playtime ? `${selectedGame.playtime} hours` : 'Estimated ~10 hours';
+          const totalCompletion = selectedGame.playtime ? `${selectedGame.playtime} hours` : 'unknown';
 
           return (
             <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>

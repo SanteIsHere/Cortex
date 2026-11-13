@@ -376,7 +376,7 @@ const handleSaveReview = async () => {
                       const sessionTime = getEstimatedSessionTime(game.playtime, game.genres);
                       const totalPlaytimeStr = game.playtime
                         ? `~${game.playtime}h total`
-                        : '~10h total';
+                        : 'unknown';
 
                       const genresDisplay = game.genres
                         ? game.genres
@@ -525,7 +525,7 @@ const handleSaveReview = async () => {
         const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genres);
         const totalPlaytimeStr = selectedGame.playtime
           ? `~${selectedGame.playtime}h total`
-          : '~10h total';
+          : 'unknown';
         const rawgScore =
           selectedGame.rawg_rating != null && Number(selectedGame.rawg_rating) > 0
             ? Number(selectedGame.rawg_rating)
@@ -1078,7 +1078,7 @@ ratingStar: {
     marginBottom: 16,
   },
 
-  
+
   privacyCheckbox: {
     fontSize: 24,
     color: colors.primary,

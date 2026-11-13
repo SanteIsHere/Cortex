@@ -1028,7 +1028,7 @@ export default function ChatModal({
                           <View style={styles.modalTimeBox}>
                             <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
                             <Text style={[styles.modalTimeBoxVal, { color: colors.warning }]}>
-                              {selectedGameForModal.playtime ? `~${selectedGameForModal.playtime}h` : '~10h'}
+                              {selectedGameForModal.playtime ? `~${selectedGameForModal.playtime}h` : 'unknown'}
                             </Text>
                             <Text style={styles.modalTimeBoxSub}>main story</Text>
                           </View>

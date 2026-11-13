@@ -2,8 +2,8 @@
 export const VECTOR_MODEL = 'gemini-3.5-flash' as const;
 // v1: single-game prompt (original saved chat). v2: shared ranked prompt, up to 3 games.
 // v1 stays valid so frozen contexts and history from older turns still load.
-export const VECTOR_PROMPT_VERSION = 'persistent-vector-v2' as const;
-export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', VECTOR_PROMPT_VERSION] as const;
+export const VECTOR_PROMPT_VERSION = 'persistent-vector-v3' as const;
+export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', 'persistent-vector-v2', VECTOR_PROMPT_VERSION] as const;
 /**
  * The ranked-recommendation prompt used by POST /api/recommendations/chat (main's Vector).
  * Saved chats use the same text so both entry points recommend identically.
@@ -28,6 +28,7 @@ STRICT OPERATING SCOPE:
      * Difficulty matching (prioritize matching Easy, Normal, or Hard according to user preferences and reference data)
      * Genre alignment (give priority to genres matching the user's prompt or preferred genres)
      * Platform availability (prioritize platforms owned by the user)
+     * Time fit (when a time filter or availableTimeMinutes is provided, prefer games whose typical session fits within it; between otherwise equal games, rank the shorter total length higher)
 
 RESPONSE FORMAT:
 You MUST respond strictly with valid raw JSON matching this schema:
