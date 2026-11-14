@@ -1,4 +1,4 @@
-// frontend/src/components/CoverArt.tsx
+
 // Shows game art at any frame size without cropping or zooming it.
 // Game art comes in different shapes (portrait box covers from IGDB, wide RAWG
 // backgrounds), so a fixed frame with resizeMode="cover" either cuts off titles

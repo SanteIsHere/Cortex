@@ -1,4 +1,4 @@
-// frontend/src/components/Carousel.tsx
+
 // A horizontal FlatList with previous/next arrow buttons.
 // On desktop browsers a mouse wheel can't scroll a horizontal list, so the arrows
 // make every card reachable. Touch and trackpad scrolling still work as before.
