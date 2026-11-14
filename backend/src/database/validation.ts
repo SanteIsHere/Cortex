@@ -110,6 +110,6 @@ export type GameInput = z.infer<typeof gameInputSchema>;
 
 export const reviewInput = z.object({
   rating: z.number().int().min(1).max(5),
-  reviewText: z.string().trim().min(1).max(5000),
+  reviewText: z.string().trim().min(1).max(5000).nullish().transform((v) => v || null),
   isReviewPublic: z.boolean().default(true),
 });
