@@ -21,6 +21,7 @@ import {
 } from '../components/GameCard';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import { useToast } from '../components/Toast';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -83,8 +84,10 @@ export default function LibraryScreen({
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
   const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState<string>('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const { showToast, toastElement } = useToast();
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -266,7 +269,7 @@ const handleSaveReview = async () => {
   if (!selectedGame || !authToken) return;
 
   if (reviewRating < 1 || reviewRating > 5) {
-    alert('Please select a star rating between 1 and 5.');
+    setReviewError('Please select a star rating between 1 and 5.');
     return;
   }
 
@@ -295,10 +298,10 @@ const handleSaveReview = async () => {
 
     await fetchLibrary();
     setSelectedGame(null);
-    alert('Review saved successfully!');
+    showToast("✓ Review saved!")
   } catch (error) {
     console.warn('Failed to save review:', error);
-    alert('Could not save your review. Please try again.');
+    setReviewError('Could not save your review. Please try again.');
   }
 };
 
@@ -703,6 +706,7 @@ const handleSaveReview = async () => {
           </Modal>
         );
       })()}
+      {toastElement}
     </SafeAreaView>
   );
 }
