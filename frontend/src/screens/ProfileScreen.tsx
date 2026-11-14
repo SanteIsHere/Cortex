@@ -59,6 +59,14 @@ const DEFAULT_GENRES = [
 const DIFFICULTY_OPTIONS = ['Easy', 'Normal', 'Hard', 'Any'] as const;
 type DifficultyPreference = typeof DIFFICULTY_OPTIONS[number];
 
+// An array of time availability options.
+// Each entry is an object with key label and corresponding value being the numeric time
+const TIME_OPTIONS: { label: string; value: number | null }[] = [
+  { label: 'Any', value: null }, { label: '15 min', value: 15 },
+  { label: '30 min', value: 30 }, { label: '45 min', value: 45 },
+  { label: '60 min', value: 60 }, { label: '90+ min', value: 90 },
+];
+
 export default function ProfileScreen({
   authToken,
   onNavBack,
@@ -85,6 +93,7 @@ export default function ProfileScreen({
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [preferredDifficulty, setPreferredDifficulty] = useState<DifficultyPreference>('Any');
+  const [availableTime, setAvailableTime] = useState<number | null>(null);
 
   // Deletion Confirmation Modal State
   const [userDelVisible, setUserDelVisible] = useState<boolean>(false);
@@ -167,6 +176,9 @@ export default function ProfileScreen({
           if (Array.isArray(prefData.genres)) {
             setSelectedGenres(prefData.genres);
           }
+
+          // Set preferred time
+          setAvailableTime(prefData.availableTimeMinutes ?? null);
         }
       }
     } catch (err) {
@@ -209,6 +221,7 @@ export default function ProfileScreen({
             preferredDifficulty,
             platforms: selectedPlatforms,
             genres: selectedGenres,
+            availableTimeMinutes: availableTime
           }),
         });
 
@@ -454,6 +467,21 @@ export default function ProfileScreen({
                   badgeLabel={difficulty}
                   selected={preferredDifficulty === difficulty}
                   onPress={() => setPreferredDifficulty(difficulty)}
+                />
+              ))}
+            </View>
+          </View>
+
+          {/* Session Time Preferences */}
+          <View style={styles.section}>
+            <Text style={styles.headingTwo}>Time Per Session</Text>
+            <View style={styles.badgeWrapGroup}>
+              {TIME_OPTIONS.map((time) => (
+                <Badge
+                  key={time.label}
+                  badgeLabel={time.label}
+                  selected={availableTime === time.value}
+                  onPress={() => setAvailableTime(time.value)}
                 />
               ))}
             </View>

@@ -82,8 +82,16 @@ preferencesRouter.put(
         return;
       }
 
+      // Collect prefs from request body
       const { preferredDifficulty, availableTimeMinutes, platforms, genres } = req.body || {};
 
+
+      const hasTime = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'availableTimeMinutes');
+      if (hasTime && availableTimeMinutes !== null &&
+          !(Number.isInteger(availableTimeMinutes) && availableTimeMinutes > 0 && availableTimeMinutes <= 1440)) {
+        res.status(400).json({ error: 'availableTimeMinutes must be a positive whole number of minutes or null' });
+        return;
+      }
       if (preferredDifficulty && !validDifficulties.includes(preferredDifficulty)) {
         res.status(400).json({
           error: 'Difficulty must be Easy, Normal, Hard, or Any',
@@ -91,6 +99,7 @@ preferencesRouter.put(
         return;
       }
 
+      // Retrieve the user's account - or create it if it doesn't exist
       const user = await getOrCreateUser(firebaseId, req.user?.email);
 
       // 1. Update user_preferences table
@@ -99,8 +108,8 @@ preferencesRouter.put(
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE
            preferred_difficulty = COALESCE(VALUES(preferred_difficulty), preferred_difficulty),
-           available_time_minutes = COALESCE(VALUES(available_time_minutes), available_time_minutes)`,
-        [user.user_id, preferredDifficulty || 'Any', availableTimeMinutes ?? null]
+           available_time_minutes = IF(?, VALUES(available_time_minutes), available_time_minutes)`,
+        [user.user_id, preferredDifficulty || 'Any', availableTimeMinutes ?? null, hasTime]
       );
 
       // 2. Synchronize user_platforms junction
@@ -138,6 +147,7 @@ preferencesRouter.put(
         preferredDifficulty: preferredDifficulty || 'Any',
         platforms: platforms || [],
         genres: genres || [],
+        availableTimeMinutes: hasTime ? availableTimeMinutes : undefined,
       });
     } catch (error) {
       console.error('Failed to save preferences:', error);

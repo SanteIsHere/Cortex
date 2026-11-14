@@ -21,6 +21,7 @@ import {
 } from '../components/GameCard';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import { useToast } from '../components/Toast';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -83,9 +84,10 @@ export default function LibraryScreen({
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
   const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState<string>('');
-  const [isReviewPublic, setIsReviewPublic] = useState<boolean>(true);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const { showToast, toastElement } = useToast();
 
   const fetchLibrary = async () => {
     if (initialMockGames) {
@@ -127,7 +129,6 @@ export default function LibraryScreen({
     setSelectedGame(game);
     setReviewRating(game.rating ?? 0);
     setReviewText(game.review_text ?? '');
-    setIsReviewPublic(Boolean(game.is_review_public ?? true));
     if (!game.external_api_id || initialMockGames) return;
 
     setModalLoading(true);
@@ -180,6 +181,7 @@ export default function LibraryScreen({
     return {
       id: g.external_api_id,
       name: g.title,
+      api_source: gameSource(g),
       description_raw: g.description || null,
       background_image:
         g.cover_image_url && g.cover_image_url.length <= 500 ? g.cover_image_url : null,
@@ -267,12 +269,7 @@ const handleSaveReview = async () => {
   if (!selectedGame || !authToken) return;
 
   if (reviewRating < 1 || reviewRating > 5) {
-    alert('Please select a star rating between 1 and 5.');
-    return;
-  }
-
-  if (!reviewText.trim()) {
-    alert('Please write a review before saving.');
+    setReviewError('Please select a star rating between 1 and 5.');
     return;
   }
 
@@ -290,8 +287,7 @@ const handleSaveReview = async () => {
         },
         body: JSON.stringify({
           rating: reviewRating,
-          reviewText: reviewText.trim(),
-          isReviewPublic,
+          reviewText: reviewText.trim() || null,
         }),
       }
     );
@@ -302,10 +298,10 @@ const handleSaveReview = async () => {
 
     await fetchLibrary();
     setSelectedGame(null);
-    alert('Review saved successfully!');
+    showToast("✓ Review saved!")
   } catch (error) {
     console.warn('Failed to save review:', error);
-    alert('Could not save your review. Please try again.');
+    setReviewError('Could not save your review. Please try again.');
   }
 };
 
@@ -376,7 +372,7 @@ const handleSaveReview = async () => {
                       const sessionTime = getEstimatedSessionTime(game.playtime, game.genres);
                       const totalPlaytimeStr = game.playtime
                         ? `~${game.playtime}h total`
-                        : '~10h total';
+                        : 'unknown';
 
                       const genresDisplay = game.genres
                         ? game.genres
@@ -525,7 +521,7 @@ const handleSaveReview = async () => {
         const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genres);
         const totalPlaytimeStr = selectedGame.playtime
           ? `~${selectedGame.playtime}h total`
-          : '~10h total';
+          : 'unknown';
         const rawgScore =
           selectedGame.rawg_rating != null && Number(selectedGame.rawg_rating) > 0
             ? Number(selectedGame.rawg_rating)
@@ -649,15 +645,6 @@ const handleSaveReview = async () => {
                     textAlignVertical="top"
                   />
 
-                  {/* Review Privacy Setting */}
-                  <TouchableOpacity
-                    style={styles.privacyRow}
-                    onPress={() => setIsReviewPublic(!isReviewPublic)}
-                  >
-                    <Text style={styles.metaText}>Make Review Public</Text>
-                    <Text style={styles.privacyCheckbox}>{isReviewPublic ? '☑' : '☐'}</Text>
-                  </TouchableOpacity>
-
                   {/* Save Review Button */}
                   <TouchableOpacity style={styles.saveReviewBtn} onPress={handleSaveReview}>
                     <Text style={styles.saveReviewBtnText}>Save Review</Text>
@@ -719,6 +706,7 @@ const handleSaveReview = async () => {
           </Modal>
         );
       })()}
+      {toastElement}
     </SafeAreaView>
   );
 }
@@ -1068,20 +1056,6 @@ ratingStar: {
     marginTop: 8,
     marginBottom: 12,
     fontSize: 14,
-  },
-
-  privacyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-    marginBottom: 16,
-  },
-
-  
-  privacyCheckbox: {
-    fontSize: 24,
-    color: colors.primary,
   },
 
   saveReviewBtn: {
