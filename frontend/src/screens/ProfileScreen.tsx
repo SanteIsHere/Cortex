@@ -9,8 +9,6 @@ import {
   ActivityIndicator,
   Modal,
   StyleSheet,
-  Alert,
-  Animated,
 } from 'react-native';
 import {
   updatePassword,
@@ -216,7 +214,7 @@ export default function ProfileScreen({
       showToast('✓ Preferences saved successfully!');
       setTimeout(() => setSaveSuccess(false), 2400);
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Could not save preferences.');
+      showToast(`⚠️ ${err.message || 'Could not save preferences.'}`);
     } finally {
       setSavingPrefs(false);
     }
@@ -280,11 +278,6 @@ export default function ProfileScreen({
 
         if (emailVerificationSent) {
           showToast(`✓ Verification link sent to ${trimmedEmail}!`);
-          if (typeof window !== 'undefined' && window.alert) {
-            window.alert(
-              `Verification Sent!\n\nA confirmation link has been sent to ${trimmedEmail}.\nPlease check your inbox (and spam folder) and click the link to confirm your new email.`
-            );
-          }
         } else {
           showToast('✓ Account details updated.');
         }
@@ -292,11 +285,6 @@ export default function ProfileScreen({
         console.error('[Update Account Error]:', err);
         if (err.code === 'auth/requires-recent-login') {
           showToast('⚠️ Re-login required before changing email/password.');
-          if (typeof window !== 'undefined' && window.alert) {
-            window.alert(
-              'Re-authentication Required:\nFor security, please log out and sign back in before modifying your email address or password.'
-            );
-          }
         } else {
           showToast(`⚠️ ${err.message || 'Update failed'}`);
         }
@@ -321,17 +309,17 @@ export default function ProfileScreen({
         await deleteUser(auth.currentUser);
       }
 
-      setUserDelVisible(false);
-      Alert.alert('Account Deleted', 'Your account and data have been removed.');
+
+      showToast('✓ Account deleted.');
+
+
       if (onLogout) onLogout();
     } catch (err: any) {
       if (err.code === 'auth/requires-recent-login') {
-        Alert.alert(
-          'Re-authentication Required',
-          'For security, please log out and log back in before deleting your account.'
-        );
+        showToast("⚠️ Re-authentication Required. For security, please log out and log back in before deleting your account.");
       } else {
-        Alert.alert('Deletion Error', err.message || 'Failed to delete account.');
+        setUserDelVisible(false);
+        showToast(`⚠️ ${err.message || 'Failed to delete account.'}`, 'error');
       }
     } finally {
       setDeletingAccount(false);

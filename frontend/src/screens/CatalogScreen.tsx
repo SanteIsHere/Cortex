@@ -932,7 +932,7 @@ export default function CatalogScreen({
                   const diffInfo = getDifficultyBadge(item.difficulty);
                   const platformsList = parsePlatforms(item.platforms);
                   const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                  const totalCompletion = item.playtime ? `~${item.playtime}h total` : 'unknown';
+                  const totalCompletion = formatPlaytime(item.playtime);
                   const isSaved = savedExternalIds.has(String(item.external_api_id));
                   const isToggling = togglingIds.has(String(item.external_api_id));
 
