@@ -1301,17 +1301,7 @@ const styles = StyleSheet.create({
   },
   actionIconBtnHover: { backgroundColor: colors.surfaceHover, borderColor: colors.linkText },
   actionIconBtnText: { color: colors.textMuted, fontSize: 13, fontWeight: 'bold' },
-  clearBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  clearBtnHover: { backgroundColor: colors.surfaceHover },
-  clearBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  modalCloseBtn: {
+    modalCloseBtn: {
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -1498,7 +1488,6 @@ const styles = StyleSheet.create({
   modalBanner: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 10 },
   modalMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
   modalRating: { color: colors.ratingYellow, fontSize: 13, fontWeight: 'bold' },
-  modalTag: { color: colors.textMuted, fontSize: 12 },
   modalBadgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
   modalMetricPill: {
     flexDirection: 'row',
