@@ -101,7 +101,7 @@ export default function LibraryScreen({
       return;
     }
     setIsLoading(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     try {
       const res = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -134,7 +134,7 @@ export default function LibraryScreen({
 
     setModalLoading(true);
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(gameDetailsUrl(baseUrl, game.external_api_id, gameSource(game)));
       if (res.ok) {
         const fullDetails = await res.json();
@@ -215,7 +215,7 @@ export default function LibraryScreen({
     if (initialMockGames || !authToken) return;
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
@@ -254,7 +254,7 @@ export default function LibraryScreen({
     if (initialMockGames || !authToken) return;
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       await fetch(`${baseUrl}/library/${gameId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
@@ -276,7 +276,7 @@ const handleSaveReview = async () => {
 
   try {
     const baseUrl =
-      process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      API_BASE_URL;
 
     const res = await fetch(
       `${baseUrl}/reviews/${selectedGame.game_id}`,

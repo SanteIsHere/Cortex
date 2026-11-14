@@ -276,7 +276,7 @@ export default function CatalogScreen({
       setSavedExternalIds(new Set());
       return;
     }
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     try {
       const res = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -298,7 +298,7 @@ export default function CatalogScreen({
   const fetchCatalogGames = async () => {
     setIsLoading(true);
     setErrorMsg(null);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       const params = new URLSearchParams({
@@ -413,7 +413,7 @@ export default function CatalogScreen({
     setModalLoading(true);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(gameDetailsUrl(baseUrl, gameSummary.external_api_id, gameSource(gameSummary)));
       if (res.ok) {
         const fullDetails = await res.json();
@@ -439,7 +439,7 @@ export default function CatalogScreen({
     setSavedStatus(status);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const numericId = sanitizeNumericId(selectedGame.external_api_id);
       await fetch(`${baseUrl}/library`, {
         method: 'POST',
@@ -481,7 +481,7 @@ export default function CatalogScreen({
     const extId = String(selectedGame.external_api_id);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const libRes = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -519,7 +519,7 @@ export default function CatalogScreen({
     if (togglingIds.has(extId)) return;
 
     setTogglingIds((prev) => new Set(prev).add(extId));
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${authToken}`,

@@ -92,7 +92,7 @@ export default function HomeScreen({
   const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     GENRE_SECTIONS.forEach(async (genre) => {
       setLoadingGenres((prev) => ({ ...prev, [genre.slug]: true }));
@@ -124,7 +124,7 @@ export default function HomeScreen({
       return;
     }
     let cancelled = false;
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     setLoadingLibrary(true);
     fetch(`${baseUrl}/library`, { headers: { Authorization: `Bearer ${authToken}` } })
       .then((r) => r.json())
@@ -148,7 +148,7 @@ export default function HomeScreen({
     }
 
     let cancelled = false;
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     setLoadingRecommendations(true);
     setRecommendationsError(false);
 
@@ -196,7 +196,7 @@ export default function HomeScreen({
     setModalLoading(true);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const externalId = cardItem.external_api_id || cardItem.id;
       // Don't let a slow metadata provider leave the modal spinning forever
       const controller = new AbortController();
@@ -269,7 +269,7 @@ export default function HomeScreen({
         : null;
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
@@ -335,7 +335,7 @@ export default function HomeScreen({
     }
 
     const extId = String(cardItem?.external_api_id || gameId);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       if (!nextSavedState) {

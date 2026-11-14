@@ -125,7 +125,7 @@ export default function ProfileScreen({
 
   const loadData = async () => {
     setLoading(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       // 1. Fetch dynamic platforms and genres master tables from MySQL
@@ -207,7 +207,7 @@ export default function ProfileScreen({
 
   const handleSavePreferences = async () => {
     setSavingPrefs(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       if (authToken) {
@@ -282,7 +282,7 @@ export default function ProfileScreen({
         }
 
         // 4. Synchronize profile with MySQL backend
-        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const baseUrl = API_BASE_URL;
         const token = await auth.currentUser.getIdToken();
         await fetch(`${baseUrl}/auth/sync`, {
           method: 'POST',
@@ -325,7 +325,7 @@ export default function ProfileScreen({
 
   const handleConfirmDeleteAccount = async () => {
     setDeletingAccount(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       if (authToken) {

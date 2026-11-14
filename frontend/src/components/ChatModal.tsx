@@ -17,6 +17,8 @@ import {
 import { colors } from '../themes/colors';
 import CoverArt from './CoverArt';
 import { auth } from '../services/firebase';
+import { API_BASE_URL } from '../services/apiConfig';
+
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -262,7 +264,7 @@ export default function ChatModal({
     ++libraryVersion.current; guestSaveBusy.current = true; setConfirmingGuestSave(true); setLibraryError(null);
     try {
       const result = await confirmGuestLibrarySave(intent, authUid,
-        process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api', () => freshChatToken(authUid),
+        API_BASE_URL, () => freshChatToken(authUid),
         () => epoch === identity.current && guestSaveRequests.current.current(attempt) && isCurrentChatUser(authUid),
         undefined, { signal: attempt.signal });
       if (epoch !== identity.current || !guestSaveRequests.current.current(attempt)) return;
@@ -319,7 +321,7 @@ export default function ChatModal({
 
     const fetchUserLibrary = async () => {
       try {
-        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+        const baseUrl = API_BASE_URL;
         const token = await freshChatToken(authUid);
         const res = await fetch(`${baseUrl}/library`, {
           signal: abort.signal, headers: { Authorization: `Bearer ${token}` },
@@ -380,7 +382,7 @@ export default function ChatModal({
     setIsLoading(true);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const options = authUid ? { token: await freshChatToken(authUid), ignoreUserPreferences: incognitoMode } : {};
       if (epoch !== identity.current || abort.signal.aborted) return;
       const aiMessage = await sendGuestChat(baseUrl, query, filterOverride, abort.signal, fetch, options);
@@ -420,7 +422,7 @@ export default function ChatModal({
     ++libraryVersion.current;
     setSavingGameIds((prev) => new Set(prev).add(gameIdentifier));
     const isCurrentlySaved = savedGameIds.has(gameIdentifier);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     const epoch = identity.current;
     try {

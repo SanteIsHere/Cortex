@@ -1,4 +1,3 @@
-
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Modal,
@@ -21,6 +20,7 @@ import { auth } from '../services/firebase';
 import { colors } from '../themes/colors';
 import { RequestInterrupted, RequestScope, type RequestAttempt } from '../services/boundedRequest';
 import { synchronizeLogin } from '../services/chatLogin';
+import { API_BASE_URL } from '../services/apiConfig';
 
 interface AuthModalProps {
   visible: boolean;
@@ -67,7 +67,7 @@ export default function AuthModal({
   useEffect(() => () => { if (requests.current.cancel()) onAuthAttemptEnd?.(); }, []);
 
   const syncAndComplete = async (token: string, fName: string, lName: string, uid: string, attempt: RequestAttempt) => {
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     await synchronizeLogin(async signal => {
       const response = await fetch(`${baseUrl}/auth/sync`, {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
