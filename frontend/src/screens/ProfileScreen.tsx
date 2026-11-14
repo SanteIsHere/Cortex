@@ -21,6 +21,8 @@ import {
 import { auth } from '../services/firebase';
 import { colors } from '../themes/colors';
 import Badge from '../components/Badge';
+import { useToast } from '../components/Toast';
+import { API_BASE_URL } from '../services/apiConfig';
 
 interface ProfileScreenProps {
   authToken?: string | null;
@@ -99,28 +101,8 @@ export default function ProfileScreen({
   const [userDelVisible, setUserDelVisible] = useState<boolean>(false);
   const [deletingAccount, setDeletingAccount] = useState<boolean>(false);
 
-  // Toast Notification Animation
-  const toastAnim = useRef(new Animated.Value(-80)).current;
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    Animated.sequence([
-      Animated.timing(toastAnim, {
-        toValue: 20,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.delay(2600),
-      Animated.timing(toastAnim, {
-        toValue: -80,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setToastMessage(null);
-    });
-  };
+  // Toast State (using shared component)
+  const { showToast, toastElement } = useToast();
 
 
   const loadData = async () => {
@@ -384,15 +366,6 @@ export default function ProfileScreen({
 
   return (
     <SafeAreaView style={styles.root}>
-      {toastMessage && (
-        <Animated.View
-          style={[styles.toastContainer, { transform: [{ translateY: toastAnim }] }]}
-          pointerEvents="none"
-        >
-          <Text style={styles.toastText}>{toastMessage}</Text>
-        </Animated.View>
-      )}
-
       {/* Top Header Navigation with Back & Home Buttons */}
       <View style={styles.header}>
         <View style={styles.navButtonGroup}>
@@ -627,6 +600,7 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      {toastElement}
     </SafeAreaView>
   );
 }
@@ -641,28 +615,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  toastContainer: {
-    position: 'absolute',
-    top: 0,
-    left: '50%',
-    marginLeft: -160,
-    width: 320,
-    backgroundColor: colors.successBackground,
-    borderColor: colors.success,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    zIndex: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: '0 8px 16px rgba(0, 0, 0, 0.4)',
-  } as any,
-  toastText: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
   },
   header: {
     flexDirection: 'row',

@@ -23,6 +23,7 @@ import {
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
 import { useToast } from '../components/Toast';
+import { API_BASE_URL } from '../services/apiConfig';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
