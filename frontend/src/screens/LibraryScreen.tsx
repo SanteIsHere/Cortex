@@ -83,7 +83,6 @@ export default function LibraryScreen({
   const [selectedGame, setSelectedGame] = useState<LibraryGame | null>(null);
   const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState<string>('');
-  const [isReviewPublic, setIsReviewPublic] = useState<boolean>(true);
   const [modalLoading, setModalLoading] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
@@ -127,7 +126,6 @@ export default function LibraryScreen({
     setSelectedGame(game);
     setReviewRating(game.rating ?? 0);
     setReviewText(game.review_text ?? '');
-    setIsReviewPublic(Boolean(game.is_review_public ?? true));
     if (!game.external_api_id || initialMockGames) return;
 
     setModalLoading(true);
@@ -287,7 +285,6 @@ const handleSaveReview = async () => {
         body: JSON.stringify({
           rating: reviewRating,
           reviewText: reviewText.trim() || null,
-          isReviewPublic,
         }),
       }
     );
@@ -644,15 +641,6 @@ const handleSaveReview = async () => {
                     maxLength={5000}
                     textAlignVertical="top"
                   />
-
-                  {/* Review Privacy Setting */}
-                  <TouchableOpacity
-                    style={styles.privacyRow}
-                    onPress={() => setIsReviewPublic(!isReviewPublic)}
-                  >
-                    <Text style={styles.metaText}>Make Review Public</Text>
-                    <Text style={styles.privacyCheckbox}>{isReviewPublic ? '☑' : '☐'}</Text>
-                  </TouchableOpacity>
 
                   {/* Save Review Button */}
                   <TouchableOpacity style={styles.saveReviewBtn} onPress={handleSaveReview}>
@@ -1064,20 +1052,6 @@ ratingStar: {
     marginTop: 8,
     marginBottom: 12,
     fontSize: 14,
-  },
-
-  privacyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-    marginBottom: 16,
-  },
-
-
-  privacyCheckbox: {
-    fontSize: 24,
-    color: colors.primary,
   },
 
   saveReviewBtn: {
