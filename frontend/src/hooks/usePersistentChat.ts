@@ -2,6 +2,8 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createChatApi } from '../services/chatApi';
 import { freshChatToken } from '../services/chatAuth';
 import { PersistentChatController } from '../services/persistentChat';
+import { API_BASE_URL } from '../services/apiConfig';
+
 const empty = { conversations: [], nextCursor: null, active: null, messages: [], nextBeforeTurn: null, pending: null,
   accountVerified: false, loading: false, busy: false, error: null, fatal: false };
 const noopSubscribe = () => () => {};

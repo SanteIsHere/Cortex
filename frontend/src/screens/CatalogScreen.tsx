@@ -17,6 +17,7 @@ import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
 import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
+import { API_BASE_URL } from '../services/apiConfig';
 
 /**
  * Drop-in replacement for TouchableOpacity that adds web hover feedback.

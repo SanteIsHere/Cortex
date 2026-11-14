@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import { API_BASE_URL } from '../services/apiConfig';
 
 interface AdminStatusScreenProps {
   onNavigateBack: () => void;

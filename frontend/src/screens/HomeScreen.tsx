@@ -16,6 +16,7 @@ import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import { API_BASE_URL } from '../services/apiConfig';
 
 interface HomeScreenProps {
   authToken: string | null;
