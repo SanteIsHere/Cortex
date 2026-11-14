@@ -121,8 +121,7 @@ export default function GameCard({
     game.playtime,
     Array.isArray(game.genres) ? game.genres.join(' ') : ''
   );
-  const totalPlaytimeStr = game.playtime ? `~${game.playtime}h total` : 'unknown';
-
+  const totalPlaytimeStr = formatPlaytime(game.playtime);
   const genresDisplay =
     Array.isArray(game.genres) && game.genres.length > 0
       ? game.genres.slice(0, 2).join(' • ')
@@ -300,6 +299,10 @@ export default function GameCard({
       </View>
     </Pressable>
   );
+}
+
+export function formatPlaytime(hours?: number | null): string {
+  return hours ? `~${hours}h total` : 'Length unknown';
 }
 
 const styles = StyleSheet.create({

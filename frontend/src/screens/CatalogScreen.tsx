@@ -16,7 +16,7 @@ import {
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
-import { getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
+import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
 
 /**
  * Drop-in replacement for TouchableOpacity that adds web hover feedback.
@@ -1082,7 +1082,7 @@ export default function CatalogScreen({
           const score = selectedGame.rawg_rating ?? selectedGame.rating;
           const diffInfo = getDifficultyBadge(selectedGame.difficulty);
           const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
-          const totalCompletion = selectedGame.playtime ? `${selectedGame.playtime} hours` : 'unknown';
+          const totalCompletion = formatPlaytime(selectedGame.playtime);
 
           return (
             <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>

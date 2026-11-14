@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import {
+    formatPlaytime,
   getDifficultyBadge,
   getEstimatedSessionTime,
   getPlatformBadgeInfo,
@@ -370,9 +371,7 @@ const handleSaveReview = async () => {
 
                       const diffBadge = getDifficultyBadge(game.difficulty);
                       const sessionTime = getEstimatedSessionTime(game.playtime, game.genres);
-                      const totalPlaytimeStr = game.playtime
-                        ? `~${game.playtime}h total`
-                        : 'unknown';
+                      const totalPlaytimeStr = formatPlaytime(game.playtime);
 
                       const genresDisplay = game.genres
                         ? game.genres
@@ -519,9 +518,7 @@ const handleSaveReview = async () => {
       {selectedGame && (() => {
         const diffBadge = getDifficultyBadge(selectedGame.difficulty);
         const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genres);
-        const totalPlaytimeStr = selectedGame.playtime
-          ? `~${selectedGame.playtime}h total`
-          : 'unknown';
+        const totalPlaytimeStr = formatPlaytime(selectedGame.playtime)
         const rawgScore =
           selectedGame.rawg_rating != null && Number(selectedGame.rawg_rating) > 0
             ? Number(selectedGame.rawg_rating)

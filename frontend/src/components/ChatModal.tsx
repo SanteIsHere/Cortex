@@ -1,4 +1,3 @@
-// frontend/src/components/ChatModal.tsx
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import {
   View,
@@ -32,6 +31,7 @@ import type { GuestSaveIntent } from '../services/guestSaveIntent';
 import { confirmGuestLibrarySave } from '../services/guestLibrarySave';
 import { ChatScrollPolicy } from '../services/chatScroll';
 import { freshChatToken, isCurrentChatUser } from '../services/chatAuth';
+import { formatPlaytime } from './GameCard';
 
 export interface ChatScreenProps {
   authToken?: string | null;
@@ -1028,7 +1028,7 @@ export default function ChatModal({
                           <View style={styles.modalTimeBox}>
                             <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
                             <Text style={[styles.modalTimeBoxVal, { color: colors.warning }]}>
-                              {selectedGameForModal.playtime ? `~${selectedGameForModal.playtime}h` : 'unknown'}
+                              {formatPlaytime(selectedGameForModal.playtime)}
                             </Text>
                             <Text style={styles.modalTimeBoxSub}>main story</Text>
                           </View>
