@@ -16,6 +16,7 @@ import {
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import { getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
 
 /**
  * Drop-in replacement for TouchableOpacity that adds web hover feedback.
@@ -147,36 +148,6 @@ function sanitizeNumericId(val: string | number): string {
   const str = String(val).replace(/^[^\d]+/, '').trim();
   const match = str.match(/\d+/);
   return match ? match[0] : '101';
-}
-
-function getDifficultyBadge(diff?: string | null) {
-  const d = (diff || 'Medium').toLowerCase().trim();
-  if (d.includes('easy') || d.includes('simple')) {
-    return { label: 'Easy', icon: '🟢', color: '#4ADE80', bg: colors.successBackground };
-  }
-  if (d.includes('hard') || d.includes('tough') || d.includes('unforgiving')) {
-    return { label: 'Hard', icon: '🔥', color: '#FCA5A5', bg: colors.dangerBg };
-  }
-  return { label: 'Medium', icon: '⚡', color: '#FDE047', bg: '#78350F44' };
-}
-
-function getEstimatedSessionTime(playtimeHours?: number | null, genre: string = ''): string {
-  const pt = playtimeHours || 0;
-  const gLower = genre.toLowerCase();
-
-  if (gLower.includes('puzzle') || gLower.includes('casual') || gLower.includes('arcade')) {
-    return '15 - 30m';
-  }
-  if (pt <= 6 && pt > 0) {
-    return '20 - 40m';
-  }
-  if (pt > 6 && pt <= 15) {
-    return '30 - 45m';
-  }
-  if (gLower.includes('rpg') || gLower.includes('strategy') || pt > 30) {
-    return '60 - 90m';
-  }
-  return '45 - 60m';
 }
 
 function parsePlatforms(platforms: any): { label: string; icon: string }[] {
