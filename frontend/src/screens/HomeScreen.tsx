@@ -1,4 +1,3 @@
-// frontend/src/screens/HomeScreen.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -29,7 +28,7 @@ interface HomeScreenProps {
   onNavigateToProfile?: () => void;
   onOpenVector?: () => void;
   /** Bump this to make the Home screen refetch recent recommendations (e.g. after a Vector chat). */
-  recommendationsRefreshKey?: number;
+  homeRefreshKey?: number;
   onLogout: () => void;
 }
 
@@ -76,7 +75,7 @@ export default function HomeScreen({
   onNavigateToAdmin,
   onNavigateToProfile,
   onOpenVector,
-  recommendationsRefreshKey = 0,
+  homeRefreshKey = 0,
   onLogout,
 }: HomeScreenProps) {
   const [genreGamesMap, setGenreGamesMap] = useState<Record<string, CatalogGameCardItem[]>>({});
@@ -116,24 +115,28 @@ export default function HomeScreen({
       }
     });
 
-    if (authToken) {
-      setLoadingLibrary(true);
-      fetch(`${baseUrl}/library`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          const libItems = (data.library || []).map((entry: any) =>
-            normalizeToGameCard(entry.game || entry)
-          );
-          setUserLibraryGames(libItems);
-        })
-        .catch((err) => console.error('Error fetching user library:', err))
-        .finally(() => setLoadingLibrary(false));
-    } else {
-      setUserLibraryGames([]);
-    }
   }, [authToken]);
+
+  // Handle library carousel refresh
+  useEffect(() => {
+    if (!authToken) {
+      setUserLibraryGames([]);
+      return;
+    }
+    let cancelled = false;
+    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    setLoadingLibrary(true);
+    fetch(`${baseUrl}/library`, { headers: { Authorization: `Bearer ${authToken}` } })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setUserLibraryGames((data.library || []).map((entry: any) => normalizeToGameCard(entry.game || entry)));
+      })
+      .catch((err) => console.error('Error fetching user library:', err))
+      .finally(() => { if (!cancelled) setLoadingLibrary(false); });
+    return () => { cancelled = true; };
+  }, [authToken, homeRefreshKey]);
+
 
   // US015: the signed-in user's recent Vector recommendations.
   // Refetches when the user signs in/out or after a Vector chat closes.
@@ -176,7 +179,7 @@ export default function HomeScreen({
     return () => {
       cancelled = true;
     };
-  }, [authToken, recommendationsRefreshKey]);
+  }, [authToken, homeRefreshKey]);
 
   // Bumped on every open so a late /games/:id response can't reopen a closed modal
   // or overwrite a different game that was opened while it was loading.

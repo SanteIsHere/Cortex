@@ -44,11 +44,11 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isChatModalOpen, setIsChatModalOpen] = useState<boolean>(false);
   // Bumped whenever the Vector chat closes so the Home screen refreshes recent recommendations (US015)
-  const [recommendationsRefreshKey, setRecommendationsRefreshKey] = useState<number>(0);
+  const [homeRefreshKey, setHomeRefreshKey] = useState<number>(0);
 
   const handleCloseChat = () => {
     setIsChatModalOpen(false);
-    setRecommendationsRefreshKey((key) => key + 1);
+    setHomeRefreshKey((key) => key + 1);
   };
 
   const handleOpenLogin = () => {
@@ -171,7 +171,7 @@ export default function App() {
           onNavigateToProfile={() => setCurrentScreen('profile')}
           onNavigateToAdmin={() => setCurrentScreen('admin')}
           onOpenVector={() => setIsChatModalOpen(true)}
-          recommendationsRefreshKey={recommendationsRefreshKey}
+          homeRefreshKey={homeRefreshKey}
           onNavigateToLogin={handleOpenLogin}
           onLogout={handleLogout}
           isAdmin={isAdmin}
