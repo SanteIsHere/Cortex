@@ -180,6 +180,7 @@ export default function LibraryScreen({
     return {
       id: g.external_api_id,
       name: g.title,
+      api_source: gameSource(g),
       description_raw: g.description || null,
       background_image:
         g.cover_image_url && g.cover_image_url.length <= 500 ? g.cover_image_url : null,
@@ -271,11 +272,6 @@ const handleSaveReview = async () => {
     return;
   }
 
-  if (!reviewText.trim()) {
-    alert('Please write a review before saving.');
-    return;
-  }
-
   try {
     const baseUrl =
       process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -290,7 +286,7 @@ const handleSaveReview = async () => {
         },
         body: JSON.stringify({
           rating: reviewRating,
-          reviewText: reviewText.trim(),
+          reviewText: reviewText.trim() || null,
           isReviewPublic,
         }),
       }
