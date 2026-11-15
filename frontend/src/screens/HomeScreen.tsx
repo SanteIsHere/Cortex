@@ -491,7 +491,9 @@ export default function HomeScreen({
           </View>
 
           {authToken ? (
-            loadingLibrary ? (
+            // Spinner only on the first load: a refresh (e.g. after closing Vector) keeps the current cards
+            // on screen and swaps in the new data, so the row doesn't flash or jump.
+            loadingLibrary && userLibraryGames.length === 0 ? (
               <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
               <Carousel
@@ -564,9 +566,10 @@ export default function HomeScreen({
               )}
             </View>
 
-            {loadingRecommendations ? (
+            {/* Same as My Library: spinner/error only when there are no cards to keep showing. */}
+            {loadingRecommendations && recentRecommendations.length === 0 ? (
               <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
-            ) : recommendationsError ? (
+            ) : recommendationsError && recentRecommendations.length === 0 ? (
               <Text style={styles.emptyText}>Couldn't load your recent recommendations. Try again later.</Text>
             ) : recentRecommendations.length > 0 ? (
               <Carousel
