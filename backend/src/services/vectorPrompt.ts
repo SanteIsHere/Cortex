@@ -2,8 +2,8 @@
 export const VECTOR_MODEL = 'gemini-3.5-flash' as const;
 // v1: single-game prompt (original saved chat). v2: shared ranked prompt, up to 3 games.
 // v1 stays valid so frozen contexts and history from older turns still load.
-export const VECTOR_PROMPT_VERSION = 'persistent-vector-v3' as const;
-export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', 'persistent-vector-v2', VECTOR_PROMPT_VERSION] as const;
+export const VECTOR_PROMPT_VERSION = 'persistent-vector-v4' as const;
+export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', 'persistent-vector-v2', 'persistent-vector-v3', VECTOR_PROMPT_VERSION] as const;
 /**
  * The ranked-recommendation prompt used by POST /api/recommendations/chat (main's Vector).
  * Saved chats use the same text so both entry points recommend identically.
@@ -29,6 +29,7 @@ STRICT OPERATING SCOPE:
      * Genre alignment (give priority to genres matching the user's prompt or preferred genres)
      * Platform availability (prioritize platforms owned by the user)
      * Time fit (when a time filter or availableTimeMinutes is provided, prefer games whose typical session fits within it; between otherwise equal games, rank the shorter total length higher)
+     * Library fit (when library is provided): NEVER recommend a title whose status is completed, dropped or playing. A backlog title may be recommended only if matchRationale says it is already in their backlog. Treat 4–5 star games as positive signals (similar genres, mechanics, tone) and 1–2 star games as negative signals. A review excerpt is the user’s own words about that game; use it to tell what they liked or disliked. When a library game influenced a pick, say so briefly in matchRationale.
 
 RESPONSE FORMAT:
 You MUST respond strictly with valid raw JSON matching this schema:

@@ -14,6 +14,7 @@ export interface GeminiChatDependencies {
   preferences: (ownerUserId: number) => Promise<unknown>;
   difficultyContext: (genre: string | null, difficulty: 'Easy' | 'Normal' | 'Hard' | 'Any') => Promise<string>;
   generate: VectorGenerate;
+  library: (ownerUserId: number) => Promise<unknown>;
   /** Same RAWG/cache/history/difficulty steps as POST /api/recommendations/chat. */
   hydration: HydrationDependencies;
 }
@@ -40,8 +41,23 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
       let difficultyContext = '';
       try { difficultyContext = await deadline(() => deps.difficultyContext(genre, preferences.preferredDifficulty), 4000); }
       catch { /* Optional external difficulty context is unavailable; do not invent it. */ }
-      context = stored(generationContext, { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
-        preferences, effectiveFilter, difficultyContext });
+
+      // NEW (US002): the user's library, skipped in Incognito mode.
+      let library: unknown[] = [];
+      if (!input.ignoreUserPreferences) {
+        try {
+          const rows = await deadline(() => deps.library(input.ownerUserId), DATABASE_TIMEOUT_MS);
+          if (Array.isArray(rows)) library = rows;
+        } catch { /* Library context is optional; recommend without it. */ }
+      }
+
+      // CHANGED: build the context without the library first, then add as much of the library as fits.
+      const base = { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
+        preferences, effectiveFilter, difficultyContext };
+      while (library.length && !generationContext.safeParse({ ...base, library }).success) {
+        library = library.slice(0, -1);   // drop the lowest-priority entry until it fits the 14 KB cap
+      }
+      context = stored(generationContext, library.length ? { ...base, library } : base);
     }
     // Freeze server-resolved context for subsequent retries, and fence stale workers before generation.
     context = await deps.store.freezeRequest(input, context);

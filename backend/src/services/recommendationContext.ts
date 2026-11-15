@@ -67,23 +67,27 @@ export function recommendationContext(pool: Pool, browseGames: typeof BrowseGame
     };
   }
 
-    return { getDifficultyContextForGenre, getUserFullPreferences };
 
 
   /**
-   * Get a compact version of the user's library - for Vector to utilize in recommendation generation
-   */
-  async function getLibraryContext(userId: number) {
-    // Get all records from the user's library
-    const [rows]: any = await pool.query(
-        `SELECT g.title, ugl.status, ugl.rating, ugl.sentiment
+     * Compact version of the user's library for Vector's prompt context.
+     */
+    async function getLibraryContext(userId: number) {
+      const [rows]: any = await pool.query(
+        `SELECT g.title, ugl.status, ugl.rating, ugl.review_text
          FROM user_game_library ugl JOIN games g ON g.game_id = ugl.game_id
          WHERE ugl.user_id = ?
+           AND ugl.status IN ('backlog', 'playing', 'completed', 'dropped')
          ORDER BY (ugl.rating IS NULL), ugl.rating DESC, ugl.updated_at DESC
          LIMIT 40`, [userId]);
 
-    return rows.map((r: any) => ({ title: r.title, status: r.status,
-       rating: r.rating ?? null, sentiment: r.sentiment ?? null }));
-   }
-  }
+      let reviewsIncluded = 0;
+      return rows.map((r: any) => {
+        const hasReview = typeof r.review_text === 'string' && r.review_text.trim() !== '';
+        const review = hasReview && reviewsIncluded < 8 ? r.review_text.trim().slice(0, 200) : null;
+        if (review) reviewsIncluded++;
+        return { title: r.title, status: r.status, rating: r.rating ?? null, review };
+      });
+    }
+   return { getDifficultyContextForGenre, getUserFullPreferences, getLibraryContext };
 }
