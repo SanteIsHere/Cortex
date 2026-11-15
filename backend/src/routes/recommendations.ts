@@ -9,6 +9,7 @@ import { auth } from '../config/firebase';
 import { recommendationContext } from '../services/recommendationContext';
 import { hydrateRecommendations } from '../services/recommendationHydration';
 import { hydrationDependencies } from '../services/hydrationDependencies';
+import { excludeLibraryGames } from '../services/libraryExclusion';
 import { getOrCreateUser } from './auth';
 import {
   getRecentRecommendations,
@@ -18,7 +19,7 @@ import {
 
 export const recommendationsRouter = Router();
 
-const { getDifficultyContextForGenre, getUserFullPreferences } = recommendationContext(pool, browseGames, buildDifficultyContext);
+const { getDifficultyContextForGenre, getUserFullPreferences, getLibraryContext } = recommendationContext(pool, browseGames, buildDifficultyContext);
 
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
@@ -56,6 +57,8 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
   try {
     const userId = !ignoreUserPreferences ? await getOptionalUserId(req) : null;
     const prefs = userId ? await getUserFullPreferences(userId) : null;
+    // US002: the user's library (userId is already null for guests and Incognito). Optional: failures fall back to none.
+    const library = userId ? await getLibraryContext(userId).catch(() => []) : [];
 
     const preferredDifficulty = prefs?.preferredDifficulty ?? 'Any';
     const userPlatforms = prefs?.userPlatforms?.length ? prefs.userPlatforms : undefined;
@@ -74,9 +77,11 @@ recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
       favoriteGenres,
       preferredDifficulty,
       difficultyContext,
+      library,
     });
 
-    const rawRecommendations: RecommendedGameCandidate[] = geminiResult.recommendations || [];
+    // US002: never return games already completed, dropped or playing, even if Gemini suggests them.
+    const rawRecommendations: RecommendedGameCandidate[] = excludeLibraryGames(geminiResult.recommendations || [], library);
     const cards = await hydrateRecommendations(
       rawRecommendations,
       { userId, preferredDifficulty, effectiveFilter },

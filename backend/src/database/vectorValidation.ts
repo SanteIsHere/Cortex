@@ -4,12 +4,15 @@ import { VECTOR_MODEL, VECTOR_PROMPT_VERSIONS } from '../services/vectorPrompt';
 
 const names = z.array(z.string().trim().min(1).max(100)).max(30);
 
+// US002: one compact library entry sent to Vector (ordered by priority: highest rated, then most recently updated).
+export const MAX_LIBRARY_ENTRIES = 40;
 export const vectorLibraryEntry = z.object({
   title: z.string().trim().min(1).max(255),
   status: z.enum(['backlog', 'playing', 'completed', 'dropped']),
   rating: z.number().int().min(1).max(5).nullable(),
   review: z.string().trim().max(200).nullable().optional(),
 }).strict();
+export type VectorLibraryEntry = z.output<typeof vectorLibraryEntry>;
 
 export const vectorPreferences = z.object({
   preferredDifficulty: z.enum(['Easy', 'Normal', 'Hard', 'Any']),
@@ -21,7 +24,8 @@ export const generationContext = z.object({
   model: z.literal(VECTOR_MODEL), promptVersion: z.enum(VECTOR_PROMPT_VERSIONS),
   preferences: vectorPreferences, effectiveFilter: z.string().max(100).nullable(),
   difficultyContext: z.string().max(6000),
-  library: z.array(vectorLibraryEntry).max(40).optional()
+  // Optional so frozen v1-v3 contexts from older saved chats still parse.
+  library: z.array(vectorLibraryEntry).max(MAX_LIBRARY_ENTRIES).optional(),
 }).strict().refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 14000);
 
 export type GenerationContext = z.output<typeof generationContext>;
