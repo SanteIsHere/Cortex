@@ -2,6 +2,7 @@ import type { ChatApi } from './chatApi';
 import { ChatApiError } from './chatApi';
 import { browserChatStorage, ChatStorage, newChatRequestId } from './chatStorage';
 import type { ChatTurn, Conversation, PersistentMessage, SendChatInput } from '../types/chat';
+import { chatTitleFromMessage, DEFAULT_CHAT_TITLE } from './chatPresentation';
 export interface ActiveChatRequest { requestId: string; status: 'pending' | 'failed' | 'uncertain'; exhausted?: boolean }
 export interface PersistentChatState {
   conversations: Conversation[]; nextCursor: string | null; active: Conversation | null;
@@ -165,7 +166,13 @@ export class PersistentChatController {
       try { if (!(await this.createInScope(epoch))) return false; }
       catch (error) { this.failure(error, epoch); if (this.valid(epoch)) this.patch({ busy: false }); return false; }
     }
-    const active = this.state.active!;
+    let active = this.state.active!;
+    // The first message names the chat; show it now (the server saves the same title).
+    if (active.lastTurnNo === 0 && active.title === DEFAULT_CHAT_TITLE) {
+      active = { ...active, title: chatTitleFromMessage(text) };
+      const titled = active;
+      this.patch({ active: titled, conversations: this.state.conversations.map(c => c.conversationId === titled.conversationId ? { ...c, title: titled.title } : c) });
+    }
     const input: SendChatInput = { requestId: this.uuid(), expectedLastTurnNo: active.lastTurnNo, message: text, filter,
       ...(ignoreUserPreferences ? { ignoreUserPreferences: true } : {}) };
     this.outgoing.set(input.requestId, input);

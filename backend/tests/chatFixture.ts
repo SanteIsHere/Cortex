@@ -68,7 +68,8 @@ export function fixture(provider?: ChatProvider) {
       const id = args[args.length - 2], owner = args[args.length - 1];
       const row = conversations.find(c => c.conversationId === id && c.owner === owner);
       if (!row) return [{ affectedRows: 0 }];
-      if (sql.includes('last_turn_no =')) row.lastTurnNo = args[0];
+      if (sql.includes('SET title =')) { if (row.title === args[1]) row.title = args[0]; else return [{ affectedRows: 0 }]; }
+      else if (sql.includes('last_turn_no =')) row.lastTurnNo = args[0];
       else if (sql.includes('active_request_id = NULL')) { row.activeRequestId = null; row.activeAttemptId = null; row.expiresAt = null; row.updatedAt = timestamp(); }
       else { row.activeRequestId = args[0]; row.activeAttemptId = args[1]; row.expiresAt = now + args[2] * 1000; row.updatedAt = timestamp(); }
       return [{ affectedRows: 1 }];

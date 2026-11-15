@@ -16,6 +16,7 @@ import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VECTOR_SYSTEM_INSTRUCTION, VectorG
 import { chatRequestHash } from '../src/database/chatRequestHash';
 import { generationContext, GenerationContext } from '../src/database/vectorValidation';
 import { ChatProviderError } from '../src/services/chatProviderError';
+import { chatTitleFromMessage, CHAT_TITLE_MAX_CHARACTERS, DEFAULT_CHAT_TITLE } from '../src/services/chatTitle';
 import { DatabaseError } from '../src/database/errors';
 import { validate, libraryInput } from '../src/database/validation';
 import type { ChatProviderInput } from '../src/types/chat';
@@ -459,4 +460,26 @@ test('US002: getLibraryContext excludes bookmarked rows in SQL and includes at m
   const many = Array.from({ length: 12 }, (_, i) => ({ title: `G${i}`, status: 'playing', rating: null, review_text: 'good' }));
   rows.splice(0, rows.length, ...many as any);
   assert.equal((await getLibraryContext(9)).filter((entry: any) => entry.review).length, 8);
+});
+
+// ---------- Chat titles: a saved chat is named after its first message ----------
+test('the first message names the saved chat; later turns and retries never rename it', async () => {
+  const h = integrated(), id = (await h.f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId;
+  assert.equal((await h.f.service.get(alice, id)).title, DEFAULT_CHAT_TITLE);
+  await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 0, message: 'recommend a cozy farming game', filter: null });
+  assert.equal((await h.f.service.get(alice, id)).title, 'Recommend a cozy farming game');
+  await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 1, message: 'something harder', filter: null });
+  assert.equal((await h.f.service.get(alice, id)).title, 'Recommend a cozy farming game');
+});
+test('chat titles collapse whitespace, cap at 60 characters on a word boundary and never split emoji', () => {
+  assert.equal(chatTitleFromMessage('  hello   there \n friend '), 'Hello there friend');
+  assert.equal(chatTitleFromMessage(' \n '), DEFAULT_CHAT_TITLE);
+  const long = chatTitleFromMessage('I want a long open world RPG with crafting, base building and a really strong story please');
+  assert.equal(long, 'I want a long open world RPG with crafting, base building…');
+  assert.ok(Array.from(long).length <= CHAT_TITLE_MAX_CHARACTERS);
+  const noSpaces = chatTitleFromMessage('x'.repeat(200));
+  assert.equal(Array.from(noSpaces).length, CHAT_TITLE_MAX_CHARACTERS);
+  const emoji = chatTitleFromMessage('🎮'.repeat(80));
+  assert.equal(Array.from(emoji).length, CHAT_TITLE_MAX_CHARACTERS);
+  assert.equal(emoji.length, (CHAT_TITLE_MAX_CHARACTERS - 1) * 2 + 1);
 });

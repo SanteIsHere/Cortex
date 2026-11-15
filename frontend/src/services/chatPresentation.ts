@@ -25,3 +25,19 @@ export function chatDifficultyLabel(value: string | null | undefined, existingLa
   if (!value) return null;
   return value === 'Variable' ? 'Variable' : existingLabel;
 }
+
+// Saved chats are titled from the user's first message (the server stores the same title).
+// Keep in sync with chatTitleFromMessage in backend/src/services/chatTitle.ts.
+export const DEFAULT_CHAT_TITLE = 'New conversation';
+export function chatTitleFromMessage(message: string): string {
+  const text = message.replace(/\s+/g, ' ').trim();
+  if (!text) return DEFAULT_CHAT_TITLE;
+  const characters = Array.from(text);
+  let title = text;
+  if (characters.length > 60) {
+    const cut = characters.slice(0, 59).join('');
+    const lastSpace = cut.lastIndexOf(' ');
+    title = (lastSpace >= 30 ? cut.slice(0, lastSpace) : cut).replace(/[\s.,;:!?-]+$/, '') + '…';
+  }
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}

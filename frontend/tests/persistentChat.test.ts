@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PersistentChatController, chatCanSend, type ChatScheduler } from '../src/services/persistentChat';
 import { createChatApi, ChatApiError, type ChatApi } from '../src/services/chatApi';
 import type { ChatStorage, SavedChatSession } from '../src/services/chatStorage';
-import { canSaveRecommendation, libraryPayload, persistentMessage } from '../src/services/chatPresentation';
+import { canSaveRecommendation, chatTitleFromMessage, libraryPayload, persistentMessage } from '../src/services/chatPresentation';
 import { chatTokenProvider, type ChatAuthUser } from '../src/services/chatIdentity';
 import { sendGuestChat } from '../src/services/guestChat';
 import type { ChatTurn, Conversation, PersistentMessage, SendChatInput } from '../src/types/chat';
@@ -611,4 +611,22 @@ test('saved chat sends the personalization toggle and renders ranked cards in ra
 test('Library saves from chat send the card source (older cards default to RAWG)', () => {
   assert.equal(libraryPayload({ ...card, api_source: 'igdb' }).game.api_source, 'igdb');
   assert.equal(libraryPayload(card).game.api_source, 'rawg');
+});
+test('the first message names a new chat in the header and History list; later messages do not rename it', async () => {
+  const f = fixture({ list: async () => ({ conversations: [], nextCursor: null }) });
+  await f.controller.start();
+  await f.controller.send('  can you recommend a   cozy farming game for the Switch?  ', null);
+  const titled = 'Can you recommend a cozy farming game for the Switch?';
+  assert.equal(f.controller.getSnapshot().active?.title, titled);
+  assert.equal(f.controller.getSnapshot().conversations[0].title, titled);
+  await f.controller.send('something shorter please', null);
+  assert.equal(f.controller.getSnapshot().active?.title, titled);
+});
+test('chat titles trim long messages on a word boundary and never split emoji', () => {
+  assert.equal(chatTitleFromMessage('   '), 'New conversation');
+  const long = chatTitleFromMessage('I want a long open world RPG with crafting, base building and a really strong story please');
+  assert.ok(Array.from(long).length <= 60); assert.ok(long.endsWith('…')); assert.ok(!long.includes('  '));
+  assert.equal(long, 'I want a long open world RPG with crafting, base building…');
+  const emoji = chatTitleFromMessage('🎮'.repeat(80));
+  assert.equal(Array.from(emoji).length, 60); assert.ok(!emoji.includes('�'));
 });
