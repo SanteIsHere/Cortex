@@ -6,6 +6,7 @@ import {
   resolveDifficultyFromTitle,
   matchesPlaytimeRange,
 } from './rawgService';
+import { IGDB_STANDALONE_GAME_FILTER } from './gameTypeFilters';
 
 const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID;
 const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET;
@@ -182,7 +183,7 @@ export async function browseGamesFromIgdb(
   const offset = (page - 1) * fetchSize;
   const genreId = IGDB_GENRE_MAP[genreSlug.toLowerCase().trim()];
 
-  let whereClause = 'version_parent = null & cover.image_id != null';
+  let whereClause = `version_parent = null & ${IGDB_STANDALONE_GAME_FILTER} & cover.image_id != null`;
   if (genreId) {
     whereClause += ` & genres = [${genreId}]`;
   }
@@ -227,7 +228,7 @@ export async function searchGamesFromIgdb(
   const query = `
     search "${sanitizedQuery}";
     fields name, summary, cover.image_id, genres.name, platforms.name, total_rating, rating, first_release_date;
-    where version_parent = null;
+    where version_parent = null & ${IGDB_STANDALONE_GAME_FILTER};
     limit ${fetchSize};
     offset ${offset};
   `;
