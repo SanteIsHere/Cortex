@@ -16,6 +16,8 @@ import {
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
+import { API_BASE_URL } from '../services/apiConfig';
 
 /**
  * Drop-in replacement for TouchableOpacity that adds web hover feedback.
@@ -149,36 +151,6 @@ function sanitizeNumericId(val: string | number): string {
   return match ? match[0] : '101';
 }
 
-function getDifficultyBadge(diff?: string | null) {
-  const d = (diff || 'Medium').toLowerCase().trim();
-  if (d.includes('easy') || d.includes('simple')) {
-    return { label: 'Easy', icon: '🟢', color: '#4ADE80', bg: colors.successBackground };
-  }
-  if (d.includes('hard') || d.includes('tough') || d.includes('unforgiving')) {
-    return { label: 'Hard', icon: '🔥', color: '#FCA5A5', bg: colors.dangerBg };
-  }
-  return { label: 'Medium', icon: '⚡', color: '#FDE047', bg: '#78350F44' };
-}
-
-function getEstimatedSessionTime(playtimeHours?: number | null, genre: string = ''): string {
-  const pt = playtimeHours || 0;
-  const gLower = genre.toLowerCase();
-
-  if (gLower.includes('puzzle') || gLower.includes('casual') || gLower.includes('arcade')) {
-    return '15 - 30m';
-  }
-  if (pt <= 6 && pt > 0) {
-    return '20 - 40m';
-  }
-  if (pt > 6 && pt <= 15) {
-    return '30 - 45m';
-  }
-  if (gLower.includes('rpg') || gLower.includes('strategy') || pt > 30) {
-    return '60 - 90m';
-  }
-  return '45 - 60m';
-}
-
 function parsePlatforms(platforms: any): { label: string; icon: string }[] {
   let list: string[] = [];
   if (Array.isArray(platforms)) {
@@ -305,7 +277,7 @@ export default function CatalogScreen({
       setSavedExternalIds(new Set());
       return;
     }
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     try {
       const res = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -327,7 +299,7 @@ export default function CatalogScreen({
   const fetchCatalogGames = async () => {
     setIsLoading(true);
     setErrorMsg(null);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       const params = new URLSearchParams({
@@ -442,7 +414,7 @@ export default function CatalogScreen({
     setModalLoading(true);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(gameDetailsUrl(baseUrl, gameSummary.external_api_id, gameSource(gameSummary)));
       if (res.ok) {
         const fullDetails = await res.json();
@@ -468,7 +440,7 @@ export default function CatalogScreen({
     setSavedStatus(status);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const numericId = sanitizeNumericId(selectedGame.external_api_id);
       await fetch(`${baseUrl}/library`, {
         method: 'POST',
@@ -510,7 +482,7 @@ export default function CatalogScreen({
     const extId = String(selectedGame.external_api_id);
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const libRes = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -548,7 +520,7 @@ export default function CatalogScreen({
     if (togglingIds.has(extId)) return;
 
     setTogglingIds((prev) => new Set(prev).add(extId));
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${authToken}`,
@@ -960,7 +932,7 @@ export default function CatalogScreen({
                   const diffInfo = getDifficultyBadge(item.difficulty);
                   const platformsList = parsePlatforms(item.platforms);
                   const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                  const totalCompletion = item.playtime ? `~${item.playtime}h total` : 'unknown';
+                  const totalCompletion = formatPlaytime(item.playtime);
                   const isSaved = savedExternalIds.has(String(item.external_api_id));
                   const isToggling = togglingIds.has(String(item.external_api_id));
 
@@ -1111,7 +1083,7 @@ export default function CatalogScreen({
           const score = selectedGame.rawg_rating ?? selectedGame.rating;
           const diffInfo = getDifficultyBadge(selectedGame.difficulty);
           const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
-          const totalCompletion = selectedGame.playtime ? `${selectedGame.playtime} hours` : 'unknown';
+          const totalCompletion = formatPlaytime(selectedGame.playtime);
 
           return (
             <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>

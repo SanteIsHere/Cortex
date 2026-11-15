@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { colors } from '../themes/colors';
+import { API_BASE_URL } from '../services/apiConfig';
 
 interface AdminStatusScreenProps {
   onNavigateBack: () => void;
@@ -26,7 +27,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
 
   const checkDiagnostics = async () => {
     setLoading(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
 
     try {
       const headers: Record<string, string> = {};

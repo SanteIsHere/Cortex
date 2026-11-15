@@ -20,6 +20,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import AuthModal from './src/components/AuthModal';
 import { colors } from './src/themes/colors';
+import { API_BASE_URL } from './src/services/apiConfig';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<
@@ -82,7 +83,7 @@ export default function App() {
 
         if (token) {
           // Check if admin role
-          const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+          const baseUrl = API_BASE_URL;
           const roleRes = await fetch(`${baseUrl}/auth/role`, {
             headers: { Authorization: `Bearer ${token}` },
           }).catch(() => null);
@@ -111,7 +112,7 @@ export default function App() {
     if (name && name.trim()) setUserName(name.trim());
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const roleRes = await fetch(`${baseUrl}/auth/role`, {
         headers: { Authorization: `Bearer ${token}` },
       });

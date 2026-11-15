@@ -16,6 +16,7 @@ import { loadDifficultyData } from './services/difficultyService';
 import { createReviewRouter } from './routes/reviewRouter';
 import { reviewService } from './services/reviewService';
 import { userService } from './services/userService';
+import { metadataRouter } from './routes/metadata';
 
 
 const app = express();
@@ -33,6 +34,7 @@ app.use(
   '/api/reviews',
   createReviewRouter(authenticateUser, userService(pool), reviewService(pool))
 );
+app.use('/api/metadata', metadataRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.status(200).json({

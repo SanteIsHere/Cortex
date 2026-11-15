@@ -9,7 +9,6 @@
 // This module is pure (no network, no environment) so it can be unit tested.
 
 export type MetadataSource = 'igdb' | 'rawg';
-export const METADATA_SOURCES: readonly MetadataSource[] = ['igdb', 'rawg'];
 
 export interface MetadataProvider<List, Details> {
   search(query: string, page: number, pageSize: number, options: unknown): Promise<List>;

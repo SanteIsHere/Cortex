@@ -1,4 +1,4 @@
-// frontend/src/screens/LibraryScreen.tsx
+
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import {
+    formatPlaytime,
   getDifficultyBadge,
   getEstimatedSessionTime,
   getPlatformBadgeInfo,
@@ -22,6 +23,7 @@ import {
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
 import { useToast } from '../components/Toast';
+import { API_BASE_URL } from '../services/apiConfig';
 
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
@@ -100,7 +102,7 @@ export default function LibraryScreen({
       return;
     }
     setIsLoading(true);
-    const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const baseUrl = API_BASE_URL;
     try {
       const res = await fetch(`${baseUrl}/library`, {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -133,7 +135,7 @@ export default function LibraryScreen({
 
     setModalLoading(true);
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(gameDetailsUrl(baseUrl, game.external_api_id, gameSource(game)));
       if (res.ok) {
         const fullDetails = await res.json();
@@ -214,7 +216,7 @@ export default function LibraryScreen({
     if (initialMockGames || !authToken) return;
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       const res = await fetch(`${baseUrl}/library`, {
         method: 'POST',
         headers: {
@@ -253,7 +255,7 @@ export default function LibraryScreen({
     if (initialMockGames || !authToken) return;
 
     try {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const baseUrl = API_BASE_URL;
       await fetch(`${baseUrl}/library/${gameId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
@@ -275,7 +277,7 @@ const handleSaveReview = async () => {
 
   try {
     const baseUrl =
-      process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+      API_BASE_URL;
 
     const res = await fetch(
       `${baseUrl}/reviews/${selectedGame.game_id}`,
@@ -370,9 +372,7 @@ const handleSaveReview = async () => {
 
                       const diffBadge = getDifficultyBadge(game.difficulty);
                       const sessionTime = getEstimatedSessionTime(game.playtime, game.genres);
-                      const totalPlaytimeStr = game.playtime
-                        ? `~${game.playtime}h total`
-                        : 'unknown';
+                      const totalPlaytimeStr = formatPlaytime(game.playtime);
 
                       const genresDisplay = game.genres
                         ? game.genres
@@ -519,9 +519,7 @@ const handleSaveReview = async () => {
       {selectedGame && (() => {
         const diffBadge = getDifficultyBadge(selectedGame.difficulty);
         const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genres);
-        const totalPlaytimeStr = selectedGame.playtime
-          ? `~${selectedGame.playtime}h total`
-          : 'unknown';
+        const totalPlaytimeStr = formatPlaytime(selectedGame.playtime)
         const rawgScore =
           selectedGame.rawg_rating != null && Number(selectedGame.rawg_rating) > 0
             ? Number(selectedGame.rawg_rating)
