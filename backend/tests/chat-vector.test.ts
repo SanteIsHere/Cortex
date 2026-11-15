@@ -483,3 +483,20 @@ test('chat titles collapse whitespace, cap at 60 characters on a word boundary a
   assert.equal(Array.from(emoji).length, CHAT_TITLE_MAX_CHARACTERS);
   assert.equal(emoji.length, (CHAT_TITLE_MAX_CHARACTERS - 1) * 2 + 1);
 });
+
+// ---------- Clear history ----------
+test('clear history deletes every chat and message the user owns, and only theirs', async () => {
+  const h = integrated(), bob = { uid: 'bob' };
+  const mine: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const id = (await h.f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId; mine.push(id);
+    await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 0, message: `chat ${i}`, filter: null });
+  }
+  const theirs = (await h.f.service.create(bob, { creationKey: randomUUID() })).conversation.conversationId;
+  await h.f.service.send(bob, theirs, { requestId: randomUUID(), expectedLastTurnNo: 0, message: 'keep me', filter: null });
+  assert.equal(await h.f.service.removeAll(alice), 3);
+  assert.deepEqual((await h.f.service.list(alice)).conversations, []);
+  assert.equal(h.f.messages.some(m => mine.includes(m.conversationId)), false);
+  assert.equal((await h.f.service.list(bob)).conversations.length, 1);
+  assert.equal(await h.f.service.removeAll(alice), 0); // clearing an empty history is fine
+});

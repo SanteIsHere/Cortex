@@ -11,6 +11,8 @@ export interface ChatApi {
   turn(id: string, requestId: string, signal: AbortSignal): Promise<ChatTurn>;
   retry(id: string, requestId: string, signal: AbortSignal): Promise<ChatTurn>;
   remove(id: string, signal: AbortSignal): Promise<void>;
+  /** Deletes all of the user's saved chats. */
+  removeAll(signal: AbortSignal): Promise<void>;
 }
 const object = (value: unknown): Record<string, any> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ChatApiError(502, 'INVALID_RESPONSE', 'Chat returned an invalid response.');
@@ -107,5 +109,6 @@ export function createChatApi(baseUrl: string, token: (forceRefresh?: boolean) =
     async turn(id, requestId, signal) { const t = turn(await request(`/conversations/${encodeURIComponent(id)}/requests/${encodeURIComponent(requestId)}`, signal)); check(t.conversationId === id && t.requestId === requestId); return t; },
     async retry(id, requestId, signal) { const t = turn(await request(`/conversations/${encodeURIComponent(id)}/requests/${encodeURIComponent(requestId)}/retry`, signal, 'POST')); check(t.conversationId === id && t.requestId === requestId); return t; },
     async remove(id, signal) { await request(`/conversations/${encodeURIComponent(id)}`, signal, 'DELETE'); },
+    async removeAll(signal) { await request('/conversations', signal, 'DELETE'); },
   };
 }

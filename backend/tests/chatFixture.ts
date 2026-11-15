@@ -34,6 +34,12 @@ export function fixture(provider?: ChatProvider) {
         lastTurnNo: 0, activeRequestId: null, activeAttemptId: null, expiresAt: null, createdAt: timestamp(), updatedAt: timestamp() });
       return [{ affectedRows: 1 }];
     }
+    if (sql.startsWith('DELETE FROM chat_conversations WHERE owner_user_id = ?')) {
+      const removed = conversations.filter(c => c.owner === args[0]).map(c => c.conversationId);
+      for (let i = conversations.length - 1; i >= 0; i--) if (conversations[i].owner === args[0]) conversations.splice(i, 1);
+      for (let i = messages.length - 1; i >= 0; i--) if (removed.includes(messages[i].conversationId)) messages.splice(i, 1);
+      return [{ affectedRows: removed.length }];
+    }
     if (sql.startsWith('DELETE FROM chat_conversations')) {
       assert.match(sql, /conversation_id = \? AND owner_user_id = \?/);
       const index = conversations.findIndex(c => c.conversationId === args[0] && c.owner === args[1]);
