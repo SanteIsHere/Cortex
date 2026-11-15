@@ -79,7 +79,16 @@ export async function generateVectorContent(request: VectorGenerationRequest): P
     const response = await agent.models.generateContent({ ...request, model: VECTOR_MODEL });
     return { text: response.text };
   } catch (error) {
-    if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) throw new ChatProviderError('PROVIDER_TIMEOUT');
+    if (
+      error instanceof Error &&
+      (
+        ['TimeoutError', 'AbortError', 'RequestTimeoutError'].includes(error.name) ||
+        ('status' in error && error.status === 504)
+      )
+    ) {
+      throw new ChatProviderError('PROVIDER_TIMEOUT');
+    }
+
     throw new ChatProviderError('PROVIDER_FAILED');
   }
 }
