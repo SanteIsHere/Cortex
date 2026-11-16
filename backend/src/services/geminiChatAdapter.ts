@@ -1,5 +1,5 @@
 import { stored, providerReply } from '../database/chatValidation';
-import { generationContext, vectorPreferences, vectorProviderInput, vectorResult, GenerationContext } from '../database/vectorValidation';
+import { generationContext, vectorLibraryEntry, vectorPreferences, vectorProviderInput, vectorResult, GenerationContext, VectorLibraryEntry, MAX_LIBRARY_ENTRIES } from '../database/vectorValidation';
 import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VectorGenerate } from './vectorPrompt';
 import { completedExchanges, buildVectorRequest } from './chatVectorContext';
 import type { ChatContextStore } from './chatContextStore';
@@ -7,6 +7,7 @@ import { detectGenreFromMessage } from './genreService';
 import { ChatProviderError } from './chatProviderError';
 import { hydrateRecommendations, HydrationDependencies } from './recommendationHydration';
 import { snapshotFromHydrated } from './chatRecommendation';
+import { excludeLibraryGames } from './libraryExclusion';
 import type { ChatProvider, ChatRecommendationSnapshot } from '../types/chat';
 
 export interface GeminiChatDependencies {
@@ -14,6 +15,7 @@ export interface GeminiChatDependencies {
   preferences: (ownerUserId: number) => Promise<unknown>;
   difficultyContext: (genre: string | null, difficulty: 'Easy' | 'Normal' | 'Hard' | 'Any') => Promise<string>;
   generate: VectorGenerate;
+  library: (ownerUserId: number) => Promise<unknown>;
   /** Same RAWG/cache/history/difficulty steps as POST /api/recommendations/chat. */
   hydration: HydrationDependencies;
 }
@@ -40,8 +42,27 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
       let difficultyContext = '';
       try { difficultyContext = await deadline(() => deps.difficultyContext(genre, preferences.preferredDifficulty), 4000); }
       catch { /* Optional external difficulty context is unavailable; do not invent it. */ }
-      context = stored(generationContext, { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
-        preferences, effectiveFilter, difficultyContext });
+
+      // US002: the user's library, skipped in Incognito mode. Optional: a failure or timeout recommends without it.
+      let library: VectorLibraryEntry[] = [];
+      if (!input.ignoreUserPreferences) {
+        try {
+          const rows = await deadline(() => deps.library(input.ownerUserId), DATABASE_TIMEOUT_MS);
+          // Keep only well-formed entries so one bad row cannot drop the whole library.
+          if (Array.isArray(rows)) library = rows.flatMap(row => {
+            const entry = vectorLibraryEntry.safeParse(row);
+            return entry.success ? [entry.data] : [];
+          }).slice(0, MAX_LIBRARY_ENTRIES);
+        } catch { /* Library context is optional; recommend without it. */ }
+      }
+
+      // Build the context without the library first, then add as much of the library as fits the size cap.
+      const base = { model: VECTOR_MODEL, promptVersion: VECTOR_PROMPT_VERSION,
+        preferences, effectiveFilter, difficultyContext };
+      while (library.length && !generationContext.safeParse({ ...base, library }).success) {
+        library = library.slice(0, -1);   // entries are ordered by priority, so drop from the end
+      }
+      context = stored(generationContext, library.length ? { ...base, library } : base);
     }
     // Freeze server-resolved context for subsequent retries, and fence stale workers before generation.
     context = await deps.store.freezeRequest(input, context);
@@ -61,7 +82,9 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
     const parsed = vectorResult.safeParse(rawResult);
     if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
     const result = parsed.data;
-    const cards = await hydrateRecommendations(result.recommendations.map((candidate, index) => ({
+    // US002: never return games the user already completed, dropped or is playing, even if Vector suggests them.
+    const allowed = excludeLibraryGames(result.recommendations, context.library ?? []);
+    const cards = await hydrateRecommendations(allowed.map((candidate, index) => ({
       rankPosition: candidate.rankPosition ?? index + 1,
       gameTitle: candidate.gameTitle,
       gameGenre: candidate.gameGenre ?? null,

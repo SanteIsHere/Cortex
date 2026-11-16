@@ -16,6 +16,7 @@ import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VECTOR_SYSTEM_INSTRUCTION, VectorG
 import { chatRequestHash } from '../src/database/chatRequestHash';
 import { generationContext, GenerationContext } from '../src/database/vectorValidation';
 import { ChatProviderError } from '../src/services/chatProviderError';
+import { chatTitleFromMessage, CHAT_TITLE_MAX_CHARACTERS, DEFAULT_CHAT_TITLE } from '../src/services/chatTitle';
 import { DatabaseError } from '../src/database/errors';
 import { validate, libraryInput } from '../src/database/validation';
 import type { ChatProviderInput } from '../src/types/chat';
@@ -47,6 +48,7 @@ function harness(current = input()) {
       async history() { return []; },
     },
     async preferences(ownerId) { preferenceOwners.push(ownerId); return defaults; },
+    async library() { return []; },
     async difficultyContext(genre, difficulty) { assert.equal(genre, 'Puzzle'); assert.equal(difficulty, 'Easy'); return context.difficultyContext; },
     async generate(request) { requests.push(structuredClone(request)); return { text: JSON.stringify(llm) }; },
     hydration: {
@@ -359,4 +361,142 @@ test('saved-chat cards record which provider their id belongs to, so Library sav
   };
   const result: any = await geminiChatAdapter(h.deps)(h.current);
   assert.equal(result.recommendations[0].api_source, 'igdb'); assert.equal(result.recommendations[0].external_api_id, '186725');
+});
+
+// ---------- US002: Vector uses the user's library ----------
+const libraryEntry = (title: string, status: string, rating: number | null = null, review: string | null = null) => ({ title, status, rating, review });
+const sentContext = (h: ReturnType<typeof harness>) => JSON.parse(h.requests[0].contents.at(-1)!.parts[0].text).context;
+function captureFrozen(h: ReturnType<typeof harness>) {
+  const frozen: GenerationContext[] = [], freeze = h.deps.store.freezeRequest;
+  h.deps.store.freezeRequest = async (received, value) => { frozen.push(structuredClone(value)); return freeze(received, value); };
+  return frozen;
+}
+test('US002: personalized turns send the library to Vector and freeze it for retries', async () => {
+  const h = harness(), owners: number[] = [];
+  const library = [libraryEntry('Hades', 'completed', 5, 'Loved the combat loop.'), libraryEntry('Celeste', 'backlog')];
+  h.deps.library = async ownerId => { owners.push(ownerId); return library; };
+  const frozen = captureFrozen(h);
+  await geminiChatAdapter(h.deps)(h.current);
+  assert.deepEqual(owners, [1]);
+  assert.deepEqual(sentContext(h).library, library);
+  assert.equal(frozen[0].promptVersion, VECTOR_PROMPT_VERSION);
+  assert.deepEqual(frozen[0].library, library);
+});
+test('US002: incognito turns never load or send the library', async () => {
+  const h = harness({ ...input(), ignoreUserPreferences: true, filter: null });
+  h.deps.difficultyContext = async () => '';
+  h.deps.library = async () => { throw new Error('library must not be loaded in incognito'); };
+  const frozen = captureFrozen(h);
+  await geminiChatAdapter(h.deps)(h.current);
+  assert.equal('library' in sentContext(h), false);
+  assert.equal(frozen[0].library, undefined);
+});
+test('US002: an empty library leaves the prompt exactly as before', async () => {
+  const h = harness();
+  await geminiChatAdapter(h.deps)(h.current);
+  assert.equal('library' in sentContext(h), false);
+});
+test('US002: completed, dropped and playing games Vector suggests are removed and the rest re-ranked', async () => {
+  const h = harness();
+  const titles: Record<string, string> = { Alpha: '1', Beta: '2', Gamma: '3' };
+  h.deps.hydration.rawg = {
+    async searchGames(title) { return { games: [{ external_api_id: titles[title] }] }; },
+    async getGameDetails(id) { return { external_api_id: id, title: Object.keys(titles).find(key => titles[key] === id)!, platforms: 'PC' }; },
+  };
+  h.deps.library = async () => [libraryEntry('alpha', 'completed', 4), libraryEntry('Gamma', 'backlog')];
+  h.deps.generate = async request => { h.requests.push(request); return { text: JSON.stringify({ reply: 'Three picks.', recommendations: [
+    { rankPosition: 1, gameTitle: 'Alpha' }, { rankPosition: 2, gameTitle: 'Beta' }, { rankPosition: 3, gameTitle: 'Gamma' }] }) }; };
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.deepEqual(result.recommendations.map((c: any) => [c.rankPosition, c.title]), [[1, 'Beta'], [2, 'Gamma']]);
+});
+test('US002: a library lookup failure or timeout still returns recommendations', async () => {
+  const h = harness();
+  h.deps.library = async () => { throw new Error('database down'); };
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.equal(result.recommendations.length, 1);
+  assert.equal('library' in sentContext(h), false);
+});
+test('US002: malformed library rows are skipped without dropping the valid ones', async () => {
+  const h = harness();
+  h.deps.library = async () => [{ title: 'Bad', status: 'bookmarked', rating: null, review: null }, libraryEntry('Hades', 'completed', 5), { nonsense: true }];
+  await geminiChatAdapter(h.deps)(h.current);
+  assert.deepEqual(sentContext(h).library, [libraryEntry('Hades', 'completed', 5)]);
+});
+test('US002: an oversized library is trimmed from the end to fit the context cap instead of failing the turn', async () => {
+  const h = harness();
+  h.deps.difficultyContext = async () => 'x'.repeat(6000);
+  h.deps.library = async () => Array.from({ length: 40 }, (_, i) => libraryEntry(`${i}`.padStart(3, '0') + 'T'.repeat(252), 'completed', 5, 'R'.repeat(200)));
+  const frozen = captureFrozen(h);
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.equal(result.recommendations.length, 1);
+  const kept = frozen[0].library!;
+  assert.ok(kept.length > 0 && kept.length < 40);
+  assert.ok(kept[0].title.startsWith('000'), 'highest-priority entries are kept');
+  assert.equal(generationContext.safeParse(frozen[0]).success, true);
+});
+test('US002: frozen v3 contexts saved before the library existed still generate', async () => {
+  const h = harness();
+  h.deps.library = async () => { throw new Error('frozen contexts must not reload the library'); };
+  const v3 = { ...context, promptVersion: 'persistent-vector-v3' as const };
+  await h.deps.store.freezeRequest(h.current as any, v3);
+  const result: any = await geminiChatAdapter(h.deps)(h.current);
+  assert.equal(result.recommendations.length, 1);
+  assert.equal('library' in sentContext(h), false);
+});
+test('US002: getLibraryContext excludes bookmarked rows in SQL and includes at most 8 review excerpts of 200 chars', async () => {
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const rows = Array.from({ length: 12 }, (_, i) => ({ title: `Game ${i}`, status: 'completed', rating: 5,
+    review_text: i % 2 === 0 ? '  ' + 'r'.repeat(300) : (i === 1 ? '   ' : null) }));
+  const pool = { async query(sql: string, params: unknown[]) { queries.push({ sql, params }); return [rows]; } } as unknown as Pool;
+  const { getLibraryContext } = recommendationContext(pool, (async () => ({ games: [] })) as any, (() => '') as any, () => {});
+  const library = await getLibraryContext(9);
+  assert.deepEqual(queries[0].params, [9]);
+  assert.match(queries[0].sql, /status IN \('backlog', 'playing', 'completed', 'dropped'\)/);
+  assert.equal(library.length, 12);
+  const reviewed = library.filter((entry: any) => entry.review);
+  assert.equal(reviewed.length, 6); // only even rows have real text; whitespace-only and null are skipped
+  assert.ok(reviewed.every((entry: any) => entry.review.length === 200));
+  assert.equal(library[1].review, null);
+  const many = Array.from({ length: 12 }, (_, i) => ({ title: `G${i}`, status: 'playing', rating: null, review_text: 'good' }));
+  rows.splice(0, rows.length, ...many as any);
+  assert.equal((await getLibraryContext(9)).filter((entry: any) => entry.review).length, 8);
+});
+
+// ---------- Chat titles: a saved chat is named after its first message ----------
+test('the first message names the saved chat; later turns and retries never rename it', async () => {
+  const h = integrated(), id = (await h.f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId;
+  assert.equal((await h.f.service.get(alice, id)).title, DEFAULT_CHAT_TITLE);
+  await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 0, message: 'recommend a cozy farming game', filter: null });
+  assert.equal((await h.f.service.get(alice, id)).title, 'Recommend a cozy farming game');
+  await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 1, message: 'something harder', filter: null });
+  assert.equal((await h.f.service.get(alice, id)).title, 'Recommend a cozy farming game');
+});
+test('chat titles collapse whitespace, cap at 60 characters on a word boundary and never split emoji', () => {
+  assert.equal(chatTitleFromMessage('  hello   there \n friend '), 'Hello there friend');
+  assert.equal(chatTitleFromMessage(' \n '), DEFAULT_CHAT_TITLE);
+  const long = chatTitleFromMessage('I want a long open world RPG with crafting, base building and a really strong story please');
+  assert.equal(long, 'I want a long open world RPG with crafting, base building…');
+  assert.ok(Array.from(long).length <= CHAT_TITLE_MAX_CHARACTERS);
+  const noSpaces = chatTitleFromMessage('x'.repeat(200));
+  assert.equal(Array.from(noSpaces).length, CHAT_TITLE_MAX_CHARACTERS);
+  const emoji = chatTitleFromMessage('🎮'.repeat(80));
+  assert.equal(Array.from(emoji).length, CHAT_TITLE_MAX_CHARACTERS);
+  assert.equal(emoji.length, (CHAT_TITLE_MAX_CHARACTERS - 1) * 2 + 1);
+});
+
+// ---------- Clear history ----------
+test('clear history deletes every chat and message the user owns, and only theirs', async () => {
+  const h = integrated(), bob = { uid: 'bob' };
+  const mine: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const id = (await h.f.service.create(alice, { creationKey: randomUUID() })).conversation.conversationId; mine.push(id);
+    await h.f.service.send(alice, id, { requestId: randomUUID(), expectedLastTurnNo: 0, message: `chat ${i}`, filter: null });
+  }
+  const theirs = (await h.f.service.create(bob, { creationKey: randomUUID() })).conversation.conversationId;
+  await h.f.service.send(bob, theirs, { requestId: randomUUID(), expectedLastTurnNo: 0, message: 'keep me', filter: null });
+  assert.equal(await h.f.service.removeAll(alice), 3);
+  assert.deepEqual((await h.f.service.list(alice)).conversations, []);
+  assert.equal(h.f.messages.some(m => mine.includes(m.conversationId)), false);
+  assert.equal((await h.f.service.list(bob)).conversations.length, 1);
+  assert.equal(await h.f.service.removeAll(alice), 0); // clearing an empty history is fine
 });

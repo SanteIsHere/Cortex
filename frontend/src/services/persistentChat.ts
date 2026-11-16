@@ -2,6 +2,7 @@ import type { ChatApi } from './chatApi';
 import { ChatApiError } from './chatApi';
 import { browserChatStorage, ChatStorage, newChatRequestId } from './chatStorage';
 import type { ChatTurn, Conversation, PersistentMessage, SendChatInput } from '../types/chat';
+import { chatTitleFromMessage, DEFAULT_CHAT_TITLE } from './chatPresentation';
 export interface ActiveChatRequest { requestId: string; status: 'pending' | 'failed' | 'uncertain'; exhausted?: boolean }
 export interface PersistentChatState {
   conversations: Conversation[]; nextCursor: string | null; active: Conversation | null;
@@ -165,7 +166,13 @@ export class PersistentChatController {
       try { if (!(await this.createInScope(epoch))) return false; }
       catch (error) { this.failure(error, epoch); if (this.valid(epoch)) this.patch({ busy: false }); return false; }
     }
-    const active = this.state.active!;
+    let active = this.state.active!;
+    // The first message names the chat; show it now (the server saves the same title).
+    if (active.lastTurnNo === 0 && active.title === DEFAULT_CHAT_TITLE) {
+      active = { ...active, title: chatTitleFromMessage(text) };
+      const titled = active;
+      this.patch({ active: titled, conversations: this.state.conversations.map(c => c.conversationId === titled.conversationId ? { ...c, title: titled.title } : c) });
+    }
     const input: SendChatInput = { requestId: this.uuid(), expectedLastTurnNo: active.lastTurnNo, message: text, filter,
       ...(ignoreUserPreferences ? { ignoreUserPreferences: true } : {}) };
     this.outgoing.set(input.requestId, input);
@@ -242,6 +249,38 @@ export class PersistentChatController {
       this.accept(turn, epoch, requestId);
       if (this.valid(epoch) && turn.status === 'pending') this.pollLater(epoch, requestId, attempt + 1);
     } catch (error) { if (generation !== this.pollGeneration) return; this.failure(error, epoch); if (this.valid(epoch) && !this.state.fatal) this.pollLater(epoch, requestId, attempt + 1); }
+  }
+  /** Deletes any saved chat from History. Deleting a non-active chat leaves the open chat untouched. */
+  async deleteConversation(id: string) {
+    if (id === this.state.active?.conversationId) return this.deleteActive();
+    if (this.state.busy || this.state.loading || this.state.fatal) return;
+    const epoch = this.epoch; this.patch({ busy: true, error: null });
+    try {
+      await this.api.remove(id, this.abort.signal);
+      this.forgetConversation(id); if (!this.valid(epoch)) return;
+      this.patch({ conversations: this.state.conversations.filter(c => c.conversationId !== id) });
+    } catch (error) {
+      // Already gone (e.g. deleted in another tab): drop it from the list instead of showing an error.
+      if (error instanceof ChatApiError && error.status === 404) { if (this.valid(epoch)) this.patch({ conversations: this.state.conversations.filter(c => c.conversationId !== id) }); }
+      else this.failure(error, epoch);
+    } finally { if (this.valid(epoch)) this.patch({ busy: false }); }
+  }
+  /** Clear history: deletes every saved chat and resets to a new, empty chat. */
+  async clearHistory() {
+    if (this.state.busy || this.state.loading || this.state.fatal) return;
+    const epoch = this.scope(); this.patch({ busy: true, error: null });
+    try {
+      await this.api.removeAll(this.abort.signal); if (!this.valid(epoch)) return;
+      this.outgoing.clear();
+      this.storage.write(this.uid, { activeId: null, pending: {}, creationKey: null });
+      this.patch({ conversations: [], nextCursor: null, active: null, messages: [], pending: null, nextBeforeTurn: null });
+    } catch (error) { this.failure(error, epoch); } finally { if (this.valid(epoch)) this.patch({ busy: false }); }
+  }
+  private forgetConversation(id: string) {
+    const saved = this.storage.read(this.uid);
+    if (!(id in saved.pending) && saved.activeId !== id) return;
+    const pending = { ...saved.pending }; delete pending[id];
+    this.storage.write(this.uid, { ...saved, pending, activeId: saved.activeId === id ? null : saved.activeId });
   }
   async deleteActive() {
     if (!this.state.active || this.state.busy || this.state.loading || this.state.fatal) return;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PersistentChatController, chatCanSend, type ChatScheduler } from '../src/services/persistentChat';
 import { createChatApi, ChatApiError, type ChatApi } from '../src/services/chatApi';
 import type { ChatStorage, SavedChatSession } from '../src/services/chatStorage';
-import { canSaveRecommendation, libraryPayload, persistentMessage } from '../src/services/chatPresentation';
+import { canSaveRecommendation, chatTitleFromMessage, libraryPayload, persistentMessage } from '../src/services/chatPresentation';
 import { chatTokenProvider, type ChatAuthUser } from '../src/services/chatIdentity';
 import { sendGuestChat } from '../src/services/guestChat';
 import type { ChatTurn, Conversation, PersistentMessage, SendChatInput } from '../src/types/chat';
@@ -43,7 +43,7 @@ function fixture(overrides: Partial<ChatApi> = {}, storage = new Storage(), uid 
     async messages() { return { messages: [], nextBeforeTurn: null }; },
     async send(_id, input) { return turn('completed', input.requestId); },
     async turn(_id, requestId) { return turn('pending', requestId); },
-    async retry(_id, requestId) { return turn('completed', requestId); }, async remove() {}, ...overrides,
+    async retry(_id, requestId) { return turn('completed', requestId); }, async remove() {}, async removeAll() {}, ...overrides,
   };
   for (const key of Object.keys(api) as (keyof ChatApi)[]) {
     const original = api[key] as (...args: unknown[]) => Promise<unknown>;
@@ -611,4 +611,73 @@ test('saved chat sends the personalization toggle and renders ranked cards in ra
 test('Library saves from chat send the card source (older cards default to RAWG)', () => {
   assert.equal(libraryPayload({ ...card, api_source: 'igdb' }).game.api_source, 'igdb');
   assert.equal(libraryPayload(card).game.api_source, 'rawg');
+});
+test('the first message names a new chat in the header and History list; later messages do not rename it', async () => {
+  const f = fixture({ list: async () => ({ conversations: [], nextCursor: null }) });
+  await f.controller.start();
+  await f.controller.send('  can you recommend a   cozy farming game for the Switch?  ', null);
+  const titled = 'Can you recommend a cozy farming game for the Switch?';
+  assert.equal(f.controller.getSnapshot().active?.title, titled);
+  assert.equal(f.controller.getSnapshot().conversations[0].title, titled);
+  await f.controller.send('something shorter please', null);
+  assert.equal(f.controller.getSnapshot().active?.title, titled);
+});
+test('chat titles trim long messages on a word boundary and never split emoji', () => {
+  assert.equal(chatTitleFromMessage('   '), 'New conversation');
+  const long = chatTitleFromMessage('I want a long open world RPG with crafting, base building and a really strong story please');
+  assert.ok(Array.from(long).length <= 60); assert.ok(long.endsWith('…')); assert.ok(!long.includes('  '));
+  assert.equal(long, 'I want a long open world RPG with crafting, base building…');
+  const emoji = chatTitleFromMessage('🎮'.repeat(80));
+  assert.equal(Array.from(emoji).length, 60); assert.ok(!emoji.includes('�'));
+});
+test('deleting a chat from History that is not open removes it without disturbing the open chat', async () => {
+  const storage = new Storage();
+  storage.write('alice', { activeId: id(1), pending: { [id(2)]: id(77) }, creationKey: null });
+  const f = fixture({ list: async () => ({ conversations: [conversation(1, 1), conversation(2, 1)], nextCursor: null }),
+    get: async () => conversation(1, 1), messages: async () => ({ messages: turn('completed', id(91), 1).messages, nextBeforeTurn: null }) }, storage);
+  await f.controller.start();
+  await f.controller.deleteConversation(id(2));
+  const snapshot = f.controller.getSnapshot();
+  assert.deepEqual(f.calls.filter(c => c.operation === 'remove').map(c => c.args[0]), [id(2)]);
+  assert.deepEqual(snapshot.conversations.map(c => c.conversationId), [id(1)]);
+  assert.equal(snapshot.active?.conversationId, id(1)); assert.equal(snapshot.messages.length, 2);
+  assert.equal(storage.read('alice').activeId, id(1)); assert.deepEqual(storage.read('alice').pending, {});
+});
+test('deleting the open chat from History behaves like the existing delete', async () => {
+  const f = fixture(); await f.controller.start();
+  await f.controller.deleteConversation(id(1));
+  assert.equal(f.controller.getSnapshot().active, null); assert.equal(f.storage.read('alice').activeId, null);
+  assert.deepEqual(f.controller.getSnapshot().conversations, []);
+});
+test('a chat already deleted elsewhere is dropped from History without an error', async () => {
+  const f = fixture({ list: async () => ({ conversations: [conversation(1), conversation(2)], nextCursor: null }),
+    remove: async () => { throw new ChatApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.'); } });
+  await f.controller.start(); await f.controller.deleteConversation(id(2));
+  assert.deepEqual(f.controller.getSnapshot().conversations.map(c => c.conversationId), [id(1)]);
+  assert.equal(f.controller.getSnapshot().error, null);
+});
+test('clear history deletes every chat, resets to a new chat and forgets saved request hints', async () => {
+  const storage = new Storage();
+  storage.write('alice', { activeId: id(1), pending: { [id(1)]: id(77) }, creationKey: null });
+  const f = fixture({ list: async () => ({ conversations: [conversation(1, 1), conversation(2, 1)], nextCursor: 'more' }),
+    get: async () => conversation(1, 1), messages: async () => ({ messages: turn('completed', id(91), 1).messages, nextBeforeTurn: null }) }, storage);
+  await f.controller.start(); await f.controller.clearHistory();
+  const snapshot = f.controller.getSnapshot();
+  assert.equal(f.calls.filter(c => c.operation === 'removeAll').length, 1);
+  assert.deepEqual(snapshot.conversations, []); assert.equal(snapshot.nextCursor, null);
+  assert.equal(snapshot.active, null); assert.deepEqual(snapshot.messages, []); assert.equal(snapshot.busy, false);
+  assert.deepEqual(storage.read('alice'), { activeId: null, pending: {}, creationKey: null });
+  assert.equal(await f.controller.send('fresh start', null), true); // a new chat can be started right away
+});
+test('a failed clear keeps every chat and reports the error', async () => {
+  const f = fixture({ removeAll: async () => { throw new ChatApiError(503, 'CHAT_PERSISTENCE_UNCERTAIN', 'uncertain'); } });
+  await f.controller.start(); await f.controller.clearHistory();
+  assert.equal(f.controller.getSnapshot().conversations.length, 1); assert.ok(f.controller.getSnapshot().error);
+});
+test('clear history calls DELETE /conversations', async () => {
+  const requests: { url: string; method?: string }[] = [];
+  const api = createChatApi('http://api.test/api', async () => 'token',
+    (async (url: string, init: RequestInit) => { requests.push({ url, method: init.method }); return new Response(null, { status: 200 }); }) as any);
+  await api.removeAll(new AbortController().signal);
+  assert.deepEqual(requests, [{ url: 'http://api.test/api/chat/conversations', method: 'DELETE' }]);
 });

@@ -40,6 +40,7 @@ export function integrated() {
   const deps: GeminiChatDependencies = {
     store, preferences: async () => { assert.equal(f.activeTransactions, 0); return preferences; },
     difficultyContext: async () => { assert.equal(f.activeTransactions, 0); return context.difficultyContext; },
+    library: async () => { assert.equal(f.activeTransactions, 0); return []; },
     generate: async request => { assert.equal(f.activeTransactions, 0); requests.push(structuredClone(request));
       if (failure) throw new ChatProviderError('PROVIDER_FAILED'); return { text: JSON.stringify(llm) }; },
     hydration: {

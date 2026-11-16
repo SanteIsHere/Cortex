@@ -212,9 +212,9 @@ export default function App() {
       )}
 
       {/* 2. Floating Action Button (FAB) for Assistant
-        - Rendered on ALL screens, excluding the Profile Screen
+        - Rendered on ALL screens, excluding the Profile and Admin Status screens
         */}
-      {currentScreen !== 'profile' && (
+      {currentScreen !== 'profile' && currentScreen !== 'admin' && (
         <Pressable
           style={({ hovered }: any) => [
             styles.chatFab,

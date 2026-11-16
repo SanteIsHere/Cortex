@@ -123,12 +123,20 @@ export function chatService(pool: Pool, users: Users, provider?: ChatProvider) {
       'DELETE FROM chat_conversations WHERE conversation_id = ? AND owner_user_id = ?', [id, ownerId]);
     if (!result.affectedRows) throw missing();
   }
+  /** Deletes every saved chat the user owns (messages cascade). Returns how many were deleted. */
+  async function removeAll(identity: ChatIdentity): Promise<number> {
+    const ownerId = await owner(identity);
+    const [result] = await pool.execute<ResultSetHeader>(
+      'DELETE FROM chat_conversations WHERE owner_user_id = ?', [ownerId]);
+    return result.affectedRows;
+  }
   return {
     create: (identity: ChatIdentity, input: unknown) => chatPersistence(() => create(identity, input)),
     list: (identity: ChatIdentity, input: unknown = {}) => chatPersistence(() => list(identity, input)),
     get: (identity: ChatIdentity, input: unknown) => chatPersistence(() => get(identity, input)),
     messages: (identity: ChatIdentity, input: unknown, query: unknown = {}) => chatPersistence(() => messages(identity, input, query)),
     remove: (identity: ChatIdentity, input: unknown) => chatPersistence(() => remove(identity, input)),
+    removeAll: (identity: ChatIdentity) => chatPersistence(() => removeAll(identity)),
     ...createChatTurns(pool, owner, provider),
   };
 }

@@ -35,6 +35,10 @@ export function createChatRouter(authenticate: RequestHandler, service: ReturnTy
     res.json(await service.retrieveTurn(identity, req.params.id, req.params.requestId));
   }));
   router.get('/conversations/:id/messages', handle(async (req, res, identity) => { res.json(await service.messages(identity, req.params.id, req.query)); }));
+  // Clear history: deletes all of the signed-in user's saved chats.
+  router.delete('/conversations', handle(async (_req, res, identity) => {
+    res.json({ deleted: await service.removeAll(identity) });
+  }));
   router.delete('/conversations/:id', handle(async (req, res, identity) => {
     await service.remove(identity, req.params.id);
     res.status(204).end();

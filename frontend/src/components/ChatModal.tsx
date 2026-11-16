@@ -173,7 +173,8 @@ export default function ChatModal({
   const sendEnabled = !authRestoring && (persistent ? !!controller && chatCanSend(chat) : !guestLoading);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Which delete is waiting for confirmation: one chat from History, or the whole history.
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: 'one'; id: string; title: string } | { kind: 'all' } | null>(null);
   const identity = useRef(0);
   const guestAbort = useRef<AbortController | null>(null);
   const guestSaveRequests = useRef(new RequestScope());
@@ -182,10 +183,10 @@ export default function ChatModal({
     setMessages([createWelcomeMessage()]); setIsLoading(false); setInputText('');
     setSelectedFilter(initialConstraint || null); setSavedGameIds(new Set());
     setSavedInternalIds(new Map()); setSavingGameIds(new Set()); setSelectedGameForModal(null);
-    setShowHistory(false); setConfirmDelete(false); setLibraryError(null); setIncognitoMode(false);
+    setShowHistory(false); setConfirmDelete(null); setLibraryError(null); setIncognitoMode(false);
     return () => { identity.current++; guestAbort.current?.abort(); guestSaveRequests.current.cancel(); };
   }, [authUid]);
-  useEffect(() => { setSelectedGameForModal(null); setConfirmDelete(false); setInputText(''); }, [chat.active?.conversationId]);
+  useEffect(() => { setSelectedGameForModal(null); setConfirmDelete(null); setInputText(''); }, [chat.active?.conversationId]);
   const flatListRef = useRef<FlatList>(null);
   const scroll = useRef(new ChatScrollPolicy());
   const threadKey = persistent ? chat.active?.conversationId ?? 'saved-empty' : 'guest';
@@ -719,7 +720,7 @@ export default function ChatModal({
                         showHistory && styles.headerPillActive,
                         hovered && styles.headerPillHover,
                       ]}
-                      onPress={() => { setShowHistory(!showHistory); setConfirmDelete(false); }}
+                      onPress={() => { setShowHistory(!showHistory); setConfirmDelete(null); }}
                     >
                       <Text style={[styles.headerPillText, showHistory && styles.headerPillTextActive]}>History</Text>
                     </Pressable>
@@ -731,7 +732,7 @@ export default function ChatModal({
                       ]}
                       accessibilityRole="button"
                       disabled={newChatDisabled}
-                      onPress={() => { setShowHistory(false); setConfirmDelete(false); controller?.newChat(); }}
+                      onPress={() => { setShowHistory(false); setConfirmDelete(null); controller?.newChat(); }}
                       accessibilityLabel="Start a new chat"
                     >
                       <Text style={styles.headerPillText}>New Chat</Text>
@@ -742,7 +743,20 @@ export default function ChatModal({
 
               {persistent && showHistory && (
                 <View style={styles.historyPanel} accessibilityLabel="Saved conversations">
-                  <Text style={styles.historyHeading}>Recent chats</Text>
+                  <View style={styles.historyHeaderRow}>
+                    <Text style={[styles.historyHeading, { marginBottom: 0 }]}>Recent chats</Text>
+                    {chat.conversations.length > 0 && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete all saved chats"
+                        disabled={authRestoring || chat.busy || chat.loading || chat.fatal}
+                        style={({ hovered }: any) => [styles.deleteBtn, hovered && styles.deleteBtnHover]}
+                        onPress={() => setConfirmDelete({ kind: 'all' })}
+                      >
+                        <Text style={styles.deleteBtnText}>Clear all</Text>
+                      </Pressable>
+                    )}
+                  </View>
                   <ScrollView style={styles.historyList}>
                     {chat.conversations.length === 0 ? (
                       <Text style={styles.historyEmpty}>
@@ -772,17 +786,15 @@ export default function ChatModal({
                               </Text>
                               <Text style={styles.historyMeta}>{historyDate(conversation.updatedAt)}</Text>
                             </Pressable>
-                            {isActive && (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Delete this conversation"
-                                disabled={authRestoring || chat.busy || chat.loading || chat.fatal}
-                                style={({ hovered }: any) => [styles.deleteBtn, hovered && styles.deleteBtnHover]}
-                                onPress={() => setConfirmDelete(true)}
-                              >
-                                <Text style={styles.deleteBtnText}>Delete</Text>
-                              </Pressable>
-                            )}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete conversation ${conversation.title}`}
+                              disabled={authRestoring || chat.busy || chat.loading || chat.fatal}
+                              style={({ hovered }: any) => [styles.deleteBtn, hovered && styles.deleteBtnHover]}
+                              onPress={() => setConfirmDelete({ kind: 'one', id: conversation.conversationId, title: conversation.title })}
+                            >
+                              <Text style={styles.deleteBtnText}>Delete</Text>
+                            </Pressable>
                           </View>
                         );
                       })
@@ -798,13 +810,28 @@ export default function ChatModal({
                       </Pressable>
                     )}
                   </ScrollView>
-                  {confirmDelete && (
+                  {confirmDelete?.kind === 'one' && (
                     <Banner
                       tone="danger"
-                      text="Delete this conversation permanently?"
+                      text={`Delete "${confirmDelete.title}" permanently?`}
                       actions={[
-                        { label: 'Delete', onPress: () => { setConfirmDelete(false); setShowHistory(false); void controller?.deleteActive(); } },
-                        { label: 'Cancel', onPress: () => setConfirmDelete(false) },
+                        { label: 'Delete', onPress: () => {
+                          const { id } = confirmDelete; setConfirmDelete(null);
+                          // Deleting the open chat closes History (as before); deleting another chat keeps it open.
+                          if (id === chat.active?.conversationId) setShowHistory(false);
+                          void controller?.deleteConversation(id);
+                        } },
+                        { label: 'Cancel', onPress: () => setConfirmDelete(null) },
+                      ]}
+                    />
+                  )}
+                  {confirmDelete?.kind === 'all' && (
+                    <Banner
+                      tone="danger"
+                      text="Delete all of your saved chats permanently? This can't be undone."
+                      actions={[
+                        { label: 'Delete all', onPress: () => { setConfirmDelete(null); setShowHistory(false); void controller?.clearHistory(); } },
+                        { label: 'Cancel', onPress: () => setConfirmDelete(null) },
                       ]}
                     />
                   )}
@@ -1129,6 +1156,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginBottom: 6,
   },
+  historyHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   historyList: { maxHeight: 220 },
   historyEmpty: { color: colors.textMuted, fontSize: 13, paddingVertical: 8 },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 2 },

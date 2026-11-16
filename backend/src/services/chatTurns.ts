@@ -10,6 +10,7 @@ import { chatPersistence, chatPersistenceUncertain } from '../database/chatPersi
 import { validate } from '../database/validation';
 import { chatUuid, sendMessageInput, providerReply, stored, storedJson, storedMessage, storedRecommendations, storedTimestamp } from '../database/chatValidation';
 import type { ChatIdentity, ChatProvider, TurnDto, TurnReservation } from '../types/chat';
+import { chatTitleFromMessage, DEFAULT_CHAT_TITLE } from './chatTitle';
 
 const MAX_ATTEMPTS = 3;
 const LEASE_SECONDS = 90;
@@ -128,6 +129,10 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
                 role === 'user' ? input.message : null, context, role === 'user' ? 0 : 1, id, ownerId]);
           }
           await connection.execute('UPDATE chat_conversations SET last_turn_no = ? WHERE conversation_id = ? AND owner_user_id = ?', [turnNo, id, ownerId]);
+          // Name the chat after its first message, unless it was already given another title.
+          if (turnNo === 1) await connection.execute(
+            'UPDATE chat_conversations SET title = ? WHERE title = ? AND conversation_id = ? AND owner_user_id = ?',
+            [chatTitleFromMessage(input.message), DEFAULT_CHAT_TITLE, id, ownerId]);
         }
         await connection.execute(
           `UPDATE chat_conversations SET active_request_id = ?, active_attempt_id = ?,

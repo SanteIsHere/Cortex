@@ -8,6 +8,7 @@ import {
   getGameDetailsFromIgdb,
 } from './igdbService';
 import { createMetadataRouter, MetadataSource, parsePrimarySource } from './gameMetadata';
+import { isNonGameTitle } from './gameTypeFilters';
 
 
 interface RawgNamedItem {
@@ -112,12 +113,6 @@ const FAN_TERMS = [
 ];
 
 // Non-game add-ons (soundtracks, cosmetic packs, season passes)
-const NON_GAME_TERMS = [
-  'soundtrack', 'original soundtrack', ' ost', 'season pass',
-  'expansion pass', 'dlc pack', 'content pack', 'costume pack',
-  'skin pack', 'item pack', 'booster pack', 'wallpaper pack', 'artbook'
-];
-
 const NINTENDO_EXCLUSIVE_FRANCHISES = [
   'mario', 'zelda', 'pokemon', 'pokémon', 'metroid', 'kirby',
   'donkey kong', 'smash bros', 'star fox', 'fire emblem', 'animal crossing'
@@ -184,6 +179,11 @@ const getCatalogPage = async (
     params.set('exclude_adult', 'true');
   }
 
+  // DLC, expansions and other additions are listed on RAWG as their own games; leave them out.
+  if (options.officialOnly) {
+    params.set('exclude_additions', 'true');
+  }
+
   const response = await fetch(`${RAWG_BASE_URL}/games?${params}`, {
     signal: AbortSignal.timeout(RAWG_TIMEOUT_MS),
   });
@@ -214,7 +214,7 @@ const getCatalogPage = async (
       // 2. Official Games Check (Without breaking remasters/remakes)
       if (options.officialOnly) {
         // Exclude standalone soundtracks and DLC-only packs
-        const isNonGameItem = NON_GAME_TERMS.some((kw) => lowerTitle.includes(kw));
+        const isNonGameItem = isNonGameTitle(game.name || '');
         if (isNonGameItem) return false;
 
         // Exclude explicit fan keywords
