@@ -1,8 +1,7 @@
-// backend/src/services/geminiService.ts
 import 'dotenv/config';
-import { GoogleGenAI } from "@google/genai";
+import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI } from "@google/genai";
 import { ChatProviderError } from './chatProviderError';
-import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VectorGenerationRequest } from './vectorPrompt';
+import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_FALLBACK_MODEL, VectorGenerationRequest } from './vectorPrompt';
 
 const apiKey = process.env.GEMINI_API_KEY;
 
@@ -11,6 +10,50 @@ if (!apiKey) {
 }
 
 const agent = new GoogleGenAI({ apiKey });
+
+
+// Try Primary model first, after 15s try the fallback for 12s -
+// total time 27 seconds before timeout
+const VECTOR_ATTEMPTS = [
+  {model: VECTOR_MODEL, timeoutMs: 15_000},
+  {model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000}
+] as const;
+
+/** Timeouts, rate limits and server errors are worth trying on the fallback; bad requests are not. */
+function isRetryable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (['TimeoutError', 'AbortError', 'RequestTimeoutError'].includes(error.name)) return true;
+  const status = (error as { status?: number }).status;
+  return status === 429 || (typeof status === 'number' && status >= 500);
+}
+
+// Define type for Vector Calls
+type VectorCall = Omit<GenerateContentParameters, 'model'>;
+
+/** Logs model, time, token counts and error codes only — never prompts, replies or error messages. */
+async function generateWithFallback(request: VectorCall): Promise<GenerateContentResponse> {
+  let lastError: unknown;
+  for (const { model, timeoutMs } of VECTOR_ATTEMPTS) {
+    const started = Date.now();
+    try {
+      const response = await agent.models.generateContent({
+        ...request,
+        model,
+        config: { ...request.config, httpOptions: { ...request.config?.httpOptions, timeout: timeoutMs } },
+      });
+      const usage = response.usageMetadata;
+      console.log(`[Vector] ok model=${model} ms=${Date.now() - started} ` +
+        `prompt=${usage?.promptTokenCount} thoughts=${usage?.thoughtsTokenCount} output=${usage?.candidatesTokenCount}`);
+      return response;
+    } catch (error) {
+      const e = error as { name?: string; status?: number };
+      console.warn(`[Vector] fail model=${model} ms=${Date.now() - started} name=${e?.name} status=${e?.status}`);
+      lastError = error;
+      if (!isRetryable(error)) break;
+    }
+  }
+  throw lastError;
+}
 
 export interface RecommendationPromptInput {
   message: string;
@@ -62,8 +105,7 @@ export async function getGameRecommendation(
     .join('\n');
 
   try {
-    const response = await agent.models.generateContent({
-      model: VECTOR_MODEL,
+    const response = await generateWithFallback({
       contents: userContext,
       config: {
         systemInstruction,
@@ -71,10 +113,11 @@ export async function getGameRecommendation(
       },
     });
 
+
     const text = response.text?.trim() || '{}';
     return JSON.parse(text) as GeminiRecommendationResult;
   } catch (error) {
-    console.error('Error invoking Gemini API:', error);
+    console.error('[Vector] guest request failed');
     throw new Error('Failed to generate recommendation from Gemini API');
   }
 }
@@ -82,7 +125,7 @@ export async function getGameRecommendation(
 /** Persistent chat transport shares the existing agent/key/model, with no raw-error logging. */
 export async function generateVectorContent(request: VectorGenerationRequest): Promise<{ text?: string }> {
   try {
-    const response = await agent.models.generateContent({ ...request, model: VECTOR_MODEL });
+    const response = await generateWithFallback(request);
     return { text: response.text };
   } catch (error) {
     if (

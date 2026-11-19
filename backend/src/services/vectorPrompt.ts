@@ -1,5 +1,9 @@
 // Shared server-owned Vector configuration; importing this module reads no credentials.
 export const VECTOR_MODEL = 'gemini-3.5-flash' as const;
+
+// Used only when the primary model times out or is unavailable. Stored chat contexts still record VECTOR_MODEL.
+export const VECTOR_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+
 // v1: single-game prompt (original saved chat). v2: shared ranked prompt, up to 3 games.
 // v1 stays valid so frozen contexts and history from older turns still load.
 export const VECTOR_PROMPT_VERSION = 'persistent-vector-v4' as const;
