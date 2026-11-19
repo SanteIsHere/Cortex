@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI } from "@google/genai";
+import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { ChatProviderError } from './chatProviderError';
 import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_FALLBACK_MODEL, VectorGenerationRequest } from './vectorPrompt';
 
@@ -11,13 +11,18 @@ if (!apiKey) {
 
 const agent = new GoogleGenAI({ apiKey });
 
+// Primary (10s, low thinking) → fallback (12s) → fallback again after 1.5s if overloaded.
+// Total capped at 28s by TOTAL_BUDGET_MS; attempts with under 10s left are skipped.
+type VectorAttempt = { model: string; timeoutMs: number; delayMs?: number; thinkingConfig?: ThinkingConfig };
 
-// Try Primary model first, after 15s try the fallback for 12s -
-// total time 27 seconds before timeout
-const VECTOR_ATTEMPTS = [
-  {model: VECTOR_MODEL, timeoutMs: 15_000},
-  {model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000}
-] as const;
+const TOTAL_BUDGET_MS = 28_000;   // stays under geminiChatAdapter's 30s deadline
+const MIN_ATTEMPT_MS = 10_000;    // Gemini rejects request deadlines under ~10s with a 400
+
+const VECTOR_ATTEMPTS: VectorAttempt[] = [
+  { model: VECTOR_MODEL, timeoutMs: 10_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+  { model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000 },
+  { model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000, delayMs: 1_500 },
+];
 
 /** Timeouts, rate limits and server errors are worth trying on the fallback; bad requests are not. */
 function isRetryable(error: unknown): boolean {
@@ -33,13 +38,21 @@ type VectorCall = Omit<GenerateContentParameters, 'model'>;
 /** Logs model, time, token counts and error codes only — never prompts, replies or error messages. */
 async function generateWithFallback(request: VectorCall): Promise<GenerateContentResponse> {
   let lastError: unknown;
-  for (const { model, timeoutMs } of VECTOR_ATTEMPTS) {
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  for (const { model, timeoutMs, delayMs, thinkingConfig } of VECTOR_ATTEMPTS) {
+    if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_ATTEMPT_MS) break;          // not enough time left for a valid request
     const started = Date.now();
     try {
       const response = await agent.models.generateContent({
         ...request,
         model,
-        config: { ...request.config, httpOptions: { ...request.config?.httpOptions, timeout: timeoutMs } },
+        config: {
+          ...request.config,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
+          httpOptions: { ...request.config?.httpOptions, timeout: Math.min(timeoutMs, remaining) },
+        },
       });
       const usage = response.usageMetadata;
       console.log(`[Vector] ok model=${model} ms=${Date.now() - started} ` +
