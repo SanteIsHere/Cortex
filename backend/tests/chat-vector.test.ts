@@ -295,6 +295,48 @@ test('shared legacy preference and difficulty helpers preserve defaults, RAWG ma
   assert.equal(await fallback.getDifficultyContextForGenre('Puzzle', 'Easy'), '');
   assert.equal(queries.length, 3);
 });
+test('difficulty context is cached per genre and difficulty, expires, and does not cache failures', async () => {
+  let clock = 0;
+  let browsed = 0;
+  let fail = false;
+  const browse: any = async (genre: string) => {
+    browsed++;
+    if (fail) throw new Error('RAWG down');
+    return { games: [{ title: `${genre} game` }] };
+  };
+  const build: any = (games: { title: string }[], difficulty: string) => `${games[0].title}:${difficulty}:${browsed}`;
+  const shared = recommendationContext({} as Pool, browse, build, () => {}, { difficultyCacheTtlMs: 1000, now: () => clock });
+
+  // Repeat lookups for the same genre and difficulty reuse the first result.
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:1');
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:1');
+  assert.equal(browsed, 1);
+
+  // A different difficulty is a separate entry.
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Hard'), 'puzzle game:Hard:2');
+  assert.equal(browsed, 2);
+
+  // Concurrent lookups for a new key share one RAWG call.
+  const [a, b] = await Promise.all([
+    shared.getDifficultyContextForGenre('Shooter', 'Normal'),
+    shared.getDifficultyContextForGenre('Shooter', 'Normal'),
+  ]);
+  assert.equal(a, b);
+  assert.equal(browsed, 3);
+
+  // Entries expire after the TTL.
+  clock = 1001;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:4');
+  assert.equal(browsed, 4);
+
+  // A failed lookup returns '' and is not cached, so the next request retries.
+  clock = 5000;
+  fail = true;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), '');
+  fail = false;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:6');
+  assert.equal(browsed, 6);
+});
 test('shared RAWG resolver preserves first-match behavior and does not lookup an empty search', async () => {
   let calls = 0;
   const rawg = { async searchGames() { return { games: [{ external_api_id: '42' }, { external_api_id: '99' }] }; },
