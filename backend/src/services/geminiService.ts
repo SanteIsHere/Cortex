@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { ChatProviderError } from './chatProviderError';
-import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_FALLBACK_MODEL, VectorGenerationRequest } from './vectorPrompt';
+import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_LITE_MODEL, VECTOR_SECONDARY_MODEL, VectorGenerationRequest } from './vectorPrompt';
 
 const apiKey = process.env.GEMINI_API_KEY;
 
@@ -11,17 +11,19 @@ if (!apiKey) {
 
 const agent = new GoogleGenAI({ apiKey });
 
-// Primary (10s, low thinking) → fallback (12s) → fallback again after 1.5s if overloaded.
-// Total capped at 28s by TOTAL_BUDGET_MS; attempts with under 10s left are skipped.
+// Primary: gemini-3.5-flash-lite (12s) → secondary: gemini-3.8-flash (12s, low thinking)
+// → fallback: gemini-3.5-flash (low thinking), in whatever time remains.
+// Total capped at 28s by TOTAL_BUDGET_MS; attempts with under 10s left are skipped, so the
+// fallback only runs when an earlier attempt failed quickly (e.g. a 429 or 503).
 type VectorAttempt = { model: string; timeoutMs: number; delayMs?: number; thinkingConfig?: ThinkingConfig };
 
 const TOTAL_BUDGET_MS = 28_000;   // stays under geminiChatAdapter's 30s deadline
 const MIN_ATTEMPT_MS = 10_000;    // Gemini rejects request deadlines under ~10s with a 400
 
 const VECTOR_ATTEMPTS: VectorAttempt[] = [
-  { model: VECTOR_MODEL, timeoutMs: 10_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-  { model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000 },
-  { model: process.env.GEMINI_FALLBACK_MODEL || VECTOR_FALLBACK_MODEL, timeoutMs: 12_000, delayMs: 1_500 },
+  { model: process.env.GEMINI_LITE_MODEL || VECTOR_LITE_MODEL, timeoutMs: 12_000 },
+  { model: VECTOR_SECONDARY_MODEL, timeoutMs: 12_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+  { model: VECTOR_MODEL, timeoutMs: 12_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
 ];
 
 /** Timeouts, rate limits and server errors are worth trying on the fallback; bad requests are not. */
