@@ -1,4 +1,4 @@
-const URL = process.env.BENCH_URL ?? 'http://localhost:5000/api/recommendations/chat';
+const ENDPOINT = process.env.BENCH_URL ?? 'http://localhost:5000/api/recommendations/chat';
 const RUNS = 3;
 const PROMPTS = [
   'A cozy game for 30 minutes on Switch',
@@ -16,7 +16,7 @@ async function main() {
       const started = Date.now();
       let status = 0;
       try {
-        const res = await fetch(URL, {
+        const res = await fetch(ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message }),
@@ -42,3 +42,6 @@ async function main() {
 }
 
 main();
+
+// Make this file a module so its top-level names cannot clash with globals.
+export {};
