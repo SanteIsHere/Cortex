@@ -74,7 +74,7 @@ test('completed history is owner-scoped, paired, chronological, bounded to most 
   assert.equal(last.message, current.message); assert.equal(last.context.originalFilter, '< 30 Mins');
   assert.equal(JSON.stringify(request.contents).split(current.message).length - 1, 1);
   assert.deepEqual(last.context.userPlatforms, ['PC']); assert.deepEqual(last.context.favoriteGenres, ['Puzzle']);
-  assert.equal(last.context.preferredDifficulty, 'Easy'); assert.equal(request.model, 'gemini-3.5-flash');
+  assert.equal(last.context.preferredDifficulty, 'Easy'); assert.equal(request.model, 'gemini-3.5-flash-lite');
   for (const internalId of [current.conversationId, current.requestId, current.attemptId]) assert.equal(JSON.stringify(request).includes(internalId), false);
 });
 test('pending, failed, malformed, mismatched and unrelated historical pairs never enter context', () => {
@@ -240,11 +240,17 @@ test('SQL context store rejects unowned request and stale freeze before generati
   await assert.rejects(store.freezeRequest(current, context), code('STALE_ATTEMPT'));
 });
 test('server configuration stays fixed and oversized frozen JSON is rejected before storage', () => {
-  assert.equal(context.model, 'gemini-3.5-flash');
+  assert.equal(context.model, 'gemini-3.5-flash-lite');
   const current = { ...input(), message: '\u0001'.repeat(4000) };
   const large = { ...context, difficultyContext: '\u0001'.repeat(6000), preferences: {
     ...defaults, userPlatforms: Array.from({ length: 30 }, () => '\u0001'.repeat(100)), favoriteGenres: Array.from({ length: 30 }, () => '\u0001'.repeat(100)) } };
   assert.equal(generationContext.safeParse(large).success, false);
+});
+test('frozen contexts recorded under the previous primary model still parse; unknown models do not', () => {
+  // Turns saved before Nov 20, 2026 recorded gemini-3.5-flash; retrying them must keep working.
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-3.5-flash' }).success, true);
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-3.5-flash-lite' }).success, true);
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-9-ultra' }).success, false);
 });
 test('pure shared prompt/model module has no credential or production wiring imports', () => {
   const source = readFileSync(resolve(__dirname, '../src/services/vectorPrompt.ts'), 'utf8');

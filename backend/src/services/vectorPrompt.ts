@@ -1,13 +1,18 @@
 // Shared server-owned Vector configuration; importing this module reads no credentials.
-// Stored chat contexts record this value (validated with z.literal), so it must not change.
-// It is now Vector's last fallback; see VECTOR_ATTEMPTS in geminiService.ts for the order.
-export const VECTOR_MODEL = 'gemini-3.5-flash' as const;
+// Vector's primary model, tried first and recorded on newly generated saved-chat turns.
+// Won the Nov 20 blind comparison (7/7 answered, avg 4.86/5). See VECTOR_ATTEMPTS in
+// geminiService.ts for the full attempt order.
+export const VECTOR_MODEL = 'gemini-3.5-flash-lite' as const;
 
-// Tried first: fast and reliable. Won the Nov 20 blind comparison (7/7 answered, avg 4.86/5).
-export const VECTOR_LITE_MODEL = 'gemini-3.5-flash-lite';
-
-// Tried second when the lite model fails.
+// Tried second when the primary fails.
 export const VECTOR_SECONDARY_MODEL = 'gemini-3.8-flash';
+
+// Tried last, in whatever time remains. Also the primary model before Nov 20, 2026.
+export const VECTOR_FALLBACK_MODEL = 'gemini-3.5-flash' as const;
+
+// Every model value a stored generation context may hold. Turns saved before Nov 20, 2026
+// recorded 'gemini-3.5-flash', so it stays accepted for retries of those turns.
+export const VECTOR_RECORDED_MODELS = [VECTOR_FALLBACK_MODEL, VECTOR_MODEL] as const;
 
 // v1: single-game prompt (original saved chat). v2: shared ranked prompt, up to 3 games.
 // v1 stays valid so frozen contexts and history from older turns still load.

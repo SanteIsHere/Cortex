@@ -4,14 +4,14 @@
 import 'dotenv/config';
 import { writeFileSync } from 'node:fs';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_LITE_MODEL, VECTOR_SECONDARY_MODEL } from '../src/services/vectorPrompt';
+import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_SECONDARY_MODEL } from '../src/services/vectorPrompt';
 
 const agent = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 // Compares the primary and secondary models; swap in any other model ID to test it.
 const MODELS = [
   { name: VECTOR_SECONDARY_MODEL as string, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-  { name: process.env.GEMINI_LITE_MODEL || VECTOR_LITE_MODEL },
+  { name: process.env.GEMINI_LITE_MODEL || VECTOR_MODEL },
 ];
 
 // Mix of easy, vague, constrained and "trap" prompts that test the prompt's rules.

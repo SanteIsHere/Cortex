@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { ChatProviderError } from './chatProviderError';
-import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_LITE_MODEL, VECTOR_SECONDARY_MODEL, VectorGenerationRequest } from './vectorPrompt';
+import { RANKED_RECOMMENDATION_INSTRUCTION, VECTOR_MODEL, VECTOR_SECONDARY_MODEL, VECTOR_FALLBACK_MODEL, VectorGenerationRequest } from './vectorPrompt';
 
 const apiKey = process.env.GEMINI_API_KEY;
 
@@ -21,9 +21,9 @@ const TOTAL_BUDGET_MS = 28_000;   // stays under geminiChatAdapter's 30s deadlin
 const MIN_ATTEMPT_MS = 10_000;    // Gemini rejects request deadlines under ~10s with a 400
 
 const VECTOR_ATTEMPTS: VectorAttempt[] = [
-  { model: process.env.GEMINI_LITE_MODEL || VECTOR_LITE_MODEL, timeoutMs: 12_000 },
+  { model: process.env.GEMINI_LITE_MODEL || VECTOR_MODEL, timeoutMs: 12_000 },
   { model: VECTOR_SECONDARY_MODEL, timeoutMs: 12_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-  { model: VECTOR_MODEL, timeoutMs: 12_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+  { model: VECTOR_FALLBACK_MODEL, timeoutMs: 12_000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
 ];
 
 /** Timeouts, rate limits and server errors are worth trying on the fallback; bad requests are not. */
