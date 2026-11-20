@@ -1,0 +1,19 @@
+run 1  200    5451ms  A cozy game for 30 minutes on Switch
+run 1  200    4459ms  Hard roguelike like Hades
+run 1  200    4365ms  Story-driven RPG for PC
+run 1  500   24159ms  Something relaxing to play with a controller
+run 1  200    1983ms  Short puzzle game under 20 minutes
+run 2  200    4552ms  A cozy game for 30 minutes on Switch
+run 2  200    4180ms  Hard roguelike like Hades
+run 2  200    4139ms  Story-driven RPG for PC
+run 2  200   26390ms  Something relaxing to play with a controller
+run 2  200    4943ms  Short puzzle game under 20 minutes
+run 3  200    4034ms  A cozy game for 30 minutes on Switch
+run 3  200    4494ms  Hard roguelike like Hades
+run 3  200    4233ms  Story-driven RPG for PC
+run 3  200    4169ms  Something relaxing to play with a controller
+run 3  200    1903ms  Short puzzle game under 20 minutes
+
+success 14/15
+median 4365ms  p90 5451ms  max 26390ms
+failure statuses: 500
