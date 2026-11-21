@@ -25,3 +25,4 @@ npm-debug.log*
 repomix*
 *.xml
 *.pem
+backend/model-comparison*.md

@@ -74,7 +74,7 @@ test('completed history is owner-scoped, paired, chronological, bounded to most 
   assert.equal(last.message, current.message); assert.equal(last.context.originalFilter, '< 30 Mins');
   assert.equal(JSON.stringify(request.contents).split(current.message).length - 1, 1);
   assert.deepEqual(last.context.userPlatforms, ['PC']); assert.deepEqual(last.context.favoriteGenres, ['Puzzle']);
-  assert.equal(last.context.preferredDifficulty, 'Easy'); assert.equal(request.model, 'gemini-3.5-flash');
+  assert.equal(last.context.preferredDifficulty, 'Easy'); assert.equal(request.model, 'gemini-3.5-flash-lite');
   for (const internalId of [current.conversationId, current.requestId, current.attemptId]) assert.equal(JSON.stringify(request).includes(internalId), false);
 });
 test('pending, failed, malformed, mismatched and unrelated historical pairs never enter context', () => {
@@ -240,11 +240,17 @@ test('SQL context store rejects unowned request and stale freeze before generati
   await assert.rejects(store.freezeRequest(current, context), code('STALE_ATTEMPT'));
 });
 test('server configuration stays fixed and oversized frozen JSON is rejected before storage', () => {
-  assert.equal(context.model, 'gemini-3.5-flash');
+  assert.equal(context.model, 'gemini-3.5-flash-lite');
   const current = { ...input(), message: '\u0001'.repeat(4000) };
   const large = { ...context, difficultyContext: '\u0001'.repeat(6000), preferences: {
     ...defaults, userPlatforms: Array.from({ length: 30 }, () => '\u0001'.repeat(100)), favoriteGenres: Array.from({ length: 30 }, () => '\u0001'.repeat(100)) } };
   assert.equal(generationContext.safeParse(large).success, false);
+});
+test('frozen contexts recorded under the previous primary model still parse; unknown models do not', () => {
+  // Turns saved before Nov 20, 2026 recorded gemini-3.5-flash; retrying them must keep working.
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-3.5-flash' }).success, true);
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-3.5-flash-lite' }).success, true);
+  assert.equal(generationContext.safeParse({ ...context, model: 'gemini-9-ultra' }).success, false);
 });
 test('pure shared prompt/model module has no credential or production wiring imports', () => {
   const source = readFileSync(resolve(__dirname, '../src/services/vectorPrompt.ts'), 'utf8');
@@ -288,6 +294,48 @@ test('shared legacy preference and difficulty helpers preserve defaults, RAWG ma
   const fallback = recommendationContext(pool, (async () => { throw new Error('private external details'); }) as any, build, () => {});
   assert.equal(await fallback.getDifficultyContextForGenre('Puzzle', 'Easy'), '');
   assert.equal(queries.length, 3);
+});
+test('difficulty context is cached per genre and difficulty, expires, and does not cache failures', async () => {
+  let clock = 0;
+  let browsed = 0;
+  let fail = false;
+  const browse: any = async (genre: string) => {
+    browsed++;
+    if (fail) throw new Error('RAWG down');
+    return { games: [{ title: `${genre} game` }] };
+  };
+  const build: any = (games: { title: string }[], difficulty: string) => `${games[0].title}:${difficulty}:${browsed}`;
+  const shared = recommendationContext({} as Pool, browse, build, () => {}, { difficultyCacheTtlMs: 1000, now: () => clock });
+
+  // Repeat lookups for the same genre and difficulty reuse the first result.
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:1');
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:1');
+  assert.equal(browsed, 1);
+
+  // A different difficulty is a separate entry.
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Hard'), 'puzzle game:Hard:2');
+  assert.equal(browsed, 2);
+
+  // Concurrent lookups for a new key share one RAWG call.
+  const [a, b] = await Promise.all([
+    shared.getDifficultyContextForGenre('Shooter', 'Normal'),
+    shared.getDifficultyContextForGenre('Shooter', 'Normal'),
+  ]);
+  assert.equal(a, b);
+  assert.equal(browsed, 3);
+
+  // Entries expire after the TTL.
+  clock = 1001;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:4');
+  assert.equal(browsed, 4);
+
+  // A failed lookup returns '' and is not cached, so the next request retries.
+  clock = 5000;
+  fail = true;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), '');
+  fail = false;
+  assert.equal(await shared.getDifficultyContextForGenre('Puzzle', 'Easy'), 'puzzle game:Easy:6');
+  assert.equal(browsed, 6);
 });
 test('shared RAWG resolver preserves first-match behavior and does not lookup an empty search', async () => {
   let calls = 0;

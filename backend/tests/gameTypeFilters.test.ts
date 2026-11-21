@@ -28,6 +28,12 @@ test('non-game titles are caught without catching real games', () => {
   for (const title of ['Ghost of Tsushima', 'Uncharted: The Lost Legacy', 'Hollow Knight', 'Ghostrunner', 'Hades II',
     'The Witcher 3: Wild Hunt', 'Addonis', 'Postal']) assert.equal(isNonGameTitle(title), false, title);
 });
+test('the Vector prompt enforces stated time limits and handles ambiguous dislikes', () => {
+  assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /every recommendation's typical session must fit within it/);
+  assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /aim for sessions of about 30 minutes or less/);
+  assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /never the full game length/);
+  assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /say in "reply" which aspect you assumed they disliked/);
+});
 test('the Vector prompt tells Gemini to recommend only standalone games', () => {
   assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /Only recommend full, standalone games/);
   assert.match(RANKED_RECOMMENDATION_INSTRUCTION, /NEVER recommend DLC, expansions, add-ons/);

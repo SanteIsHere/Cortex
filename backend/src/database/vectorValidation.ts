@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { chatUuid, chatMessageText } from './chatValidation';
-import { VECTOR_MODEL, VECTOR_PROMPT_VERSIONS } from '../services/vectorPrompt';
+import { VECTOR_RECORDED_MODELS, VECTOR_PROMPT_VERSIONS } from '../services/vectorPrompt';
 
 const names = z.array(z.string().trim().min(1).max(100)).max(30);
 
@@ -21,7 +21,7 @@ export const vectorPreferences = z.object({
 }).strict();
 
 export const generationContext = z.object({
-  model: z.literal(VECTOR_MODEL), promptVersion: z.enum(VECTOR_PROMPT_VERSIONS),
+  model: z.enum(VECTOR_RECORDED_MODELS), promptVersion: z.enum(VECTOR_PROMPT_VERSIONS),
   preferences: vectorPreferences, effectiveFilter: z.string().max(100).nullable(),
   difficultyContext: z.string().max(6000),
   // Optional so frozen v1-v3 contexts from older saved chats still parse.

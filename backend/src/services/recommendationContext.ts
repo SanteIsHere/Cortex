@@ -3,8 +3,25 @@ import { getRawgGenreSlug } from './genreService';
 import type { browseGames as BrowseGames } from './rawgService';
 import type { buildDifficultyContext as BuildDifficultyContext } from './difficultyService';
 
+// How long a genre's difficulty context is reused before RAWG is asked again.
+export const DIFFICULTY_CONTEXT_TTL_MS = 60 * 60 * 1000;
+
+export interface RecommendationContextOptions {
+  /** Cache lifetime for difficulty context; defaults to DIFFICULTY_CONTEXT_TTL_MS. */
+  difficultyCacheTtlMs?: number;
+  /** Clock override for tests. */
+  now?: () => number;
+}
+
 // Shared with the existing guest route; behavior is preserved by extraction.
-export function recommendationContext(pool: Pool, browseGames: typeof BrowseGames, buildDifficultyContext: typeof BuildDifficultyContext, warn: (error: unknown) => void = error => console.warn('Difficulty context lookup failed:', error)) {
+export function recommendationContext(pool: Pool, browseGames: typeof BrowseGames, buildDifficultyContext: typeof BuildDifficultyContext, warn: (error: unknown) => void = error => console.warn('Difficulty context lookup failed:', error), options: RecommendationContextOptions = {}) {
+  const difficultyCacheTtlMs = options.difficultyCacheTtlMs ?? DIFFICULTY_CONTEXT_TTL_MS;
+  const now = options.now ?? Date.now;
+
+  // "<genre slug>:<difficulty>" → difficulty context. Bounded by the number of known genres × 3
+  // difficulties. The promise is cached so concurrent requests share one RAWG call; failed
+  // lookups are removed so the next request tries again.
+  const difficultyCache = new Map<string, { expiresAt: number; value: Promise<string> }>();
 
   async function getDifficultyContextForGenre(
     genre: string | null | undefined,
@@ -16,14 +33,28 @@ export function recommendationContext(pool: Pool, browseGames: typeof BrowseGame
       return '';
     }
 
-    try {
-      const results = await browseGames(genreSlug, 1, 40);
+    const key = `${genreSlug}:${preferredDifficulty}`;
+    const cached = difficultyCache.get(key);
+    if (cached && cached.expiresAt > now()) {
+      try {
+        return await cached.value;
+      } catch {
+        return ''; // the request that started the lookup logs the failure
+      }
+    }
 
-      return buildDifficultyContext(
+    const value = browseGames(genreSlug, 1, 40).then((results) =>
+      buildDifficultyContext(
         results.games.map((game) => ({ title: game.title })),
         preferredDifficulty
-      );
+      )
+    );
+    difficultyCache.set(key, { expiresAt: now() + difficultyCacheTtlMs, value });
+
+    try {
+      return await value;
     } catch (error) {
+      if (difficultyCache.get(key)?.value === value) difficultyCache.delete(key);
       warn(error);
       return '';
     }

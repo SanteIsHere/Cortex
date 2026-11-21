@@ -1,9 +1,24 @@
 // Shared server-owned Vector configuration; importing this module reads no credentials.
-export const VECTOR_MODEL = 'gemini-3.5-flash' as const;
+// Vector's primary model, tried first and recorded on newly generated saved-chat turns.
+// Won the Nov 20 blind comparison (7/7 answered, avg 4.86/5). See VECTOR_ATTEMPTS in
+// geminiService.ts for the full attempt order.
+export const VECTOR_MODEL = 'gemini-3.5-flash-lite' as const;
+
+// Tried second when the primary fails.
+export const VECTOR_SECONDARY_MODEL = 'gemini-3.8-flash';
+
+// Tried last, in whatever time remains. Also the primary model before Nov 20, 2026.
+export const VECTOR_FALLBACK_MODEL = 'gemini-3.5-flash' as const;
+
+// Every model value a stored generation context may hold. Turns saved before Nov 20, 2026
+// recorded 'gemini-3.5-flash', so it stays accepted for retries of those turns.
+export const VECTOR_RECORDED_MODELS = [VECTOR_FALLBACK_MODEL, VECTOR_MODEL] as const;
+
 // v1: single-game prompt (original saved chat). v2: shared ranked prompt, up to 3 games.
-// v1 stays valid so frozen contexts and history from older turns still load.
-export const VECTOR_PROMPT_VERSION = 'persistent-vector-v4' as const;
-export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', 'persistent-vector-v2', 'persistent-vector-v3', VECTOR_PROMPT_VERSION] as const;
+// v5: stricter time limits and stated dislikes (Nov 20, 2026 blind comparison feedback).
+// Older versions stay valid so frozen contexts and history from older turns still load.
+export const VECTOR_PROMPT_VERSION = 'persistent-vector-v5' as const;
+export const VECTOR_PROMPT_VERSIONS = ['persistent-vector-v1', 'persistent-vector-v2', 'persistent-vector-v3', 'persistent-vector-v4', VECTOR_PROMPT_VERSION] as const;
 /**
  * The ranked-recommendation prompt used by POST /api/recommendations/chat (main's Vector).
  * Saved chats use the same text so both entry points recommend identically.
@@ -23,8 +38,11 @@ STRICT OPERATING SCOPE:
      * gameTitle (exact official title)
      * gameGenre (standard genre e.g. RPG, Action, Adventure, Strategy, Puzzle, Shooter, Roguelike)
      * matchRationale (a concise explanation of why this specific title fits their preferences, difficulty, and platform)
-     * sessionLength (estimated playtime/session length e.g. '20 - 40 mins')
+     * sessionLength (one typical play session, or one run for roguelikes, e.g. '20 - 40 mins'; never the full game length)
      * platforms (array of supported platforms)
+   - Respect the user's stated constraints strictly:
+     * Time limits: when the user states a time limit (e.g. "20 minutes", "under an hour") or a time filter is provided, every recommendation's typical session must fit within it, and its sessionLength must not exceed the limit. For vague length words ("short", "quick", "not too long", "short runs"), aim for sessions of about 30 minutes or less.
+     * Dislikes: when the user says they dislike a game or feature, do not recommend games that share its defining traits. If it is unclear which aspect they disliked (for example difficulty, pacing, tone or combat style), avoid games that share the most likely ones, and briefly say in "reply" which aspect you assumed they disliked so they can correct you.
    - Rank the titles by evaluating user preferences:
      * Difficulty matching (prioritize matching Easy, Normal, or Hard according to user preferences and reference data)
      * Genre alignment (give priority to genres matching the user's prompt or preferred genres)
