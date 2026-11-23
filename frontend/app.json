@@ -2,7 +2,10 @@
   "expo": {
     "name": "The Cortex",
     "slug": "frontend",
-    "scheme": ["cortex", "com.santeishere.cortex"],
+    "scheme": [
+      "cortex",
+      "com.santeishere.cortex"
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -19,6 +22,11 @@
     },
     "plugins": [
       "expo-asset"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "8246f1a8-7b53-46c0-b840-9dde2cc288bf"
+      }
+    }
   }
 }
