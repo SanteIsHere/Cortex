@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { auth } from './src/services/firebase';
 import { chatMayStart } from './src/services/chatLogin';
@@ -158,122 +159,124 @@ export default function App() {
   }
 
   return (
-    <View style={styles.root}>
-      {/* 1. Underlying Active Screen */}
-      {currentScreen === 'home' && (
-        <HomeScreen
-          authToken={authToken}
-          userName={userName}
-          onNavigateToCatalog={() => setCurrentScreen('catalog')}
-          onNavigateToLibrary={() => {
-            if (!authToken) handleOpenLogin();
-            else setCurrentScreen('library');
-          }}
-          onNavigateToProfile={() => setCurrentScreen('profile')}
-          onNavigateToAdmin={() => setCurrentScreen('admin')}
-          onOpenVector={() => setIsChatModalOpen(true)}
-          homeRefreshKey={homeRefreshKey}
-          onNavigateToLogin={handleOpenLogin}
-          onLogout={handleLogout}
-          isAdmin={isAdmin}
-        />
-      )}
+    <SafeAreaProvider>
+      <View style={styles.root}>
+        {/* 1. Underlying Active Screen */}
+        {currentScreen === 'home' && (
+          <HomeScreen
+            authToken={authToken}
+            userName={userName}
+            onNavigateToCatalog={() => setCurrentScreen('catalog')}
+            onNavigateToLibrary={() => {
+              if (!authToken) handleOpenLogin();
+              else setCurrentScreen('library');
+            }}
+            onNavigateToProfile={() => setCurrentScreen('profile')}
+            onNavigateToAdmin={() => setCurrentScreen('admin')}
+            onOpenVector={() => setIsChatModalOpen(true)}
+            homeRefreshKey={homeRefreshKey}
+            onNavigateToLogin={handleOpenLogin}
+            onLogout={handleLogout}
+            isAdmin={isAdmin}
+          />
+        )}
 
-      {currentScreen === 'catalog' && (
-        <CatalogScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-          onNavigateToLibrary={() => setCurrentScreen('library')}
-          onRequireAuth={handleOpenLogin}
-        />
-      )}
+        {currentScreen === 'catalog' && (
+          <CatalogScreen
+            authToken={authToken}
+            onNavigateBack={() => setCurrentScreen('home')}
+            onNavigateToLibrary={() => setCurrentScreen('library')}
+            onRequireAuth={handleOpenLogin}
+          />
+        )}
 
-      {currentScreen === 'library' && (
-        <LibraryScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-        />
-      )}
+        {currentScreen === 'library' && (
+          <LibraryScreen
+            authToken={authToken}
+            onNavigateBack={() => setCurrentScreen('home')}
+          />
+        )}
 
-      {currentScreen === 'profile' && (
-        <ProfileScreen
-          authToken={authToken}
-          onNavBack={() => setCurrentScreen('home')}
-          onNavigateHome={() => setCurrentScreen('home')}
-          onLogout={handleLogout}
-        />
-      )}
+        {currentScreen === 'profile' && (
+          <ProfileScreen
+            authToken={authToken}
+            onNavBack={() => setCurrentScreen('home')}
+            onNavigateHome={() => setCurrentScreen('home')}
+            onLogout={handleLogout}
+          />
+        )}
 
-      {currentScreen === 'admin' && (
-        <AdminStatusScreen
-          authToken={authToken}
-          onNavigateBack={() => setCurrentScreen('home')}
-        />
-      )}
+        {currentScreen === 'admin' && (
+          <AdminStatusScreen
+            authToken={authToken}
+            onNavigateBack={() => setCurrentScreen('home')}
+          />
+        )}
 
-      {/* 2. Floating Action Button (FAB) for Assistant
-        - Rendered on ALL screens, excluding the Profile and Admin Status screens
-        */}
-      {currentScreen !== 'profile' && currentScreen !== 'admin' && (
-        <Pressable
-          style={({ hovered }: any) => [
-            styles.chatFab,
-            hovered && styles.chatFabHovered,
-          ]}
-          onPress={() => setIsChatModalOpen(true)}
-          accessibilityLabel="Open recommendation assistant"
-        >
-          {({ hovered }: any) => (
-            <>
-              <View style={styles.assistantAvatarCircle}>
-                <View style={styles.assistantCoreDot} />
-              </View>
-              {hovered && (
-                <View style={styles.chatFabTooltipWrap} pointerEvents="none">
-                  <View style={styles.chatFabTooltip}>
-                    <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
-                  </View>
+        {/* 2. Floating Action Button (FAB) for Assistant
+          - Rendered on ALL screens, excluding the Profile and Admin Status screens
+          */}
+        {currentScreen !== 'profile' && currentScreen !== 'admin' && (
+          <Pressable
+            style={({ hovered }: any) => [
+              styles.chatFab,
+              hovered && styles.chatFabHovered,
+            ]}
+            onPress={() => setIsChatModalOpen(true)}
+            accessibilityLabel="Open recommendation assistant"
+          >
+            {({ hovered }: any) => (
+              <>
+                <View style={styles.assistantAvatarCircle}>
+                  <View style={styles.assistantCoreDot} />
                 </View>
-              )}
-            </>
-          )}
-        </Pressable>)}
+                {hovered && (
+                  <View style={styles.chatFabTooltipWrap} pointerEvents="none">
+                    <View style={styles.chatFabTooltip}>
+                      <Text style={styles.chatFabTooltipText}>Discover Games with Vector</Text>
+                    </View>
+                  </View>
+                )}
+              </>
+            )}
+          </Pressable>)}
 
-      {/* 3. Global Vector Chat Modal */}
-      <ChatModal
-        key={authUid ?? (initializingAuth ? 'restoring' : 'guest')}
-        visible={isChatModalOpen}
-        authToken={authToken}
-        authUid={authUid}
-        authRestoring={!chatMayStart(true, !initializingAuth, loginInProgress)}
-        loginRevision={chatLoginRevision}
-        guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
-        onGuestSaveRequested={(card) => {
-          if (auth?.currentUser) return;
-          setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
-          handleOpenLogin();
-        }}
-        onDismissGuestSave={(id) => setGuestSaveIntent((intent) => (intent?.id === id ? null : intent))}
-        onClose={handleCloseChat}
-        onRequireAuth={() => {
-          setIsChatModalOpen(false);
-          handleOpenLogin();
-        }}
-        onViewGameDetails={(_game: GameRecommendation) => {}}
-      />
+        {/* 3. Global Vector Chat Modal */}
+        <ChatModal
+          key={authUid ?? (initializingAuth ? 'restoring' : 'guest')}
+          visible={isChatModalOpen}
+          authToken={authToken}
+          authUid={authUid}
+          authRestoring={!chatMayStart(true, !initializingAuth, loginInProgress)}
+          loginRevision={chatLoginRevision}
+          guestSaveIntent={guestSaveForOwner(guestSaveIntent, authUid)}
+          onGuestSaveRequested={(card) => {
+            if (auth?.currentUser) return;
+            setGuestSaveIntent(createGuestSaveIntent(card, newChatRequestId()));
+            handleOpenLogin();
+          }}
+          onDismissGuestSave={(id) => setGuestSaveIntent((intent) => (intent?.id === id ? null : intent))}
+          onClose={handleCloseChat}
+          onRequireAuth={() => {
+            setIsChatModalOpen(false);
+            handleOpenLogin();
+          }}
+          onViewGameDetails={(_game: GameRecommendation) => {}}
+        />
 
-      {/* 4. Global Auth Modal */}
-      <AuthModal
-        visible={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setGuestSaveIntent((intent) => (intent?.ownerUid ? intent : null));
-        }}
-        onAuthAttemptStart={() => setLoginInProgress(true)}
-        onAuthAttemptEnd={() => setLoginInProgress(false)}
-        onLoginSuccess={handleLoginSuccess}
-      />
-    </View>
+        {/* 4. Global Auth Modal */}
+        <AuthModal
+          visible={isAuthModalOpen}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setGuestSaveIntent((intent) => (intent?.ownerUid ? intent : null));
+          }}
+          onAuthAttemptStart={() => setLoginInProgress(true)}
+          onAuthAttemptEnd={() => setLoginInProgress(false)}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      </View>
+    </SafeAreaProvider>
   );
 }
 

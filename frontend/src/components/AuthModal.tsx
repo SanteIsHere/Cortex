@@ -8,11 +8,13 @@ import {
   ActivityIndicator,
   StyleSheet,
   Pressable,
+  Platform,
 } from 'react-native';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithCredential,
   GoogleAuthProvider,
   updateProfile,
 } from 'firebase/auth';
@@ -21,6 +23,7 @@ import { colors } from '../themes/colors';
 import { RequestInterrupted, RequestScope, type RequestAttempt } from '../services/boundedRequest';
 import { synchronizeLogin } from '../services/chatLogin';
 import { API_BASE_URL } from '../services/apiConfig';
+import { useNativeGoogleSignIn } from '../services/nativeGoogleSignIn';
 
 interface AuthModalProps {
   visible: boolean;
@@ -51,6 +54,7 @@ export default function AuthModal({
   const lastNameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
+  const promptNativeGoogle = useNativeGoogleSignIn();
 
   const beginAttempt = () => {
     const attempt = requests.current.begin();
@@ -169,8 +173,27 @@ export default function AuthModal({
     setErrorMessage(null);
 
     try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
+      let result;
+      if (Platform.OS === 'web') {
+        result = await signInWithPopup(auth, new GoogleAuthProvider());
+      } else {
+        // signInWithPopup is web-only; on native, get an ID token from Google first.
+        if (!promptNativeGoogle) {
+          setErrorMessage('Google Sign-In is not available on this device yet. Use email and password instead.');
+          return;
+        }
+        const google = await promptNativeGoogle();
+        if (!requests.current.current(attempt)) return;
+        if (google.type === 'cancel') {
+          setErrorMessage('Google Sign-In was cancelled.');
+          return;
+        }
+        if (google.type === 'error') {
+          setErrorMessage(google.message);
+          return;
+        }
+        result = await signInWithCredential(auth, GoogleAuthProvider.credential(google.idToken));
+      }
       if (!requests.current.current(attempt)) return;
       const token = await result.user.getIdToken();
       if (!requests.current.current(attempt)) return;

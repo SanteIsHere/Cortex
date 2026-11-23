@@ -3,12 +3,12 @@ import {
   View,
   Text,
   ScrollView,
-  SafeAreaView,
   StyleSheet,
   ActivityIndicator,
   Modal,
   Pressable,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import GameCard from '../components/GameCard';
 import Carousel from '../components/Carousel';

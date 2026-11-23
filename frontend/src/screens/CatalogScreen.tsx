@@ -5,7 +5,6 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Platform,
@@ -13,6 +12,7 @@ import {
   Pressable,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
