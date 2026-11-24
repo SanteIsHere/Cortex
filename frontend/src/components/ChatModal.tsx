@@ -10,6 +10,7 @@ import {
   SafeAreaView,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
   Modal,
   ScrollView,
   Pressable,
@@ -153,6 +154,12 @@ export default function ChatModal({
 
   const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+  // Phones (either orientation) always get an edge-to-edge chat; the floating popup and the
+  // wide two-column "full screen" layout are for tablets and desktops.
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isPhone = windowWidth < 600 || windowHeight < 500;
+  const isShortScreen = windowHeight < 500; // phone in landscape
+  const wideLayout = isFullScreen && !isPhone;
 
   const { controller, state: chat } = usePersistentChat(authUid, visible && !authRestoring, loginRevision);
   // If saved chats can't be loaded (and it isn't an auth problem), Vector keeps working
@@ -511,13 +518,16 @@ export default function ChatModal({
         key={`${rec.title}-${rec.rankPosition}`}
         style={({ hovered }: any) => [
           styles.recommendationCard,
-          isFullScreen && styles.recommendationCardFullScreen,
+          wideLayout && styles.recommendationCardFullScreen,
           hovered && styles.recommendationCardHover,
         ]}
         onPress={() => setSelectedGameForModal(rec)}
       >
         {rec.coverUrl ? (
-          <CoverArt uri={rec.coverUrl} style={[styles.cardBanner, isFullScreen && styles.cardBannerFullScreen]} />
+          <CoverArt
+            uri={rec.coverUrl}
+            style={[styles.cardBanner, wideLayout && styles.cardBannerFullScreen, isShortScreen && styles.cardBannerShort]}
+          />
         ) : null}
 
         <View style={styles.cardHeader}>
@@ -601,7 +611,7 @@ export default function ChatModal({
 
     return (
       <View nativeID={`vector-message-${item.id}`} onLayout={scheduleScroll} style={[styles.messageRow, isUser ? styles.userRow : styles.assistantRow]}>
-        {!isUser && (
+        {!isUser && !isPhone && (
           <View style={styles.assistantAvatarCircle}>
             <View style={styles.assistantCoreDot} />
           </View>
@@ -611,7 +621,8 @@ export default function ChatModal({
           style={[
             styles.bubble,
             isUser ? styles.userBubble : styles.assistantBubble,
-            isFullScreen && !isUser && styles.assistantBubbleFullScreen,
+            wideLayout && !isUser && styles.assistantBubbleFullScreen,
+            isPhone && !isUser && styles.assistantBubblePhone,
           ]}
         >
           <Text
@@ -624,7 +635,7 @@ export default function ChatModal({
           </Text>
 
           {item.recommendations && item.recommendations.length > 0 && (
-            <View style={isFullScreen ? styles.recCardsGridFullScreen : styles.recCardsGrid}>
+            <View style={wideLayout ? styles.recCardsGridFullScreen : styles.recCardsGrid}>
               {item.recommendations.map((rec) => renderSingleRecCard(rec))}
             </View>
           )}
@@ -644,7 +655,11 @@ export default function ChatModal({
       <TouchableOpacity
         accessible={false}
         focusable={false}
-        style={[styles.modalBackdrop, isFullScreen && styles.modalBackdropFullScreen]}
+        style={[
+          styles.modalBackdrop,
+          isFullScreen && styles.modalBackdropFullScreen,
+          isPhone && styles.modalBackdropPhone,
+        ]}
         activeOpacity={1}
         onPress={handleClose}
       >
@@ -655,6 +670,7 @@ export default function ChatModal({
           style={[
             styles.floatingChatPopup,
             isFullScreen && styles.floatingChatPopupFullScreen,
+            isPhone && styles.floatingChatPopupPhone,
           ]}
         >
           <SafeAreaView style={styles.screenWrapper}>
@@ -662,16 +678,18 @@ export default function ChatModal({
               style={styles.keyboardContainer}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-              <View style={styles.header}>
+              <View style={[styles.header, isShortScreen && styles.headerShort]}>
                 <View style={styles.headerTitleGroup}>
                   <View style={styles.assistantAvatarCircleSmall}>
                     <View style={styles.assistantCoreDotSmall} />
                   </View>
                   <View>
                     <Text accessibilityRole="header" style={styles.headerTitle}>Vector</Text>
-                    <Text style={styles.headerSub}>
-                      {(savedChatUnavailable ? 'Not saved · ' : '') + (incognitoMode ? 'Incognito Mode' : 'Profile Mode')}
-                    </Text>
+                    {!isShortScreen && (
+                      <Text style={styles.headerSub}>
+                        {(savedChatUnavailable ? 'Not saved · ' : '') + (incognitoMode ? 'Incognito Mode' : 'Profile Mode')}
+                      </Text>
+                    )}
                   </View>
                 </View>
 
@@ -698,17 +716,20 @@ export default function ChatModal({
                     </Pressable>
                   )}
 
-                  <Pressable
-                    accessibilityRole="button"
-                    style={({ hovered }: any) => [
-                      styles.actionIconBtn,
-                      hovered && styles.actionIconBtnHover,
-                    ]}
-                    onPress={() => setIsFullScreen((prev) => !prev)}
-                    accessibilityLabel={isFullScreen ? 'Exit Full Screen' : 'Enter Full Screen'}
-                  >
-                    <Text style={styles.actionIconBtnText}>{isFullScreen ? '❐' : '⛶'}</Text>
-                  </Pressable>
+                  {/* Phones are always edge-to-edge, so the full-screen toggle only shows on larger screens */}
+                  {!isPhone && (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={({ hovered }: any) => [
+                        styles.actionIconBtn,
+                        hovered && styles.actionIconBtnHover,
+                      ]}
+                      onPress={() => setIsFullScreen((prev) => !prev)}
+                      accessibilityLabel={isFullScreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+                    >
+                      <Text style={styles.actionIconBtnText}>{isFullScreen ? '❐' : '⛶'}</Text>
+                    </Pressable>
+                  )}
 
                   {!persistent && (
                     <Pressable
@@ -931,7 +952,8 @@ export default function ChatModal({
                 ) : null}
                 contentContainerStyle={[
                   styles.messageList,
-                  isFullScreen && styles.messageListFullScreen,
+                  wideLayout && styles.messageListFullScreen,
+                  isPhone && styles.messageListPhone,
                 ]}
               />
 
@@ -961,44 +983,47 @@ export default function ChatModal({
                 </View>
               )}
 
-              <View style={styles.filterSection}>
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  data={QUICK_FILTERS}
-                  keyExtractor={(item) => item}
-                  contentContainerStyle={styles.filterList}
-                  renderItem={({ item }) => {
-                    const isSelected = selectedFilter === item;
-                    return (
-                      <Pressable
-                        style={({ hovered }: any) => [
-                          styles.filterChip,
-                          isSelected && styles.filterChipActive,
-                          hovered && !isSelected && sendEnabled && styles.filterChipHover,
-                          !sendEnabled && styles.filterChipDisabled,
-                        ]}
-                        disabled={!sendEnabled}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          const next = selectedFilter === item ? null : item;
-                          setSelectedFilter(next);
-                          if (next) void handleSendMessage(`Looking for something: ${next}`, next);
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.filterChipText,
-                            isSelected && styles.filterChipTextActive,
+              {/* Landscape phones are short on height: the quick filters give way to the messages */}
+              {!isShortScreen && (
+                <View style={styles.filterSection}>
+                  <FlatList
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    data={QUICK_FILTERS}
+                    keyExtractor={(item) => item}
+                    contentContainerStyle={styles.filterList}
+                    renderItem={({ item }) => {
+                      const isSelected = selectedFilter === item;
+                      return (
+                        <Pressable
+                          style={({ hovered }: any) => [
+                            styles.filterChip,
+                            isSelected && styles.filterChipActive,
+                            hovered && !isSelected && sendEnabled && styles.filterChipHover,
+                            !sendEnabled && styles.filterChipDisabled,
                           ]}
+                          disabled={!sendEnabled}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            const next = selectedFilter === item ? null : item;
+                            setSelectedFilter(next);
+                            if (next) void handleSendMessage(`Looking for something: ${next}`, next);
+                          }}
                         >
-                          {item}
-                        </Text>
-                      </Pressable>
-                    );
-                  }}
-                />
-              </View>
+                          <Text
+                            style={[
+                              styles.filterChipText,
+                              isSelected && styles.filterChipTextActive,
+                            ]}
+                          >
+                            {item}
+                          </Text>
+                        </Pressable>
+                      );
+                    }}
+                  />
+                </View>
+              )}
 
               <View style={styles.inputContainer}>
                 <TextInput
@@ -1308,6 +1333,15 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 10,
   },
+  modalBackdropPhone: { padding: 0, paddingRight: 0, paddingBottom: 0, justifyContent: 'center', alignItems: 'stretch' },
+  floatingChatPopupPhone: {
+    width: '100%',
+    maxWidth: '100%',
+    height: '100%',
+    maxHeight: '100%',
+    borderRadius: 0,
+    borderWidth: 0,
+  },
   floatingChatPopupFullScreen: {
     width: '95%',
     maxWidth: 960,
@@ -1327,6 +1361,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.surface,
     backgroundColor: colors.sidebarBackground,
   },
+  headerShort: { paddingVertical: 6 },
   headerTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   assistantAvatarCircleSmall: {
     width: 28,
@@ -1379,6 +1414,7 @@ const styles = StyleSheet.create({
   modalCloseText: { color: colors.textMuted, fontSize: 14, fontWeight: 'bold' },
   messageList: { padding: 14, gap: 12 },
   messageListFullScreen: { paddingHorizontal: 28, paddingVertical: 18 },
+  messageListPhone: { padding: 10 },
   messageRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   userRow: { justifyContent: 'flex-end' },
   assistantRow: { justifyContent: 'flex-start' },
@@ -1412,6 +1448,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   assistantBubbleFullScreen: { maxWidth: '90%' },
+  assistantBubblePhone: { maxWidth: '100%' },
   bubbleText: { fontSize: 13, lineHeight: 18 },
   userBubbleText: { color: colors.white },
   assistantBubbleText: { color: colors.textPrimary },
@@ -1445,6 +1482,7 @@ const styles = StyleSheet.create({
   } as any,
   cardBanner: { width: '100%', height: 100, borderRadius: 6, marginBottom: 4 },
   cardBannerFullScreen: { height: 120 },
+  cardBannerShort: { height: 80 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rankBadge: {
     backgroundColor: colors.primarySubtle,
