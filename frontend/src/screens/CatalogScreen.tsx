@@ -11,11 +11,14 @@ import {
   Modal,
   Pressable,
   useWindowDimensions,
+  type AccessibilityRole,
+  type AccessibilityState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import Decorative from '../components/Decorative';
 import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
 import { API_BASE_URL } from '../services/apiConfig';
 
@@ -30,12 +33,15 @@ interface HoverTouchableProps {
   disabled?: boolean;
   onPress?: (e: any) => void;
   accessibilityLabel?: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
   children?: React.ReactNode;
 }
 
 function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: HoverTouchableProps) {
   return (
     <Pressable
+      accessibilityRole="button"
       {...rest}
       disabled={disabled}
       style={({ hovered, pressed }: any) => [
@@ -620,6 +626,7 @@ export default function CatalogScreen({
   const searchField = (
     <View style={styles.searchInputWrap}>
       <TextInput
+        accessibilityLabel="Search games"
         style={styles.searchInput}
         placeholder="Search games..."
         placeholderTextColor={colors.textSubtle}
@@ -630,6 +637,7 @@ export default function CatalogScreen({
       />
       {searchQuery.length > 0 && (
         <HoverTouchable
+          accessibilityLabel="Clear search"
           onPress={() => setSearchQuery('')}
           style={styles.clearSearchBtn}
           hoverStyle={styles.clearSearchBtnHover}
@@ -646,30 +654,33 @@ export default function CatalogScreen({
         {/* Top Header */}
         <View style={styles.topHeader}>
           <HoverTouchable
+            accessibilityLabel="Back"
             onPress={onNavigateBack}
             style={styles.backButton}
             hoverStyle={styles.backHover}
           >
             <Text style={styles.backButtonText}>‹ Back</Text>
           </HoverTouchable>
-          <Text style={styles.pageTitle}>Discovery Catalog</Text>
+          <Text accessibilityRole="header" style={styles.pageTitle}>Discovery Catalog</Text>
           <View style={{ width: 48 }} />
         </View>
 
         <View style={styles.contentLayout}>
           {/* Constrained 18% Left Sidebar */}
           {isSidebarOpen && isCompact && (
+            // Tap-outside-to-close for pointer users; screen reader users get the Done button
             <Pressable
               style={styles.drawerBackdrop}
               onPress={() => setIsSidebarOpen(false)}
-              accessibilityLabel="Close filters"
+              accessible={false}
+              focusable={false}
             />
           )}
           {isSidebarOpen && (
             <View style={[styles.sidebarContainer, isCompact && styles.sidebarDrawer]}>
               <ScrollView style={styles.sidebarScroll} showsVerticalScrollIndicator={false}>
                 <View style={styles.sidebarTitleRow}>
-                  <Text style={styles.brandTitle}>{isCompact ? 'Filters' : 'The Cortex'}</Text>
+                  <Text accessibilityRole="header" style={styles.brandTitle}>{isCompact ? 'Filters' : 'The Cortex'}</Text>
                   {isCompact && (
                     <View style={styles.drawerActions}>
                       <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
@@ -686,7 +697,7 @@ export default function CatalogScreen({
                   )}
                 </View>
 
-                <Text style={styles.navHeading}>DISCOVER</Text>
+                <Text accessibilityRole="header" style={styles.navHeading}>DISCOVER</Text>
                 <HoverTouchable
                   style={[styles.navItem, styles.navItemActive]}
                   hoverStyle={styles.navItemHover}
@@ -708,6 +719,7 @@ export default function CatalogScreen({
                   style={styles.navItem}
                   onPress={handleLibraryClick}
                   hoverStyle={styles.navItemHover}
+                  accessibilityLabel={authToken ? 'My Library' : 'My Library (sign in required)'}
                 >
                   <Text style={styles.navText}>
                     {authToken ? 'My Library' : 'My Library 🔒'}
@@ -715,12 +727,15 @@ export default function CatalogScreen({
                 </HoverTouchable>
 
                 {/* Minimum Rating Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
                 <View style={styles.pillStack}>
                   {RATING_FILTERS.map((rf) => {
                     const isSelected = selectedRating === rf.value;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={rf.label}
                         key={rf.value}
                         style={[styles.smallPill, isSelected && styles.smallPillActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -743,12 +758,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Platform Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>PLATFORMS</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>PLATFORMS</Text>
                 <View style={styles.chipsWrap}>
                   {PLATFORM_FILTERS.map((plat) => {
                     const isSelected = selectedPlatform === plat;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={plat}
                         key={plat}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -771,12 +789,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Difficulty Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>DIFFICULTY</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>DIFFICULTY</Text>
                 <View style={styles.chipsWrap}>
                   {DIFFICULTY_FILTERS.map((diff) => {
                     const isSelected = selectedDifficulty === diff;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={diff}
                         key={diff}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -799,12 +820,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Genre Selection */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>GENRES</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>GENRES</Text>
                 <View style={styles.genreListScroll}>
                   {GENRE_LIST.map((genre) => {
                     const isSelected = selectedGenre === genre;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={genre}
                         key={genre}
                         style={[styles.genreItem, isSelected && styles.genreItemActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -829,6 +853,7 @@ export default function CatalogScreen({
                 </View>
 
                 <HoverTouchable
+                  accessibilityLabel="Back"
                   onPress={onNavigateBack}
                   style={styles.backBtn}
                   hoverStyle={styles.backHover}
@@ -845,7 +870,7 @@ export default function CatalogScreen({
             {/* The top bar already says "Discovery Catalog", so phones skip this intro */}
             {!isCompact && (
               <>
-                <Text style={styles.mainHeading}>Discover Games</Text>
+                <Text accessibilityRole="header" style={styles.mainHeading}>Discover Games</Text>
                 <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
               </>
             )}
@@ -857,7 +882,8 @@ export default function CatalogScreen({
                 style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
                 hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => setIsSidebarOpen((prev) => !prev)}
-                accessibilityLabel="Toggle sidebar filters"
+                accessibilityLabel={isSidebarOpen ? 'Hide filters' : 'Show filters'}
+                accessibilityState={{ expanded: isSidebarOpen }}
               >
                 <Text style={[styles.hamburgerIcon, isCompact && styles.hamburgerIconCompact]}>
                   {isSidebarOpen ? '◀' : '☰'}
@@ -888,6 +914,9 @@ export default function CatalogScreen({
             {/* Content Filters (SFW, Official, Playtimes) */}
             <ToggleRow compact={isCompact}>
               <HoverTouchable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: excludeAdult }}
+                accessibilityLabel="Safe for work only"
                 style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
                 hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => {
@@ -901,6 +930,9 @@ export default function CatalogScreen({
               </HoverTouchable>
 
               <HoverTouchable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: officialOnly }}
+                accessibilityLabel="Official releases only"
                 style={[styles.togglePill, officialOnly && styles.togglePillActive]}
                 hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
                 onPress={() => {
@@ -918,6 +950,9 @@ export default function CatalogScreen({
                 return (
                   <HoverTouchable
                     key={pt.label}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected }}
+                    accessibilityLabel={pt.label.replace(/^[^\w]+/, '')}
                     style={[styles.togglePill, isSelected && styles.togglePillActive]}
                     hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
                     onPress={() => {
@@ -935,7 +970,7 @@ export default function CatalogScreen({
 
             {/* Active Header Title */}
             <View style={styles.resultsHeaderRow}>
-              <Text style={styles.genreHeading}>
+              <Text accessibilityRole="header" style={styles.genreHeading}>
                 {activeSearch
                   ? `Search Results for "${activeSearch}"`
                   : selectedGenre === 'All Genres'
@@ -958,12 +993,12 @@ export default function CatalogScreen({
             {/* Games Grid (3 cols when open, 4 cols when maximized) */}
             {isLoading ? (
               <View style={styles.centerBox}>
-                <ActivityIndicator size="large" color={colors.primary} />
+                <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} />
                 <Text style={styles.loadingText}>Fetching more games...</Text>
               </View>
             ) : errorMsg ? (
               <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{errorMsg}</Text>
+                <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text>
                 <HoverTouchable
                   style={styles.retryBtn}
                   onPress={fetchCatalogGames}
@@ -974,7 +1009,7 @@ export default function CatalogScreen({
               </View>
             ) : games.length === 0 ? (
               <View style={styles.centerBox}>
-                <Text style={styles.emptyTitle}>No Games Found</Text>
+                <Text accessibilityRole="header" style={styles.emptyTitle}>No Games Found</Text>
                 <Text style={styles.emptySub}>
                   Try adjusting your search terms, difficulty, or relaxing the rating filter.
                 </Text>
@@ -1004,6 +1039,8 @@ export default function CatalogScreen({
                       ]}
                     >
                       <Pressable
+                        accessible={false}
+                        focusable={false}
                         style={({ hovered }: any) => [
                           styles.gameCard,
                           hovered && styles.gameCardHover,
@@ -1014,7 +1051,7 @@ export default function CatalogScreen({
                           <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
                         ) : (
                           <View style={[styles.cardCover, styles.placeholderCover]}>
-                            <Text style={{ fontSize: 24 }}>🎮</Text>
+                            <Text aria-hidden style={{ fontSize: 24 }}>🎮</Text>
                           </View>
                         )}
 
@@ -1037,13 +1074,13 @@ export default function CatalogScreen({
                         <View style={styles.cardTagsRow}>
                           <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
                             <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
-                              {diffInfo.icon} {diffInfo.label}
+                              <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label}
                             </Text>
                           </View>
 
                           <View style={styles.cardTag}>
                             <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
-                              ⏱ ~{sessionTime} session
+                              <Decorative>⏱ </Decorative>~{sessionTime} session
                             </Text>
                           </View>
 
@@ -1056,7 +1093,7 @@ export default function CatalogScreen({
                           {platformsList.map((p) => (
                             <View key={p.label} style={styles.cardTag}>
                               <Text style={styles.cardTagText}>
-                                {p.icon} {p.label}
+                                <Decorative>{p.icon} </Decorative>{p.label}
                               </Text>
                             </View>
                           ))}
@@ -1065,6 +1102,8 @@ export default function CatalogScreen({
                         {/* Details + Library Actions */}
                         <View style={styles.cardActionsRow}>
                           <Pressable
+                            accessibilityLabel={`View details for ${item.title}`}
+                            accessibilityRole="button"
                             style={({ hovered }: any) => [
                               styles.cardDetailsBtn,
                               hovered && styles.cardDetailsBtnHover,
@@ -1078,6 +1117,8 @@ export default function CatalogScreen({
                           </Pressable>
 
                           <Pressable
+                            accessibilityLabel={isSaved ? `Remove ${item.title} from library` : `Add ${item.title} to library`}
+                            accessibilityRole="button"
                             style={({ hovered }: any) => [
                               styles.cardLibraryBtn,
                               isSaved
@@ -1095,7 +1136,7 @@ export default function CatalogScreen({
                             }}
                           >
                             {isToggling ? (
-                              <ActivityIndicator size="small" color={colors.white} />
+                              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
                             ) : (
                               <Text
                                 style={[
@@ -1118,6 +1159,7 @@ export default function CatalogScreen({
             {/* Pagination Controls */}
             <View style={[styles.paginationRow, isCompact && styles.paginationRowCompact]}>
               <HoverTouchable
+                accessibilityLabel="Previous page"
                 style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
                 disabled={!hasPrev || currentPage === 1 || isLoading}
                 onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -1128,6 +1170,7 @@ export default function CatalogScreen({
               <Text style={styles.pageIndicator}>Page {currentPage}</Text>
 
               <HoverTouchable
+                accessibilityLabel="Next page"
                 style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
                 disabled={!hasMore || isLoading}
                 onPress={() => setCurrentPage((p) => p + 1)}
@@ -1150,10 +1193,11 @@ export default function CatalogScreen({
               <View style={styles.modalBackdrop}>
                 <View style={styles.modalContent}>
                   <View style={styles.modalHeaderRow}>
-                    <Text style={styles.modalTitle} numberOfLines={1}>
+                    <Text accessibilityRole="header" style={styles.modalTitle} numberOfLines={1}>
                       {selectedGame.title}
                     </Text>
                     <HoverTouchable
+                      accessibilityLabel="Close"
                       onPress={() => setSelectedGame(null)}
                       style={styles.modalCloseBtn}
                       hoverStyle={styles.modalCloseBtnHover}
@@ -1168,7 +1212,7 @@ export default function CatalogScreen({
                     ) : null}
 
                     {modalLoading ? (
-                      <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
+                      <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 8 }} />
                     ) : null}
 
                     {/* Community Score & Difficulty Pill Row */}
@@ -1184,7 +1228,7 @@ export default function CatalogScreen({
 
                       <View style={[styles.modalDiffPill, { backgroundColor: diffInfo.bg }]}>
                         <Text style={[styles.modalDiffText, { color: diffInfo.color }]}>
-                          {diffInfo.icon} {diffInfo.label} Difficulty
+                          <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label} Difficulty
                         </Text>
                       </View>
                     </View>
@@ -1194,7 +1238,7 @@ export default function CatalogScreen({
                     <View style={styles.modalTimeCommitmentRow}>
                       <View style={styles.modalTimeBox}>
                         <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
-                        <Text style={styles.modalTimeBoxValue}>⏱ ~{sessionTime}</Text>
+                        <Text style={styles.modalTimeBoxValue}><Decorative>⏱ </Decorative>~{sessionTime}</Text>
                         <Text style={styles.modalTimeBoxSub}>Typical play sitting</Text>
                       </View>
                       <View style={styles.modalTimeBox}>
@@ -1225,6 +1269,9 @@ export default function CatalogScreen({
                             const isSelected = savedStatus === opt.value;
                             return (
                               <HoverTouchable
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                                accessibilityLabel={opt.label}
                                 key={opt.value}
                                 style={[styles.statusPill, isSelected && styles.statusPillSelected]}
                                 hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -1245,6 +1292,7 @@ export default function CatalogScreen({
 
                         {savedStatus && (
                           <HoverTouchable
+                            accessibilityLabel="Remove from Library"
                             style={styles.removeBtn}
                             onPress={handleRemoveFromLibrary}
                             hoverStyle={styles.removeBtnHover}
@@ -1255,6 +1303,7 @@ export default function CatalogScreen({
                       </>
                     ) : (
                       <HoverTouchable
+                        accessibilityLabel="Sign in to add to library"
                         style={styles.guestStatusPrompt}
                         onPress={() => {
                           setSelectedGame(null);

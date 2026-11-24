@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { colors } from '../themes/colors';
 import CoverArt from './CoverArt';
+import Decorative from './Decorative';
 import { auth } from '../services/firebase';
 import { API_BASE_URL } from '../services/apiConfig';
 
@@ -172,6 +173,23 @@ export default function ChatModal({
     !chat.error && messages[messages.length - 1]?.sender === 'user';
   const sendEnabled = !authRestoring && (persistent ? !!controller && chatCanSend(chat) : !guestLoading);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+
+  // Screen readers: announce each new Vector reply as it arrives. The first reply seen
+  // (welcome message or loaded history) only sets the baseline, so opening the chat
+  // doesn't read out old messages.
+  const lastReply = [...messages].reverse().find((m) => m.sender === 'assistant');
+  const lastReplyId = useRef<string | undefined>(undefined);
+  const [replyAnnouncement, setReplyAnnouncement] = useState('');
+  useEffect(() => {
+    const id = lastReply?.id;
+    if (visible && id && lastReplyId.current !== undefined && id !== lastReplyId.current && lastReply) {
+      const recCount = lastReply.recommendations?.length ?? 0;
+      setReplyAnnouncement(
+        `Vector: ${lastReply.text}${recCount ? ` ${recCount} game recommendation${recCount > 1 ? 's' : ''} below.` : ''}`
+      );
+    }
+    if (id) lastReplyId.current = id;
+  }, [lastReply?.id, visible]);
   const [showHistory, setShowHistory] = useState(false);
   // Which delete is waiting for confirmation: one chat from History, or the whole history.
   const [confirmDelete, setConfirmDelete] = useState<{ kind: 'one'; id: string; title: string } | { kind: 'all' } | null>(null);
@@ -488,6 +506,8 @@ export default function ChatModal({
 
     return (
       <Pressable
+        accessible={false}
+        focusable={false}
         key={`${rec.title}-${rec.rankPosition}`}
         style={({ hovered }: any) => [
           styles.recommendationCard,
@@ -518,7 +538,7 @@ export default function ChatModal({
           {diffBadge && (
             <View style={[styles.cardTag, diffBadge.style]}>
               <Text style={[styles.cardTagText, diffBadge.textStyle]}>
-                {diffBadge.icon} {diffBadge.label}
+                <Decorative>{diffBadge.icon} </Decorative>{diffBadge.label}
               </Text>
             </View>
           )}
@@ -533,6 +553,8 @@ export default function ChatModal({
 
         <View style={styles.cardActions}>
           <Pressable
+            accessibilityLabel={`View details for ${rec.title}`}
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.cardBtn,
               styles.detailsBtn,
@@ -562,7 +584,7 @@ export default function ChatModal({
             }}
           >
             {isSaving ? (
-              <ActivityIndicator size="small" color={colors.white} />
+              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
             ) : (
               <Text style={[styles.saveBtnText, isSaved && styles.savedBtnText]}>
                 {!saveable ? 'Unavailable' : isSaved ? '✓ Saved' : '+ Library'}
@@ -620,11 +642,15 @@ export default function ChatModal({
   return (
     <Modal animationType="fade" onRequestClose={handleClose} visible={visible} transparent={true}>
       <TouchableOpacity
+        accessible={false}
+        focusable={false}
         style={[styles.modalBackdrop, isFullScreen && styles.modalBackdropFullScreen]}
         activeOpacity={1}
         onPress={handleClose}
       >
         <TouchableOpacity
+          accessible={false}
+          focusable={false}
           activeOpacity={1}
           style={[
             styles.floatingChatPopup,
@@ -642,7 +668,7 @@ export default function ChatModal({
                     <View style={styles.assistantCoreDotSmall} />
                   </View>
                   <View>
-                    <Text style={styles.headerTitle}>Vector</Text>
+                    <Text accessibilityRole="header" style={styles.headerTitle}>Vector</Text>
                     <Text style={styles.headerSub}>
                       {(savedChatUnavailable ? 'Not saved · ' : '') + (incognitoMode ? 'Incognito Mode' : 'Profile Mode')}
                     </Text>
@@ -652,6 +678,7 @@ export default function ChatModal({
                 <View style={styles.headerActions}>
                   {authToken && (
                     <Pressable
+                      accessibilityRole="button"
                       style={({ hovered }: any) => [
                         styles.toggleBtn,
                         incognitoMode ? styles.toggleBtnIncognito : styles.toggleBtnTailored,
@@ -672,6 +699,7 @@ export default function ChatModal({
                   )}
 
                   <Pressable
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [
                       styles.actionIconBtn,
                       hovered && styles.actionIconBtnHover,
@@ -695,6 +723,7 @@ export default function ChatModal({
                   )}
 
                   <Pressable
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
                     onPress={handleClose}
                     accessibilityLabel="Close chat"
@@ -744,7 +773,7 @@ export default function ChatModal({
               {persistent && showHistory && (
                 <View style={styles.historyPanel} accessibilityLabel="Saved conversations">
                   <View style={styles.historyHeaderRow}>
-                    <Text style={[styles.historyHeading, { marginBottom: 0 }]}>Recent chats</Text>
+                    <Text accessibilityRole="header" style={[styles.historyHeading, { marginBottom: 0 }]}>Recent chats</Text>
                     {chat.conversations.length > 0 && (
                       <Pressable
                         accessibilityRole="button"
@@ -922,9 +951,12 @@ export default function ChatModal({
                   }]}
                 />
               )}
+              <Text style={styles.srOnly} accessibilityLiveRegion="polite">
+                {replyAnnouncement}
+              </Text>
               {awaitingReply && (
                 <View style={styles.typingRow} accessibilityLiveRegion="polite">
-                  <ActivityIndicator size="small" color={colors.primaryLight} />
+                  <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primaryLight} />
                   <Text style={styles.typingText}>Vector is thinking…</Text>
                 </View>
               )}
@@ -981,6 +1013,7 @@ export default function ChatModal({
                   onSubmitEditing={() => handleSendMessage()}
                 />
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.sendButton,
                     (!inputText.trim() || !sendEnabled) && styles.sendButtonDisabled,
@@ -989,7 +1022,7 @@ export default function ChatModal({
                   disabled={!inputText.trim() || !sendEnabled}
                 >
                   {isLoading ? (
-                    <ActivityIndicator color={colors.white} size="small" />
+                    <ActivityIndicator accessibilityLabel="Loading" color={colors.white} size="small" />
                   ) : (
                     <Text style={styles.sendButtonText}>Send</Text>
                   )}
@@ -1008,10 +1041,12 @@ export default function ChatModal({
                   {selectedGameForModal && (
                     <>
                       <View style={styles.modalHeaderRow}>
-                        <Text style={styles.modalTitle} numberOfLines={1}>
+                        <Text accessibilityRole="header" style={styles.modalTitle} numberOfLines={1}>
                           {selectedGameForModal.title}
                         </Text>
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Close"
                           style={({ hovered }: any) => [styles.modalCloseBtn, hovered && styles.modalCloseBtnHover]}
                           onPress={() => setSelectedGameForModal(null)}
                         >
@@ -1038,7 +1073,7 @@ export default function ChatModal({
                             <View style={styles.modalBadgesRow}>
                               <View style={[styles.modalMetricPill, diff.style]}>
                                 <Text style={[styles.modalMetricText, diff.textStyle]}>
-                                  {diff.icon} {diff.label}
+                                  <Decorative>{diff.icon} </Decorative>{diff.label}
                                 </Text>
                               </View>
                             </View>
@@ -1078,6 +1113,7 @@ export default function ChatModal({
 
                         <View style={styles.modalActions}>
                           <Pressable
+                            accessibilityRole="button"
                             style={({ hovered }: any) => [
                               styles.modalSaveBtn,
                               savedGameIds.has(
@@ -1112,6 +1148,8 @@ export default function ChatModal({
 }
 
 const styles = StyleSheet.create({
+  // Present for screen readers, invisible on screen
+  srOnly: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 },
   conversationBar: {
     flexDirection: 'row',
     alignItems: 'center',

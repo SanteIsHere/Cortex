@@ -413,6 +413,8 @@ export default function HomeScreen({
           <View style={styles.headerActionGroup}>
             {isAdmin && onNavigateToAdmin && (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Diagnostics"
                 style={({ hovered }: any) => [
                   styles.adminNavPill,
                   hovered && styles.adminNavPillHover,
@@ -424,6 +426,8 @@ export default function HomeScreen({
             )}
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Browse Catalog"
               style={({ hovered }: any) => [
                 styles.catalogNavPill,
                 hovered && styles.catalogNavPillHover,
@@ -437,6 +441,8 @@ export default function HomeScreen({
               <>
                 {onNavigateToProfile && (
                   <Pressable
+                    accessibilityLabel="Profile"
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [
                       styles.profileBtn,
                       hovered && styles.profileBtnHover,
@@ -453,6 +459,7 @@ export default function HomeScreen({
                 )}
 
                 <Pressable
+                  accessibilityRole="button"
                   style={({ hovered }: any) => [
                     styles.logoutBtn,
                     hovered && styles.logoutBtnHover,
@@ -464,6 +471,7 @@ export default function HomeScreen({
               </>
             ) : (
               <Pressable
+                accessibilityRole="button"
                 style={({ hovered }: any) => [
                   styles.loginBtn,
                   hovered && styles.loginBtnHover,
@@ -479,9 +487,11 @@ export default function HomeScreen({
         {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>My Library</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>My Library</Text>
             {authToken && (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View all library games"
                 style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                 onPress={onNavigateToLibrary}
               >
@@ -494,7 +504,7 @@ export default function HomeScreen({
             // Spinner only on the first load: a refresh (e.g. after closing Vector) keeps the current cards
             // on screen and swaps in the new data, so the row doesn't flash or jump.
             loadingLibrary && userLibraryGames.length === 0 ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
               <Carousel
                 data={userLibraryGames}
@@ -513,7 +523,7 @@ export default function HomeScreen({
               />
             ) : (
               <View style={styles.emptyLibraryBox}>
-                <Text style={styles.emptyLibraryTitle}>Your library is currently empty</Text>
+                <Text accessibilityRole="header" style={styles.emptyLibraryTitle}>Your library is currently empty</Text>
                 <Text style={styles.emptyLibrarySub}>
                   Explore the catalog below or open Vector to track titles in your backlog.
                 </Text>
@@ -532,12 +542,13 @@ export default function HomeScreen({
               </View>
 
               <View style={styles.guestGateOverlay}>
-                <Text style={styles.gateIcon}>🔒</Text>
-                <Text style={styles.gateTitle}>Sign in to access your game library</Text>
+                <Text aria-hidden style={styles.gateIcon}>🔒</Text>
+                <Text accessibilityRole="header" style={styles.gateTitle}>Sign in to access your game library</Text>
                 <Text style={styles.gateSub}>
                   Save titles, organize your backlog, and track ratings across all your devices.
                 </Text>
                 <Pressable
+                  accessibilityRole="button"
                   style={({ hovered }: any) => [
                     styles.gateSignInBtn,
                     hovered && styles.gateSignInBtnHover,
@@ -555,9 +566,11 @@ export default function HomeScreen({
         {authToken && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Recent Recommendations</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Recent Recommendations</Text>
               {onOpenVector && recentRecommendations.length > 0 && (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ask Vector"
                   style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                   onPress={onOpenVector}
                 >
@@ -568,7 +581,7 @@ export default function HomeScreen({
 
             {/* Same as My Library: spinner/error only when there are no cards to keep showing. */}
             {loadingRecommendations && recentRecommendations.length === 0 ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : recommendationsError && recentRecommendations.length === 0 ? (
               <Text style={styles.emptyText}>Couldn't load your recent recommendations. Try again later.</Text>
             ) : recentRecommendations.length > 0 ? (
@@ -608,12 +621,13 @@ export default function HomeScreen({
               />
             ) : (
               <View style={styles.emptyLibraryBox}>
-                <Text style={styles.emptyLibraryTitle}>No recommendations yet</Text>
+                <Text accessibilityRole="header" style={styles.emptyLibraryTitle}>No recommendations yet</Text>
                 <Text style={styles.emptyLibrarySub}>
                   Ask Vector for a game, and your recommendations will show up here.
                 </Text>
                 {onOpenVector && (
                   <Pressable
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [styles.recAskBtn, hovered && styles.recAskBtnHover]}
                     onPress={onOpenVector}
                   >
@@ -633,8 +647,10 @@ export default function HomeScreen({
           return (
             <View key={section.slug} style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>{section.label}</Text>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>{section.label}</Text>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Browse all ${section.label}`}
                   style={({ hovered }: any) => [hovered && styles.seeAllHover]}
                   onPress={onNavigateToCatalog}
                 >
@@ -643,7 +659,7 @@ export default function HomeScreen({
               </View>
 
               {isLoading ? (
-                <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+                <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
               ) : (
                 <Carousel
                   data={games}
@@ -683,10 +699,12 @@ export default function HomeScreen({
           <View style={styles.modalBackdrop}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeaderRow}>
-                <Text style={styles.modalTitle} numberOfLines={1}>
+                <Text accessibilityRole="header" style={styles.modalTitle} numberOfLines={1}>
                   {selectedGame.title}
                 </Text>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
                   style={({ hovered }: any) => [
                     styles.modalCloseBtn,
                     hovered && styles.modalCloseBtnHover,
@@ -703,7 +721,7 @@ export default function HomeScreen({
                 )}
 
                 {modalLoading ? (
-                  <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
+                  <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 8 }} />
                 ) : null}
 
                 {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 && (
@@ -761,6 +779,9 @@ export default function HomeScreen({
                         const isSelected = savedStatus === opt.value;
                         return (
                           <Pressable
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: isSelected }}
+                            accessibilityLabel={opt.label}
                             key={opt.value}
                             style={({ hovered }: any) => [
                               styles.statusPill,
@@ -778,10 +799,12 @@ export default function HomeScreen({
                         );
                       })}
                     </View>
-                    {statusError ? <Text style={styles.statusErrorText}>{statusError}</Text> : null}
+                    {statusError ? <Text accessibilityRole="alert" style={styles.statusErrorText}>{statusError}</Text> : null}
                   </>
                 ) : (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Sign in to add to library"
                     style={({ hovered }: any) => [
                       styles.guestStatusPrompt,
                       hovered && styles.guestStatusPromptHover,

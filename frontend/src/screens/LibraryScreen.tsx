@@ -23,6 +23,7 @@ import {
 } from '../components/GameCard';
 import { colors } from '../themes/colors';
 import CoverArt from '../components/CoverArt';
+import Decorative from '../components/Decorative';
 import { useToast } from '../components/Toast';
 import { API_BASE_URL } from '../services/apiConfig';
 
@@ -321,17 +322,21 @@ const handleSaveReview = async () => {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
           style={({ hovered }: any) => [styles.backBtn, hovered && styles.backBtnHover]}
           onPress={onNavigateBack}
         >
           <Text style={styles.backBtnText}>‹ Back</Text>
         </Pressable>
-        <Text style={styles.headerTitle}>Your Library</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Your Library</Text>
         <Text style={styles.gameCount}>{games.length} Games</Text>
       </View>
 
       {statusError ? (
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${statusError} Dismiss.`}
           style={({ hovered }: any) => [styles.errorBanner, hovered && styles.errorBannerHover]}
           onPress={() => setStatusError(null)}
         >
@@ -341,11 +346,11 @@ const handleSaveReview = async () => {
       ) : null}
 
       {isLoading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+        <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
         <>
         {isCompact && (
-          <View style={styles.columnTabs}>
+          <View style={styles.columnTabs} accessibilityRole="tablist">
             {COLUMNS.map((col) => {
               const isActive = col.key === activeColumn;
               const count = games.filter((g) => g.status === col.key).length;
@@ -358,7 +363,7 @@ const handleSaveReview = async () => {
                   accessibilityState={{ selected: isActive }}
                   accessibilityLabel={`${col.title}, ${count} games`}
                 >
-                  <Text style={styles.columnTabIcon}>{col.icon}</Text>
+                  <Text aria-hidden style={styles.columnTabIcon}>{col.icon}</Text>
                   <Text style={[styles.columnTabCount, { color: col.color }]}>{count}</Text>
                 </Pressable>
               );
@@ -373,8 +378,8 @@ const handleSaveReview = async () => {
               <View key={col.key} style={[styles.kanbanColumn, isCompact && styles.kanbanColumnCompact]}>
                 <View style={styles.columnHeader}>
                   <View style={styles.columnTitleRow}>
-                    <Text style={styles.columnIcon}>{col.icon}</Text>
-                    <Text style={styles.columnTitle}>{col.title}</Text>
+                    <Text aria-hidden style={styles.columnIcon}>{col.icon}</Text>
+                    <Text accessibilityRole="header" style={styles.columnTitle}>{col.title}</Text>
                   </View>
                   <View style={[styles.columnBadge, { backgroundColor: col.color + '25' }]}>
                     <Text style={[styles.columnBadgeText, { color: col.color }]}>
@@ -432,6 +437,8 @@ const handleSaveReview = async () => {
 
                       return (
                         <Pressable
+                          accessible={false}
+                          focusable={false}
                           key={game.library_id}
                           style={({ hovered }: any) => [
                             styles.kanbanCard,
@@ -443,7 +450,7 @@ const handleSaveReview = async () => {
                             <CoverArt uri={game.cover_image_url} style={styles.cardThumbnail} />
                           ) : (
                             <View style={[styles.cardThumbnail, styles.placeholderThumb]}>
-                              <Text style={{ fontSize: 22 }}>🎮</Text>
+                              <Text aria-hidden style={{ fontSize: 22 }}>🎮</Text>
                             </View>
                           )}
 
@@ -472,13 +479,13 @@ const handleSaveReview = async () => {
                             <View style={styles.badgeRow}>
                               <View style={[styles.badgePill, { backgroundColor: diffBadge.bg }]}>
                                 <Text style={[styles.badgeText, { color: diffBadge.color }]}>
-                                  {diffBadge.icon} {diffBadge.label}
+                                  <Decorative>{diffBadge.icon} </Decorative>{diffBadge.label}
                                 </Text>
                               </View>
 
                               <View style={styles.badgePill}>
                                 <Text style={[styles.badgeText, { color: colors.accentSky }]}>
-                                  ⏱ ~{sessionTime}
+                                  <Decorative>⏱ </Decorative>~{sessionTime}
                                 </Text>
                               </View>
                             </View>
@@ -487,14 +494,14 @@ const handleSaveReview = async () => {
                             <View style={styles.badgeRow}>
                               <View style={styles.badgePill}>
                                 <Text style={[styles.badgeText, { color: colors.warning }]}>
-                                  ⏳ {totalPlaytimeStr}
+                                  <Decorative>⏳ </Decorative>{totalPlaytimeStr}
                                 </Text>
                               </View>
 
                               {platformsList.slice(0, 3).map((pInfo, idx) => (
                                 <View key={`${pInfo.label}-${idx}`} style={styles.badgePill}>
                                   <Text style={styles.badgeText}>
-                                    {pInfo.icon ? `${pInfo.icon} ` : ''}
+                                    {pInfo.icon ? <Decorative>{`${pInfo.icon} `}</Decorative> : null}
                                     {pInfo.label}
                                   </Text>
                                 </View>
@@ -505,6 +512,8 @@ const handleSaveReview = async () => {
                           {/* Action Row: Details Button + Quick Move Status Buttons */}
                           <View style={styles.quickMoveRow}>
                             <Pressable
+                              accessibilityLabel={`View details for ${game.title}`}
+                              accessibilityRole="button"
                               style={({ hovered }: any) => [
                                 styles.detailsBtn,
                                 hovered && styles.detailsBtnHover,
@@ -520,6 +529,7 @@ const handleSaveReview = async () => {
                             <View style={styles.quickShiftGroup}>
                               {COLUMNS.filter((c) => c.key !== game.status).map((targetCol) => (
                                 <Pressable
+                                  accessibilityRole="button"
                                   key={targetCol.key}
                                   style={({ hovered }: any) => [
                                     styles.quickShiftBtn,
@@ -531,7 +541,7 @@ const handleSaveReview = async () => {
                                   }}
                                   accessibilityLabel={`Move to ${targetCol.title}`}
                                 >
-                                  <Text style={styles.quickShiftIcon}>{targetCol.icon}</Text>
+                                  <Text aria-hidden style={styles.quickShiftIcon}>{targetCol.icon}</Text>
                                 </Pressable>
                               ))}
                             </View>
@@ -568,10 +578,12 @@ const handleSaveReview = async () => {
             <View style={styles.modalBackdrop}>
               <View style={styles.modalCard}>
                 <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle} numberOfLines={1}>
+                  <Text accessibilityRole="header" style={styles.modalTitle} numberOfLines={1}>
                     {selectedGame.title}
                   </Text>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close"
                     style={({ hovered }: any) => [
                       styles.modalCloseBtn,
                       hovered && styles.modalCloseBtnHover,
@@ -589,6 +601,7 @@ const handleSaveReview = async () => {
 
                   {modalLoading ? (
                     <ActivityIndicator
+                      accessibilityLabel="Loading"
                       size="small"
                       color={colors.primary}
                       style={{ marginVertical: 8 }}
@@ -617,7 +630,7 @@ const handleSaveReview = async () => {
                     >
                       <Text style={styles.modalRatingCardLabel}>DIFFICULTY</Text>
                       <Text style={[styles.modalRatingText, { color: diffBadge.color }]}>
-                        {diffBadge.icon} {diffBadge.label}
+                        <Decorative>{diffBadge.icon} </Decorative>{diffBadge.label}
                       </Text>
                     </View>
                   </View>
@@ -626,12 +639,12 @@ const handleSaveReview = async () => {
                   <View style={styles.modalTimeBoxesRow}>
                     <View style={styles.modalTimeBox}>
                       <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
-                      <Text style={styles.modalTimeBoxVal}>⏱ ~{sessionTime}</Text>
+                      <Text style={styles.modalTimeBoxVal}><Decorative>⏱ </Decorative>~{sessionTime}</Text>
                       <Text style={styles.modalTimeBoxSub}>Typical play sitting</Text>
                     </View>
                     <View style={styles.modalTimeBox}>
                       <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
-                      <Text style={styles.modalTimeBoxVal}>⏳ {totalPlaytimeStr}</Text>
+                      <Text style={styles.modalTimeBoxVal}><Decorative>⏳ </Decorative>{totalPlaytimeStr}</Text>
                       <Text style={styles.modalTimeBoxSub}>Main storyline</Text>
                     </View>
                   </View>
@@ -647,9 +660,15 @@ const handleSaveReview = async () => {
                   <Text style={styles.sectionLabel}>Your Review</Text>
 
                   <Text style={styles.metaText}>Your Rating</Text>
-                  <View style={styles.ratingRow}>
+                  <View style={styles.ratingRow} accessibilityRole="radiogroup" accessibilityLabel="Your rating">
                     {[1, 2, 3, 4, 5].map((star) => (
-                      <TouchableOpacity key={star} onPress={() => setReviewRating(star)}>
+                      <TouchableOpacity
+                        key={star}
+                        onPress={() => setReviewRating(star)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: star === reviewRating }}
+                        accessibilityLabel={`${star} star${star > 1 ? 's' : ''}`}
+                      >
                         <Text
                           style={[
                             styles.ratingStar,
@@ -665,6 +684,7 @@ const handleSaveReview = async () => {
                   {/* Written Review Input */}
                   <Text style={styles.metaText}>Write Your Review</Text>
                   <TextInput
+                    accessibilityLabel="Write Your Review"
                     style={styles.reviewInput}
                     placeholder="What did you think of this game?"
                     placeholderTextColor={colors.textMuted}
@@ -676,7 +696,7 @@ const handleSaveReview = async () => {
                   />
 
                   {/* Save Review Button */}
-                  <TouchableOpacity style={styles.saveReviewBtn} onPress={handleSaveReview}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.saveReviewBtn} onPress={handleSaveReview}>
                     <Text style={styles.saveReviewBtnText}>Save Review</Text>
                   </TouchableOpacity>
 
@@ -693,6 +713,9 @@ const handleSaveReview = async () => {
                       const isSelected = selectedGame.status === col.key;
                       return (
                         <Pressable
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: isSelected }}
+                          accessibilityLabel={col.title}
                           key={col.key}
                           style={({ hovered }: any) => [
                             styles.statusPill,
@@ -722,6 +745,8 @@ const handleSaveReview = async () => {
                   ) : null}
 
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove from Library"
                     style={({ hovered }: any) => [
                       styles.deleteBtn,
                       hovered && styles.deleteBtnHover,

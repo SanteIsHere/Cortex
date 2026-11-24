@@ -15,6 +15,8 @@ export interface BadgeProps {
   onPress?: () => void;
   style?: ViewStyle;
   textStyle?: TextStyle;
+  /** 'checkbox' for multi-select groups (default), 'radio' for pick-one groups. */
+  selectionRole?: 'checkbox' | 'radio';
 }
 
 export default function Badge({
@@ -24,6 +26,7 @@ export default function Badge({
   badgeType = 'standard',
   style,
   textStyle,
+  selectionRole = 'checkbox',
 }: BadgeProps) {
   const [internalSelected, setInternalSelected] = useState<boolean>(false);
   const isSelected = selected !== undefined ? selected : internalSelected;
@@ -40,6 +43,9 @@ export default function Badge({
 
   return (
     <Pressable
+      accessibilityRole={selectionRole}
+      accessibilityState={{ checked: isSelected }}
+      accessibilityLabel={badgeLabel}
       style={({ hovered }: any) => [
         styles.base,
         isDanger ? styles.dangerBase : styles.standardBase,

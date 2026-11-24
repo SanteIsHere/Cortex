@@ -347,7 +347,7 @@ export default function ProfileScreen({
   if (loading) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} />
       </SafeAreaView>
     );
   }
@@ -358,6 +358,8 @@ export default function ProfileScreen({
       <View style={styles.header}>
         <View style={styles.navButtonGroup}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
             style={({ hovered }: any) => [styles.navBtn, hovered && styles.navBtnHover]}
             onPress={handleBackClick}
           >
@@ -365,6 +367,8 @@ export default function ProfileScreen({
           </Pressable>
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Home"
             style={({ hovered }: any) => [
               styles.navBtn,
               styles.homeBtn,
@@ -376,21 +380,21 @@ export default function ProfileScreen({
           </Pressable>
         </View>
 
-        <Text style={styles.headerTitle}>User Profile & Settings</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>User Profile & Settings</Text>
         <View style={{ width: 40 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* SECTION 1: GAMING PREFERENCES (Database-Linked Badges) */}
         <View style={styles.card}>
-          <Text style={styles.headingOne}>Your Preferences</Text>
+          <Text accessibilityRole="header" style={styles.headingOne}>Your Preferences</Text>
           <Text style={styles.subText}>
             Vector personalizes discovery and playtime filters using these selections.
           </Text>
 
           {/* Platforms (Dynamic from SQL + Base Presets) */}
           <View style={styles.section}>
-            <Text style={styles.headingTwo}>My Platforms</Text>
+            <Text accessibilityRole="header" style={styles.headingTwo}>My Platforms</Text>
             <View style={styles.badgeWrapGroup}>
               {availablePlatforms.map((platform) => (
                 <Badge
@@ -405,7 +409,7 @@ export default function ProfileScreen({
 
           {/* Genres (Dynamic from SQL + Base Presets) */}
           <View style={styles.section}>
-            <Text style={styles.headingTwo}>My Genres</Text>
+            <Text accessibilityRole="header" style={styles.headingTwo}>My Genres</Text>
             <View style={styles.badgeWrapGroup}>
               {availableGenres.map((genre) => (
                 <Badge
@@ -420,12 +424,13 @@ export default function ProfileScreen({
 
           {/* Preferred Difficulty */}
           <View style={styles.section}>
-            <Text style={styles.headingTwo}>Preferred Difficulty</Text>
+            <Text accessibilityRole="header" style={styles.headingTwo}>Preferred Difficulty</Text>
             <View style={styles.badgeWrapGroup}>
               {DIFFICULTY_OPTIONS.map((difficulty) => (
                 <Badge
                   key={difficulty}
                   badgeLabel={difficulty}
+                  selectionRole="radio"
                   selected={preferredDifficulty === difficulty}
                   onPress={() => setPreferredDifficulty(difficulty)}
                 />
@@ -435,12 +440,13 @@ export default function ProfileScreen({
 
           {/* Session Time Preferences */}
           <View style={styles.section}>
-            <Text style={styles.headingTwo}>Time Per Session</Text>
+            <Text accessibilityRole="header" style={styles.headingTwo}>Time Per Session</Text>
             <View style={styles.badgeWrapGroup}>
               {TIME_OPTIONS.map((time) => (
                 <Badge
                   key={time.label}
                   badgeLabel={time.label}
+                  selectionRole="radio"
                   selected={availableTime === time.value}
                   onPress={() => setAvailableTime(time.value)}
                 />
@@ -449,6 +455,7 @@ export default function ProfileScreen({
           </View>
 
           <Pressable
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.primaryBtn,
               saveSuccess && styles.primaryBtnSuccess,
@@ -459,7 +466,7 @@ export default function ProfileScreen({
             disabled={savingPrefs}
           >
             {savingPrefs ? (
-              <ActivityIndicator color={colors.white} size="small" />
+              <ActivityIndicator accessibilityLabel="Loading" color={colors.white} size="small" />
             ) : (
               <Text style={styles.primaryBtnText}>
                 {saveSuccess ? '✓ Preferences Saved!' : 'Save Gaming Preferences'}
@@ -470,13 +477,14 @@ export default function ProfileScreen({
 
         {/* SECTION 2: ACCOUNT SECURITY & DETAILS */}
         <View style={styles.card}>
-          <Text style={styles.headingOne}>Account Details</Text>
+          <Text accessibilityRole="header" style={styles.headingOne}>Account Details</Text>
           <Text style={styles.subText}>Manage your display name, email, and password.</Text>
 
           <View style={styles.nameRow}>
             <View style={styles.flexField}>
               <Text style={styles.fieldLabel}>First Name</Text>
               <TextInput
+                accessibilityLabel="First Name"
                 style={styles.input}
                 value={firstName}
                 onChangeText={setFirstName}
@@ -487,6 +495,7 @@ export default function ProfileScreen({
             <View style={styles.flexField}>
               <Text style={styles.fieldLabel}>Last Name</Text>
               <TextInput
+                accessibilityLabel="Last Name"
                 style={styles.input}
                 value={lastName}
                 onChangeText={setLastName}
@@ -498,6 +507,7 @@ export default function ProfileScreen({
 
           <Text style={styles.fieldLabel}>Email Address</Text>
           <TextInput
+            accessibilityLabel="Email Address"
             style={styles.input}
             value={email}
             onChangeText={setEmail}
@@ -509,6 +519,7 @@ export default function ProfileScreen({
 
           <Text style={styles.fieldLabel}>New Password (Optional)</Text>
           <TextInput
+            accessibilityLabel="New Password (Optional)"
             style={styles.input}
             value={newPassword}
             onChangeText={setNewPassword}
@@ -519,6 +530,7 @@ export default function ProfileScreen({
           />
 
           <Pressable
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.secondaryBtn,
               updateSuccess && styles.primaryBtnSuccess,
@@ -529,7 +541,7 @@ export default function ProfileScreen({
             disabled={updatingAuth || updateSuccess}
           >
             {updatingAuth ? (
-              <ActivityIndicator color={colors.white} size="small" />
+              <ActivityIndicator accessibilityLabel="Loading" color={colors.white} size="small" />
             ) : (
               <Text style={[styles.secondaryBtnText, updateSuccess && { color: colors.white }]}>
                 {updateSuccess ? '✓ Account Details Updated!' : 'Update Account Details'}
@@ -540,7 +552,7 @@ export default function ProfileScreen({
 
         {/* SECTION 3: DANGER ZONE */}
         <View style={[styles.card, styles.dangerCard]}>
-          <Text style={styles.dangerHeading}>Danger Zone</Text>
+          <Text accessibilityRole="header" style={styles.dangerHeading}>Danger Zone</Text>
           <Text style={styles.dangerSubText}>
             Permanently delete your profile, preferences, and all saved backlog entries. This
             action cannot be undone.
@@ -558,7 +570,7 @@ export default function ProfileScreen({
       <Modal visible={userDelVisible} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Confirm Account Deletion</Text>
+            <Text accessibilityRole="header" style={styles.modalTitle}>Confirm Account Deletion</Text>
             <Text style={styles.modalBody}>
               Are you sure you want to permanently delete your account? All saved games, ratings,
               and recommendations will be removed immediately from the database.
@@ -566,6 +578,7 @@ export default function ProfileScreen({
 
             <View style={styles.modalActionsRow}>
               <Pressable
+                accessibilityRole="button"
                 style={styles.cancelBtn}
                 onPress={() => setUserDelVisible(false)}
                 disabled={deletingAccount}
@@ -574,12 +587,13 @@ export default function ProfileScreen({
               </Pressable>
 
               <Pressable
+                accessibilityRole="button"
                 style={[styles.confirmDeleteBtn, deletingAccount && styles.btnDisabled]}
                 onPress={handleConfirmDeleteAccount}
                 disabled={deletingAccount}
               >
                 {deletingAccount ? (
-                  <ActivityIndicator color={colors.white} size="small" />
+                  <ActivityIndicator accessibilityLabel="Loading" color={colors.white} size="small" />
                 ) : (
                   <Text style={styles.confirmDeleteText}>Delete Forever</Text>
                 )}

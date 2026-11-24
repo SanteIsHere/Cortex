@@ -90,18 +90,18 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to App" onPress={onNavigateBack} style={styles.backBtn}>
             <Text style={styles.backBtnText}>‹ Back to App</Text>
           </TouchableOpacity>
 
           <View style={styles.headerRow}>
-            <Text style={styles.title}>System Diagnostics</Text>
+            <Text accessibilityRole="header" style={styles.title}>System Diagnostics</Text>
             <Text style={styles.badge}>ADMIN</Text>
           </View>
           <Text style={styles.subTitle}>Live infrastructure telemetry & connection checks</Text>
 
           {loading ? (
-            <ActivityIndicator color={colors.primary} size="large" style={{ marginVertical: 30 }} />
+            <ActivityIndicator accessibilityLabel="Loading" color={colors.primary} size="large" style={{ marginVertical: 30 }} />
           ) : (
             <View style={styles.statusGrid}>
               <View style={styles.row}>
@@ -145,7 +145,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
             </View>
           )}
 
-          <TouchableOpacity style={styles.refreshBtn} onPress={checkDiagnostics} disabled={loading}>
+          <TouchableOpacity accessibilityRole="button" style={styles.refreshBtn} onPress={checkDiagnostics} disabled={loading}>
             <Text style={styles.refreshBtnText}>Re-run Connectivity Tests</Text>
           </TouchableOpacity>
         </View>

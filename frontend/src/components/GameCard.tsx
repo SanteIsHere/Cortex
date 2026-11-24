@@ -10,6 +10,7 @@ import {
 import { CatalogGameCardItem } from '../types/schema';
 import { colors } from '../themes/colors';
 import CoverArt from './CoverArt';
+import Decorative from './Decorative';
 
 export interface GameCardProps {
   game: CatalogGameCardItem;
@@ -178,6 +179,8 @@ export default function GameCard({
 
   return (
     <Pressable
+      accessible={false}
+      focusable={false}
       style={({ hovered }: any) => [
         styles.cardContainer,
         compact && styles.cardCompact,
@@ -189,7 +192,7 @@ export default function GameCard({
         <CoverArt uri={game.cover_image_url} style={styles.coverImage} />
       ) : (
         <View style={styles.coverPlaceholder}>
-          <Text style={{ fontSize: 24 }}>🎮</Text>
+          <Text aria-hidden style={{ fontSize: 24 }}>🎮</Text>
         </View>
       )}
 
@@ -226,13 +229,13 @@ export default function GameCard({
         <View style={styles.badgeRow}>
           <View style={[styles.badgePill, { backgroundColor: diffBadge.bg, borderColor: diffBadge.border }]}>
             <Text style={[styles.badgeText, { color: diffBadge.color }]}>
-              {diffBadge.icon} {diffBadge.label}
+              <Decorative>{diffBadge.icon} </Decorative>{diffBadge.label}
             </Text>
           </View>
 
           <View style={styles.badgePill}>
             <Text style={[styles.badgeText, { color: colors.accentSky }]}>
-              ⏱ ~{sessionTime}
+              <Decorative>⏱ </Decorative>~{sessionTime}
             </Text>
           </View>
         </View>
@@ -241,14 +244,14 @@ export default function GameCard({
         <View style={styles.badgeRow}>
           <View style={styles.badgePill}>
             <Text style={[styles.badgeText, { color: colors.warning }]}>
-              ⏳ {totalPlaytimeStr}
+              <Decorative>⏳ </Decorative>{totalPlaytimeStr}
             </Text>
           </View>
 
           {deduplicatedPlatforms.map((pInfo, idx) => (
             <View key={`${pInfo.label}-${idx}`} style={styles.badgePill}>
               <Text style={styles.badgeText}>
-                {pInfo.icon ? `${pInfo.icon} ` : ''}
+                {pInfo.icon ? <Decorative>{`${pInfo.icon} `}</Decorative> : null}
                 {pInfo.label}
               </Text>
             </View>
@@ -258,6 +261,8 @@ export default function GameCard({
         {/* Details and + Library / Remove Action Buttons */}
         <View style={styles.cardActionsRow}>
           <Pressable
+            accessibilityLabel={`View details for ${game.title}`}
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.detailsBtn,
               hovered && styles.detailsBtnHover,
@@ -272,6 +277,8 @@ export default function GameCard({
 
           {onToggleLibrary && (
             <Pressable
+              accessibilityLabel={isSaved ? `Remove ${game.title} from library` : `Add ${game.title} to library`}
+              accessibilityRole="button"
               style={({ hovered }: any) => [
                 styles.libraryBtn,
                 isSaved ? styles.libraryBtnSaved : styles.libraryBtnUnsaved,
@@ -282,7 +289,7 @@ export default function GameCard({
               disabled={isUpdating}
             >
               {isUpdating ? (
-                <ActivityIndicator size="small" color={colors.white} />
+                <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
               ) : (
                 <Text
                   style={[

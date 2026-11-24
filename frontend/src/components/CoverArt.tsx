@@ -18,7 +18,8 @@ interface CoverArtProps {
 
 export default function CoverArt({ uri, style, blurRadius = 20 }: CoverArtProps) {
   return (
-    <View style={[styles.frame, style]}>
+    // Cover art sits next to the game's title, so it's decorative for screen readers.
+    <View style={[styles.frame, style]} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={blurRadius} />
       <View style={styles.dim} />
       <Image source={{ uri }} style={styles.image} resizeMode="contain" />

@@ -152,7 +152,7 @@ export default function App() {
   if (initializingAuth) {
     return (
       <View style={styles.splashContainer}>
-        <ActivityIndicator size="large" color={colors.primaryLight} />
+        <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primaryLight} />
         <Text style={styles.splashText}>Restoring session...</Text>
       </View>
     );
@@ -218,6 +218,7 @@ export default function App() {
           */}
         {currentScreen !== 'profile' && currentScreen !== 'admin' && (
           <Pressable
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.chatFab,
               hovered && styles.chatFabHovered,
