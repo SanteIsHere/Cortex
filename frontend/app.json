@@ -22,11 +22,6 @@
     },
     "plugins": [
       "expo-asset"
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "8246f1a8-7b53-46c0-b840-9dde2cc288bf"
-      }
-    }
+    ]
   }
 }
