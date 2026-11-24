@@ -112,7 +112,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
               </View>
 
               <View style={styles.row}>
-                <Text style={styles.label}>Cloud SQL (MySQL 8.0)</Text>
+                <Text style={styles.label}>Database (TiDB Cloud)</Text>
                 <Text
                   style={[
                     styles.val,
@@ -168,8 +168,9 @@ const styles = StyleSheet.create({
   },
   backBtn: { marginBottom: 12 },
   backBtnText: { color: colors.linkText, fontSize: 14, fontWeight: '600' },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary },
+  // Wraps so the ADMIN badge drops below the title on phones instead of overflowing the card
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
+  title: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary, flexShrink: 1 },
   badge: {
     backgroundColor: colors.primarySubtleHover,
     color: colors.badgeText,
@@ -185,12 +186,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  label: { color: colors.textBody, fontSize: 14, fontWeight: '500' },
-  val: { fontWeight: '700', fontSize: 14 },
+  label: { color: colors.textBody, fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  val: { fontWeight: '700', fontSize: 14, flexShrink: 0 },
   green: { color: colors.success },
   red: { color: colors.danger },
   amber: { color: colors.warning },

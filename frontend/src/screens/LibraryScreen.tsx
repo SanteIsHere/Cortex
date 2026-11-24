@@ -22,6 +22,7 @@ import {
   getPlatformBadgeInfo,
 } from '../components/GameCard';
 import { colors } from '../themes/colors';
+import { FAB_CLEARANCE } from '../themes/layout';
 import CoverArt from '../components/CoverArt';
 import Decorative from '../components/Decorative';
 import { useToast } from '../components/Toast';
@@ -456,7 +457,7 @@ const handleSaveReview = async () => {
 
                           <View style={styles.cardMeta}>
                             <View style={styles.cardTitleRatingRow}>
-                              <Text style={styles.gameTitle} numberOfLines={1}>
+                              <Text style={styles.gameTitle} numberOfLines={2}>
                                 {game.title}
                               </Text>
                               {rawgRating ? (
@@ -866,7 +867,8 @@ const styles = StyleSheet.create({
   columnBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
   columnBadgeText: { fontSize: 11, fontWeight: '800' },
   cardList: { flex: 1 },
-  cardListContent: { padding: 12, gap: 12 },
+  // Bottom padding lets each column's last card scroll out from under the Vector button
+  cardListContent: { padding: 12, paddingBottom: FAB_CLEARANCE, gap: 12 },
   emptyColBox: { padding: 24, alignItems: 'center', justifyContent: 'center' },
   emptyColText: { color: colors.textSubtle, fontSize: 12 },
   kanbanCard: {

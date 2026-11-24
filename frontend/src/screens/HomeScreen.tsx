@@ -15,6 +15,7 @@ import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
 import { normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
+import { FAB_CLEARANCE } from '../themes/layout';
 import CoverArt from '../components/CoverArt';
 import { API_BASE_URL } from '../services/apiConfig';
 
@@ -401,7 +402,10 @@ export default function HomeScreen({
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}
+      >
         <View style={styles.header}>
           <View>
             <Text style={styles.subGreeting}>

@@ -18,6 +18,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import { colors } from '../themes/colors';
+import { FAB_CLEARANCE } from '../themes/layout';
 import Badge from '../components/Badge';
 import { useToast } from '../components/Toast';
 import { API_BASE_URL } from '../services/apiConfig';
@@ -620,6 +621,9 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
+    // On phones (or at large text) the title drops below Back/Home instead of running off-screen
+    flexWrap: 'wrap',
+    rowGap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
@@ -667,9 +671,11 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 17,
     fontWeight: '700',
+    flexShrink: 1,
   },
   scrollContent: {
     padding: 20,
+    paddingBottom: FAB_CLEARANCE,
     gap: 20,
     maxWidth: 720,
     width: '100%',

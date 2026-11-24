@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
+import { FAB_CLEARANCE } from '../themes/layout';
 import CoverArt from '../components/CoverArt';
 import Decorative from '../components/Decorative';
 import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
@@ -263,8 +264,10 @@ export default function CatalogScreen({
 
   // Fit as many columns as the screen allows so cards stay close to the Home screen's
   // card size (~220px) instead of stretching across 3-4 fixed columns.
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isCompact = windowWidth < COMPACT_CATALOG_WIDTH;
+  // Phones in landscape are wide enough to skip the compact layout but too short for the intro
+  const isShortScreen = windowHeight < 500;
   // On compact screens the sidebar overlays the grid, so it takes no width from it.
   const sidebarWidth = isSidebarOpen && !isCompact ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
   const gridWidth = windowWidth - sidebarWidth - 32;
@@ -648,6 +651,187 @@ export default function CatalogScreen({
     </View>
   );
 
+  // The intro, search row and filter pills scroll away with the grid instead of
+  // pinning it to a short box (which left no room for cards on landscape phones).
+  const listHeader = (
+    <>
+      {/* The top bar already says "Discovery Catalog", so phones (and landscape phones) skip this intro */}
+      {!isCompact && !isShortScreen && (
+        <>
+          <Text accessibilityRole="header" style={styles.mainHeading}>Discover Games</Text>
+          <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
+        </>
+      )}
+
+      {/* Search Bar Row with Hamburger Toggle */}
+      <View style={[styles.searchBarRow, isCompact && styles.searchBarRowCompact]}>
+        {/* Hamburger Sidebar Toggle */}
+        <HoverTouchable
+          style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
+          hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => setIsSidebarOpen((prev) => !prev)}
+          accessibilityLabel={isSidebarOpen ? 'Hide filters' : 'Show filters'}
+          accessibilityState={{ expanded: isSidebarOpen }}
+        >
+          <Text style={[styles.hamburgerIcon, isCompact && styles.hamburgerIconCompact]}>
+            {isSidebarOpen ? '◀' : '☰'}
+          </Text>
+          {!isCompact && (
+            <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
+          )}
+        </HoverTouchable>
+
+        {searchField}
+
+        <HoverTouchable
+          style={styles.searchBtn}
+          onPress={handleSearchSubmit}
+          hoverStyle={styles.searchBtnHover}
+        >
+          <Text style={styles.searchBtnText}>Search</Text>
+        </HoverTouchable>
+
+        {/* On phones, Reset lives in the filters drawer to keep this to one row */}
+        {!isCompact && (
+          <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+            <Text style={styles.resetBtnText}>Reset</Text>
+          </HoverTouchable>
+        )}
+      </View>
+
+      {/* Content Filters (SFW, Official, Playtimes) */}
+      <ToggleRow compact={isCompact}>
+        <HoverTouchable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: excludeAdult }}
+          accessibilityLabel="Safe for work only"
+          style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+          hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => {
+            setExcludeAdult(!excludeAdult);
+            setCurrentPage(1);
+          }}
+        >
+          <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
+            {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
+          </Text>
+        </HoverTouchable>
+
+        <HoverTouchable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: officialOnly }}
+          accessibilityLabel="Official releases only"
+          style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+          hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => {
+            setOfficialOnly(!officialOnly);
+            setCurrentPage(1);
+          }}
+        >
+          <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
+            {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
+          </Text>
+        </HoverTouchable>
+
+        {PLAYTIME_FILTERS.map((pt) => {
+          const isSelected = playtimeFilter === pt.value;
+          return (
+            <HoverTouchable
+              key={pt.label}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isSelected }}
+              accessibilityLabel={pt.label.replace(/^[^\w]+/, '')}
+              style={[styles.togglePill, isSelected && styles.togglePillActive]}
+              hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+              onPress={() => {
+                setPlaytimeFilter(pt.value);
+                setCurrentPage(1);
+              }}
+            >
+              <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
+                {pt.label}
+              </Text>
+            </HoverTouchable>
+          );
+        })}
+      </ToggleRow>
+
+      {/* Active Header Title */}
+      <View style={styles.resultsHeaderRow}>
+        <Text accessibilityRole="header" style={styles.genreHeading}>
+          {activeSearch
+            ? `Search Results for "${activeSearch}"`
+            : selectedGenre === 'All Genres'
+            ? 'All Games'
+            : `${selectedGenre} Games`}
+        </Text>
+        <View style={styles.activeFiltersGroup}>
+          {selectedPlatform !== 'All' && (
+            <Text style={styles.activeFilterNote}>🎮 {selectedPlatform}</Text>
+          )}
+          {selectedDifficulty !== 'All' && (
+            <Text style={styles.activeFilterNote}>⚡ {selectedDifficulty}</Text>
+          )}
+          {selectedRating !== 'All' && (
+            <Text style={styles.activeFilterNote}>★ {selectedRating}+</Text>
+          )}
+        </View>
+      </View>
+    </>
+  );
+
+  // Loading, error and empty states render inside the list so the header (search, filters)
+  // stays put and the whole pane scrolls as one page.
+  const listStatus = isLoading ? (
+    <View style={styles.centerBox}>
+      <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} />
+      <Text style={styles.loadingText}>Fetching more games...</Text>
+    </View>
+  ) : errorMsg ? (
+    <View style={styles.errorBox}>
+      <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text>
+      <HoverTouchable
+        style={styles.retryBtn}
+        onPress={fetchCatalogGames}
+        hoverStyle={styles.retryBtnHover}
+      >
+        <Text style={styles.retryText}>Try Again</Text>
+      </HoverTouchable>
+    </View>
+  ) : (
+    <View style={styles.centerBox}>
+      <Text accessibilityRole="header" style={styles.emptyTitle}>No Games Found</Text>
+      <Text style={styles.emptySub}>
+        Try adjusting your search terms, difficulty, or relaxing the rating filter.
+      </Text>
+    </View>
+  );
+
+  // Pagination comes after the last card, so it can always scroll clear of the Vector button.
+  const listFooter = isLoading || errorMsg ? null : (
+    <View style={[styles.paginationRow, isCompact && styles.paginationRowCompact]}>
+      <HoverTouchable
+        accessibilityLabel="Previous page"
+        style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
+        disabled={!hasPrev || currentPage === 1 || isLoading}
+        onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+      >
+        <Text style={styles.pageBtnText}>‹ Previous</Text>
+      </HoverTouchable>
+
+      <Text style={styles.pageIndicator}>Page {currentPage}</Text>
+
+      <HoverTouchable
+        accessibilityLabel="Next page"
+        style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
+        disabled={!hasMore || isLoading}
+        onPress={() => setCurrentPage((p) => p + 1)}
+      >
+        <Text style={styles.pageBtnText}>Next ›</Text>
+      </HoverTouchable>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
@@ -867,317 +1051,151 @@ export default function CatalogScreen({
 
           {/* Main Content Pane */}
           <View style={[styles.mainPane, isCompact && styles.mainPaneCompact]}>
-            {/* The top bar already says "Discovery Catalog", so phones skip this intro */}
-            {!isCompact && (
-              <>
-                <Text accessibilityRole="header" style={styles.mainHeading}>Discover Games</Text>
-                <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
-              </>
-            )}
+            {/* Games Grid: one scrolling page (header, cards, pagination) */}
+            <FlatList
+              key={`catalog-grid-${numColumns}`}
+              data={isLoading || errorMsg ? [] : games}
+              numColumns={numColumns}
+              keyExtractor={(item) => String(item.external_api_id)}
+              ListHeaderComponent={listHeader}
+              ListEmptyComponent={listStatus}
+              ListFooterComponent={listFooter}
+              contentContainerStyle={[styles.gridContent, { paddingBottom: FAB_CLEARANCE }]}
+              style={styles.flatList}
+              keyboardShouldPersistTaps="handled"
+              renderItem={({ item }) => {
+                const score = item.rawg_rating ?? item.rating;
+                const diffInfo = getDifficultyBadge(item.difficulty);
+                const platformsList = parsePlatforms(item.platforms);
+                const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
+                const totalCompletion = formatPlaytime(item.playtime);
+                const isSaved = savedExternalIds.has(String(item.external_api_id));
+                const isToggling = togglingIds.has(String(item.external_api_id));
 
-            {/* Search Bar Row with Hamburger Toggle */}
-            <View style={[styles.searchBarRow, isCompact && styles.searchBarRowCompact]}>
-              {/* Hamburger Sidebar Toggle */}
-              <HoverTouchable
-                style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
-                hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => setIsSidebarOpen((prev) => !prev)}
-                accessibilityLabel={isSidebarOpen ? 'Hide filters' : 'Show filters'}
-                accessibilityState={{ expanded: isSidebarOpen }}
-              >
-                <Text style={[styles.hamburgerIcon, isCompact && styles.hamburgerIconCompact]}>
-                  {isSidebarOpen ? '◀' : '☰'}
-                </Text>
-                {!isCompact && (
-                  <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
-                )}
-              </HoverTouchable>
-
-              {searchField}
-
-              <HoverTouchable
-                style={styles.searchBtn}
-                onPress={handleSearchSubmit}
-                hoverStyle={styles.searchBtnHover}
-              >
-                <Text style={styles.searchBtnText}>Search</Text>
-              </HoverTouchable>
-
-              {/* On phones, Reset lives in the filters drawer to keep this to one row */}
-              {!isCompact && (
-                <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
-                  <Text style={styles.resetBtnText}>Reset</Text>
-                </HoverTouchable>
-              )}
-            </View>
-
-            {/* Content Filters (SFW, Official, Playtimes) */}
-            <ToggleRow compact={isCompact}>
-              <HoverTouchable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: excludeAdult }}
-                accessibilityLabel="Safe for work only"
-                style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
-                hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => {
-                  setExcludeAdult(!excludeAdult);
-                  setCurrentPage(1);
-                }}
-              >
-                <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
-                  {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
-                </Text>
-              </HoverTouchable>
-
-              <HoverTouchable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: officialOnly }}
-                accessibilityLabel="Official releases only"
-                style={[styles.togglePill, officialOnly && styles.togglePillActive]}
-                hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => {
-                  setOfficialOnly(!officialOnly);
-                  setCurrentPage(1);
-                }}
-              >
-                <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
-                  {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
-                </Text>
-              </HoverTouchable>
-
-              {PLAYTIME_FILTERS.map((pt) => {
-                const isSelected = playtimeFilter === pt.value;
                 return (
-                  <HoverTouchable
-                    key={pt.label}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: isSelected }}
-                    accessibilityLabel={pt.label.replace(/^[^\w]+/, '')}
-                    style={[styles.togglePill, isSelected && styles.togglePillActive]}
-                    hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
-                    onPress={() => {
-                      setPlaytimeFilter(pt.value);
-                      setCurrentPage(1);
-                    }}
+                  <View
+                    style={[
+                      styles.cardWrapper,
+                      { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` },
+                    ]}
                   >
-                    <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
-                      {pt.label}
-                    </Text>
-                  </HoverTouchable>
-                );
-              })}
-            </ToggleRow>
-
-            {/* Active Header Title */}
-            <View style={styles.resultsHeaderRow}>
-              <Text accessibilityRole="header" style={styles.genreHeading}>
-                {activeSearch
-                  ? `Search Results for "${activeSearch}"`
-                  : selectedGenre === 'All Genres'
-                  ? 'All Games'
-                  : `${selectedGenre} Games`}
-              </Text>
-              <View style={styles.activeFiltersGroup}>
-                {selectedPlatform !== 'All' && (
-                  <Text style={styles.activeFilterNote}>🎮 {selectedPlatform}</Text>
-                )}
-                {selectedDifficulty !== 'All' && (
-                  <Text style={styles.activeFilterNote}>⚡ {selectedDifficulty}</Text>
-                )}
-                {selectedRating !== 'All' && (
-                  <Text style={styles.activeFilterNote}>★ {selectedRating}+</Text>
-                )}
-              </View>
-            </View>
-
-            {/* Games Grid (3 cols when open, 4 cols when maximized) */}
-            {isLoading ? (
-              <View style={styles.centerBox}>
-                <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} />
-                <Text style={styles.loadingText}>Fetching more games...</Text>
-              </View>
-            ) : errorMsg ? (
-              <View style={styles.errorBox}>
-                <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text>
-                <HoverTouchable
-                  style={styles.retryBtn}
-                  onPress={fetchCatalogGames}
-                  hoverStyle={styles.retryBtnHover}
-                >
-                  <Text style={styles.retryText}>Try Again</Text>
-                </HoverTouchable>
-              </View>
-            ) : games.length === 0 ? (
-              <View style={styles.centerBox}>
-                <Text accessibilityRole="header" style={styles.emptyTitle}>No Games Found</Text>
-                <Text style={styles.emptySub}>
-                  Try adjusting your search terms, difficulty, or relaxing the rating filter.
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                key={`catalog-grid-${numColumns}`}
-                data={games}
-                numColumns={numColumns}
-                keyExtractor={(item) => String(item.external_api_id)}
-                contentContainerStyle={styles.gridContent}
-                style={styles.flatList}
-                renderItem={({ item }) => {
-                  const score = item.rawg_rating ?? item.rating;
-                  const diffInfo = getDifficultyBadge(item.difficulty);
-                  const platformsList = parsePlatforms(item.platforms);
-                  const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                  const totalCompletion = formatPlaytime(item.playtime);
-                  const isSaved = savedExternalIds.has(String(item.external_api_id));
-                  const isToggling = togglingIds.has(String(item.external_api_id));
-
-                  return (
-                    <View
-                      style={[
-                        styles.cardWrapper,
-                        { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` },
+                    <Pressable
+                      accessible={false}
+                      focusable={false}
+                      style={({ hovered }: any) => [
+                        styles.gameCard,
+                        hovered && styles.gameCardHover,
                       ]}
+                      onPress={() => handleOpenDetails(item)}
                     >
-                      <Pressable
-                        accessible={false}
-                        focusable={false}
-                        style={({ hovered }: any) => [
-                          styles.gameCard,
-                          hovered && styles.gameCardHover,
-                        ]}
-                        onPress={() => handleOpenDetails(item)}
-                      >
-                        {item.cover_image_url ? (
-                          <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
-                        ) : (
-                          <View style={[styles.cardCover, styles.placeholderCover]}>
-                            <Text aria-hidden style={{ fontSize: 24 }}>🎮</Text>
-                          </View>
-                        )}
-
-                        <View style={styles.cardHeaderRow}>
-                          <Text style={styles.cardTitle} numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          {typeof score === 'number' && score > 0 ? (
-                            <View style={styles.cardRatingBadge}>
-                              <Text style={styles.cardRatingText}>★ {Number(score).toFixed(1)}</Text>
-                            </View>
-                          ) : null}
+                      {item.cover_image_url ? (
+                        <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
+                      ) : (
+                        <View style={[styles.cardCover, styles.placeholderCover]}>
+                          <Text aria-hidden style={{ fontSize: 24 }}>🎮</Text>
                         </View>
+                      )}
 
-                        <Text style={styles.cardMeta} numberOfLines={1}>
+                      {/* Title gets its own line (up to two) so the rating badge can't squeeze it to "Gr…" */}
+                      <Text style={styles.cardTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+
+                      <View style={styles.cardMetaRow}>
+                        {typeof score === 'number' && score > 0 ? (
+                          <View style={styles.cardRatingBadge}>
+                            <Text style={styles.cardRatingText}>★ {Number(score).toFixed(1)}</Text>
+                          </View>
+                        ) : null}
+                        <Text style={[styles.cardMeta, styles.cardMetaInline]} numberOfLines={1}>
                           {item.genre || 'Action'}
                         </Text>
+                      </View>
 
-                        {/* Tags Row */}
-                        <View style={styles.cardTagsRow}>
-                          <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
-                            <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
-                              <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label}
-                            </Text>
-                          </View>
-
-                          <View style={styles.cardTag}>
-                            <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
-                              <Decorative>⏱ </Decorative>~{sessionTime} session
-                            </Text>
-                          </View>
-
-                          <View style={styles.cardTag}>
-                            <Text style={[styles.cardTagText, { color: colors.warning }]}>
-                              ⌛ {totalCompletion}
-                            </Text>
-                          </View>
-
-                          {platformsList.map((p) => (
-                            <View key={p.label} style={styles.cardTag}>
-                              <Text style={styles.cardTagText}>
-                                <Decorative>{p.icon} </Decorative>{p.label}
-                              </Text>
-                            </View>
-                          ))}
+                      {/* Tags Row */}
+                      <View style={styles.cardTagsRow}>
+                        <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
+                          <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
+                            <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label}
+                          </Text>
                         </View>
 
-                        {/* Details + Library Actions */}
-                        <View style={styles.cardActionsRow}>
-                          <Pressable
-                            accessibilityLabel={`View details for ${item.title}`}
-                            accessibilityRole="button"
-                            style={({ hovered }: any) => [
-                              styles.cardDetailsBtn,
-                              hovered && styles.cardDetailsBtnHover,
-                            ]}
-                            onPress={(e: any) => {
-                              e?.stopPropagation?.();
-                              handleOpenDetails(item);
-                            }}
-                          >
-                            <Text style={styles.cardDetailsBtnText}>Details</Text>
-                          </Pressable>
-
-                          <Pressable
-                            accessibilityLabel={isSaved ? `Remove ${item.title} from library` : `Add ${item.title} to library`}
-                            accessibilityRole="button"
-                            style={({ hovered }: any) => [
-                              styles.cardLibraryBtn,
-                              isSaved
-                                ? styles.cardLibraryBtnSaved
-                                : styles.cardLibraryBtnUnsaved,
-                              hovered &&
-                                (isSaved
-                                  ? styles.cardLibraryBtnSavedHover
-                                  : styles.cardLibraryBtnUnsavedHover),
-                            ]}
-                            disabled={isToggling}
-                            onPress={(e: any) => {
-                              e?.stopPropagation?.();
-                              handleToggleLibrary(item);
-                            }}
-                          >
-                            {isToggling ? (
-                              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
-                            ) : (
-                              <Text
-                                style={[
-                                  styles.cardLibraryBtnText,
-                                  isSaved && styles.cardLibraryBtnSavedText,
-                                ]}
-                              >
-                                {isSaved ? 'Remove' : '+ Library'}
-                              </Text>
-                            )}
-                          </Pressable>
+                        <View style={styles.cardTag}>
+                          <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
+                            <Decorative>⏱ </Decorative>~{sessionTime} session
+                          </Text>
                         </View>
-                      </Pressable>
-                    </View>
-                  );
-                }}
-              />
-            )}
 
-            {/* Pagination Controls */}
-            <View style={[styles.paginationRow, isCompact && styles.paginationRowCompact]}>
-              <HoverTouchable
-                accessibilityLabel="Previous page"
-                style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
-                disabled={!hasPrev || currentPage === 1 || isLoading}
-                onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                <Text style={styles.pageBtnText}>‹ Previous</Text>
-              </HoverTouchable>
+                        <View style={styles.cardTag}>
+                          <Text style={[styles.cardTagText, { color: colors.warning }]}>
+                            ⌛ {totalCompletion}
+                          </Text>
+                        </View>
 
-              <Text style={styles.pageIndicator}>Page {currentPage}</Text>
+                        {platformsList.map((p) => (
+                          <View key={p.label} style={styles.cardTag}>
+                            <Text style={styles.cardTagText}>
+                              <Decorative>{p.icon} </Decorative>{p.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
 
-              <HoverTouchable
-                accessibilityLabel="Next page"
-                style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
-                disabled={!hasMore || isLoading}
-                onPress={() => setCurrentPage((p) => p + 1)}
-              >
-                <Text style={styles.pageBtnText}>Next ›</Text>
-              </HoverTouchable>
-            </View>
+                      {/* Details + Library Actions */}
+                      <View style={styles.cardActionsRow}>
+                        <Pressable
+                          accessibilityLabel={`View details for ${item.title}`}
+                          accessibilityRole="button"
+                          style={({ hovered }: any) => [
+                            styles.cardDetailsBtn,
+                            hovered && styles.cardDetailsBtnHover,
+                          ]}
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            handleOpenDetails(item);
+                          }}
+                        >
+                          <Text style={styles.cardDetailsBtnText}>Details</Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityLabel={isSaved ? `Remove ${item.title} from library` : `Add ${item.title} to library`}
+                          accessibilityRole="button"
+                          style={({ hovered }: any) => [
+                            styles.cardLibraryBtn,
+                            isSaved
+                              ? styles.cardLibraryBtnSaved
+                              : styles.cardLibraryBtnUnsaved,
+                            hovered &&
+                              (isSaved
+                                ? styles.cardLibraryBtnSavedHover
+                                : styles.cardLibraryBtnUnsavedHover),
+                          ]}
+                          disabled={isToggling}
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            handleToggleLibrary(item);
+                          }}
+                        >
+                          {isToggling ? (
+                            <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.cardLibraryBtnText,
+                                isSaved && styles.cardLibraryBtnSavedText,
+                              ]}
+                            >
+                              {isSaved ? 'Remove' : '+ Library'}
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    </Pressable>
+                  </View>
+                );
+              }}
+            />
           </View>
         </View>
 
@@ -1548,7 +1566,7 @@ const styles = StyleSheet.create({
   },
 
   flatList: { flex: 1 },
-  gridContent: { paddingBottom: 16 },
+  gridContent: { flexGrow: 1 },
 
   cardWrapper: { padding: 4 },
 
@@ -1578,14 +1596,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceModal,
   },
   placeholderCover: { justifyContent: 'center', alignItems: 'center' },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 6,
-    gap: 4,
-  },
-  cardTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold', flex: 1 },
+  cardTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold', marginTop: 6 },
+  cardMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  cardMetaInline: { marginTop: 0, flexShrink: 1 },
   cardRatingBadge: {
     backgroundColor: colors.primarySubtle,
     paddingHorizontal: 4,
@@ -1676,8 +1689,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.surface,
   },
-  // Keeps the buttons clear of the floating Vector chat button
-  paginationRowCompact: { justifyContent: 'flex-start', gap: 10, paddingRight: 72 },
+  // Wraps instead of squeezing "Page 1" at large text sizes. The list's bottom padding
+  // (FAB_CLEARANCE) keeps the row clear of the floating Vector button.
+  paginationRowCompact: { flexWrap: 'wrap', gap: 10 },
   pageBtn: {
     backgroundColor: colors.surface,
     paddingHorizontal: 14,

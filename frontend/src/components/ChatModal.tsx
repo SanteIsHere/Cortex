@@ -1551,6 +1551,9 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    // On the web a text input won't shrink below its default width without this, which
+    // pushed Send off-screen on phones at large text sizes.
+    minWidth: 0,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1561,6 +1564,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   sendButton: {
+    flexShrink: 0,
+    minHeight: 44,
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     borderRadius: 8,
