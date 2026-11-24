@@ -22,6 +22,10 @@ import AuthModal from './src/components/AuthModal';
 import { colors } from './src/themes/colors';
 import { useToast } from './src/components/Toast';
 import { API_BASE_URL } from './src/services/apiConfig';
+import { installWebPageStyles } from './src/services/webPageStyles';
+
+// Dark page background + dynamic viewport height, so no white gap shows on mobile web
+installWebPageStyles();
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<
