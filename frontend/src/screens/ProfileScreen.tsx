@@ -214,7 +214,7 @@ export default function ProfileScreen({
       showToast('✓ Preferences saved successfully!');
       setTimeout(() => setSaveSuccess(false), 2400);
     } catch (err: any) {
-      showToast(`⚠️ ${err.message || 'Could not save preferences.'}`);
+      showToast(`⚠️ ${err.message || 'Could not save preferences.'}`, 'error');
     } finally {
       setSavingPrefs(false);
     }
@@ -222,7 +222,7 @@ export default function ProfileScreen({
 
   const handleUpdateIdentityAndSecurity = async () => {
       if (!auth?.currentUser) {
-        showToast('⚠️ Please log in to update account details.');
+        showToast('⚠️ Please log in to update account details.', 'error');
         return;
       }
       setUpdatingAuth(true);
@@ -253,7 +253,7 @@ export default function ProfileScreen({
         // 3. Update Password if provided
         if (newPassword.trim()) {
           if (newPassword.trim().length < 6) {
-            showToast('⚠️ Password must be at least 6 characters.');
+            showToast('⚠️ Password must be at least 6 characters.', 'error');
             setUpdatingAuth(false);
             return;
           }
@@ -284,9 +284,9 @@ export default function ProfileScreen({
       } catch (err: any) {
         console.error('[Update Account Error]:', err);
         if (err.code === 'auth/requires-recent-login') {
-          showToast('⚠️ Re-login required before changing email/password.');
+          showToast('⚠️ Re-login required before changing email/password.', 'error');
         } else {
-          showToast(`⚠️ ${err.message || 'Update failed'}`);
+          showToast(`⚠️ ${err.message || 'Update failed'}`, 'error');
         }
       } finally {
         setUpdatingAuth(false);
@@ -316,7 +316,7 @@ export default function ProfileScreen({
       if (onLogout) onLogout();
     } catch (err: any) {
       if (err.code === 'auth/requires-recent-login') {
-        showToast("⚠️ Re-authentication Required. For security, please log out and log back in before deleting your account.");
+        showToast("⚠️ Re-authentication Required. For security, please log out and log back in before deleting your account.", 'error');
       } else {
         setUserDelVisible(false);
         showToast(`⚠️ ${err.message || 'Failed to delete account.'}`, 'error');

@@ -5,7 +5,6 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
@@ -21,6 +20,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import ChatModal, { GameRecommendation } from './src/components/ChatModal';
 import AuthModal from './src/components/AuthModal';
 import { colors } from './src/themes/colors';
+import { useToast } from './src/components/Toast';
 import { API_BASE_URL } from './src/services/apiConfig';
 
 export default function App() {
@@ -33,6 +33,7 @@ export default function App() {
   const [userName, setUserName] = useState<string>('Guest');
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [initializingAuth, setInitializingAuth] = useState<boolean>(true);
+  const { showToast, toastElement } = useToast();
 
   // Chat identity state: saved Vector chats are scoped to the signed-in Firebase uid
   const [authUid, setAuthUid] = useState<string | null>(null);
@@ -140,7 +141,8 @@ export default function App() {
         await signOut(auth);
       } catch (err) {
         console.warn('[App] Error signing out of Firebase:', err);
-        Alert.alert('Sign out incomplete', 'Please retry signing out.');
+        // Alert.alert does nothing in a web browser, so use the in-app toast
+        showToast('Sign out incomplete. Please try again.', 'error');
       }
     }
     setAuthToken(null);
@@ -276,6 +278,9 @@ export default function App() {
           onAuthAttemptEnd={() => setLoginInProgress(false)}
           onLoginSuccess={handleLoginSuccess}
         />
+
+        {/* 5. App-level toast (e.g. sign-out errors) */}
+        {toastElement}
       </View>
     </SafeAreaProvider>
   );
