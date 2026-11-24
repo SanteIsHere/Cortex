@@ -15,8 +15,8 @@ export interface BadgeProps {
   onPress?: () => void;
   style?: ViewStyle;
   textStyle?: TextStyle;
-  /** 'checkbox' for multi-select groups (default), 'radio' for pick-one groups. */
-  selectionRole?: 'checkbox' | 'radio';
+  /** 'checkbox' for multi-select groups (default), 'radio' for pick-one groups, 'button' for a plain action. */
+  selectionRole?: 'checkbox' | 'radio' | 'button';
 }
 
 export default function Badge({
@@ -44,7 +44,7 @@ export default function Badge({
   return (
     <Pressable
       accessibilityRole={selectionRole}
-      accessibilityState={{ checked: isSelected }}
+      accessibilityState={selectionRole === 'button' ? undefined : { checked: isSelected }}
       accessibilityLabel={badgeLabel}
       style={({ hovered }: any) => [
         styles.base,
@@ -71,6 +71,8 @@ export default function Badge({
 
 const styles = StyleSheet.create({
   base: {
+    // Chips sit in dense groups with 8px gaps; 36px clears the WCAG 2.2 AA 24px minimum comfortably
+    minHeight: 36,
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 20,

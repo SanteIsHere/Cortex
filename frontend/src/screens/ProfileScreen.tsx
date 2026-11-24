@@ -18,7 +18,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import { colors } from '../themes/colors';
-import { FAB_CLEARANCE } from '../themes/layout';
+import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
 import Badge from '../components/Badge';
 import { useToast } from '../components/Toast';
 import { API_BASE_URL } from '../services/apiConfig';
@@ -562,6 +562,8 @@ export default function ProfileScreen({
           <Badge
             badgeType="danger"
             badgeLabel="Delete Account?"
+            selectionRole="button"
+            style={{ minHeight: TOUCH_TARGET }}
             onPress={() => setUserDelVisible(true)}
           />
         </View>
@@ -638,6 +640,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   navBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -741,6 +745,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   primaryBtn: {
+    minHeight: TOUCH_TARGET,
     backgroundColor: colors.primary,
     paddingVertical: 12,
     borderRadius: 8,
@@ -763,6 +768,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   secondaryBtn: {
+    minHeight: TOUCH_TARGET,
     backgroundColor: colors.surfaceModal,
     borderWidth: 1,
     borderColor: colors.borderLight,
@@ -837,6 +843,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cancelBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 8,
@@ -848,6 +856,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   confirmDeleteBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 8,

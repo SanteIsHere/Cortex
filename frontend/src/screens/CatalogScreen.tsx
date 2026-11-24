@@ -8,7 +8,6 @@ import {
   StyleSheet,
   ScrollView,
   Platform,
-  Modal,
   Pressable,
   useWindowDimensions,
   type AccessibilityRole,
@@ -17,10 +16,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
-import { FAB_CLEARANCE } from '../themes/layout';
-import CoverArt from '../components/CoverArt';
-import Decorative from '../components/Decorative';
-import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
+import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
+import GameCard from '../components/GameCard';
+import GameDetailsModal, {
+  DetailsActionButton,
+  DetailsSectionLabel,
+  LIBRARY_STATUS_OPTIONS,
+  StatusPicker,
+} from '../components/GameDetailsModal';
+import { normalizeToGameCard } from '../utils/gameAdapter';
 import { API_BASE_URL } from '../services/apiConfig';
 
 /**
@@ -160,59 +164,10 @@ const PLAYTIME_FILTERS = [
   { label: '⏱ Long (30h+)', value: '30,100' },
 ];
 
-const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Playing', value: 'playing' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Dropped', value: 'dropped' },
-];
-
 function sanitizeNumericId(val: string | number): string {
   const str = String(val).replace(/^[^\d]+/, '').trim();
   const match = str.match(/\d+/);
   return match ? match[0] : '101';
-}
-
-function parsePlatforms(platforms: any): { label: string; icon: string }[] {
-  let list: string[] = [];
-  if (Array.isArray(platforms)) {
-    list = platforms.map((p) => (typeof p === 'string' ? p : p?.platform?.name || p?.name || ''));
-  } else if (typeof platforms === 'string') {
-    list = platforms.split(',').map((s) => s.trim());
-  }
-
-  const seen = new Set<string>();
-  const badges: { label: string; icon: string }[] = [];
-
-  for (const raw of list) {
-    if (!raw) continue;
-    const lower = raw.toLowerCase();
-    let badge: { label: string; icon: string } | null = null;
-    if (lower.includes('pc') || lower.includes('windows') || lower.includes('linux')) {
-      badge = { label: 'PC', icon: '💻' };
-    } else if (lower.includes('playstation 5') || lower === 'ps5') {
-      badge = { label: 'PS5', icon: '🎮' };
-    } else if (lower.includes('playstation 4') || lower === 'ps4') {
-      badge = { label: 'PS4', icon: '🎮' };
-    } else if (lower.includes('playstation') || lower.includes('ps')) {
-      badge = { label: 'PlayStation', icon: '🎮' };
-    } else if (lower.includes('series') || lower.includes('xbox one') || lower.includes('xbox')) {
-      badge = { label: 'Xbox', icon: '🎮' };
-    } else if (lower.includes('switch') || lower.includes('nintendo') || lower.includes('3ds') || lower.includes('ds')) {
-      badge = { label: 'Nintendo', icon: '🕹️' };
-    } else if (lower.includes('ios') || lower.includes('iphone') || lower.includes('ipad')) {
-      badge = { label: 'iOS', icon: '📱' };
-    } else if (lower.includes('android')) {
-      badge = { label: 'Android', icon: '📱' };
-    }
-
-    if (badge && !seen.has(badge.label)) {
-      seen.add(badge.label);
-      badges.push(badge);
-    }
-  }
-
-  return badges.slice(0, 3);
 }
 
 function matchesPlatformFilter(platformStr: string = '', filter: string): boolean {
@@ -436,10 +391,7 @@ export default function CatalogScreen({
 
   const handleOpenDetails = async (gameSummary: CatalogGame) => {
     const request = ++detailsRequest.current;
-    setSelectedGame({
-      ...gameSummary,
-      description: 'Loading detailed game information...',
-    });
+    setSelectedGame({ ...gameSummary });
     setSavedStatus(savedExternalIds.has(String(gameSummary.external_api_id)) ? 'backlog' : null);
     setModalLoading(true);
 
@@ -1064,134 +1016,18 @@ export default function CatalogScreen({
               style={styles.flatList}
               keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => {
-                const score = item.rawg_rating ?? item.rating;
-                const diffInfo = getDifficultyBadge(item.difficulty);
-                const platformsList = parsePlatforms(item.platforms);
-                const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                const totalCompletion = formatPlaytime(item.playtime);
-                const isSaved = savedExternalIds.has(String(item.external_api_id));
-                const isToggling = togglingIds.has(String(item.external_api_id));
-
+                const extId = String(item.external_api_id);
+                const isSaved = savedExternalIds.has(extId);
                 return (
-                  <View
-                    style={[
-                      styles.cardWrapper,
-                      { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` },
-                    ]}
-                  >
-                    <Pressable
-                      accessible={false}
-                      focusable={false}
-                      style={({ hovered }: any) => [
-                        styles.gameCard,
-                        hovered && styles.gameCardHover,
-                      ]}
-                      onPress={() => handleOpenDetails(item)}
-                    >
-                      {item.cover_image_url ? (
-                        <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
-                      ) : (
-                        <View style={[styles.cardCover, styles.placeholderCover]}>
-                          <Text aria-hidden style={{ fontSize: 24 }}>🎮</Text>
-                        </View>
-                      )}
-
-                      {/* Title gets its own line (up to two) so the rating badge can't squeeze it to "Gr…" */}
-                      <Text style={styles.cardTitle} numberOfLines={2}>
-                        {item.title}
-                      </Text>
-
-                      <View style={styles.cardMetaRow}>
-                        {typeof score === 'number' && score > 0 ? (
-                          <View style={styles.cardRatingBadge}>
-                            <Text style={styles.cardRatingText}>★ {Number(score).toFixed(1)}</Text>
-                          </View>
-                        ) : null}
-                        <Text style={[styles.cardMeta, styles.cardMetaInline]} numberOfLines={1}>
-                          {item.genre || 'Action'}
-                        </Text>
-                      </View>
-
-                      {/* Tags Row */}
-                      <View style={styles.cardTagsRow}>
-                        <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
-                          <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
-                            <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label}
-                          </Text>
-                        </View>
-
-                        <View style={styles.cardTag}>
-                          <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
-                            <Decorative>⏱ </Decorative>~{sessionTime} session
-                          </Text>
-                        </View>
-
-                        <View style={styles.cardTag}>
-                          <Text style={[styles.cardTagText, { color: colors.warning }]}>
-                            ⌛ {totalCompletion}
-                          </Text>
-                        </View>
-
-                        {platformsList.map((p) => (
-                          <View key={p.label} style={styles.cardTag}>
-                            <Text style={styles.cardTagText}>
-                              <Decorative>{p.icon} </Decorative>{p.label}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-
-                      {/* Details + Library Actions */}
-                      <View style={styles.cardActionsRow}>
-                        <Pressable
-                          accessibilityLabel={`View details for ${item.title}`}
-                          accessibilityRole="button"
-                          style={({ hovered }: any) => [
-                            styles.cardDetailsBtn,
-                            hovered && styles.cardDetailsBtnHover,
-                          ]}
-                          onPress={(e: any) => {
-                            e?.stopPropagation?.();
-                            handleOpenDetails(item);
-                          }}
-                        >
-                          <Text style={styles.cardDetailsBtnText}>Details</Text>
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityLabel={isSaved ? `Remove ${item.title} from library` : `Add ${item.title} to library`}
-                          accessibilityRole="button"
-                          style={({ hovered }: any) => [
-                            styles.cardLibraryBtn,
-                            isSaved
-                              ? styles.cardLibraryBtnSaved
-                              : styles.cardLibraryBtnUnsaved,
-                            hovered &&
-                              (isSaved
-                                ? styles.cardLibraryBtnSavedHover
-                                : styles.cardLibraryBtnUnsavedHover),
-                          ]}
-                          disabled={isToggling}
-                          onPress={(e: any) => {
-                            e?.stopPropagation?.();
-                            handleToggleLibrary(item);
-                          }}
-                        >
-                          {isToggling ? (
-                            <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.white} />
-                          ) : (
-                            <Text
-                              style={[
-                                styles.cardLibraryBtnText,
-                                isSaved && styles.cardLibraryBtnSavedText,
-                              ]}
-                            >
-                              {isSaved ? 'Remove' : '+ Library'}
-                            </Text>
-                          )}
-                        </Pressable>
-                      </View>
-                    </Pressable>
+                  <View style={[styles.cardWrapper, { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` }]}>
+                    <GameCard
+                      game={normalizeToGameCard(item)}
+                      coverAspectRatio={4 / 3}
+                      isSaved={isSaved}
+                      isSaving={togglingIds.has(extId)}
+                      onPressDetails={() => handleOpenDetails(item)}
+                      onToggleLibrary={() => handleToggleLibrary(item)}
+                    />
                   </View>
                 );
               }}
@@ -1199,146 +1035,41 @@ export default function CatalogScreen({
           </View>
         </View>
 
-        {/* Details Modal */}
-        {selectedGame && (() => {
-          const score = selectedGame.rawg_rating ?? selectedGame.rating;
-          const diffInfo = getDifficultyBadge(selectedGame.difficulty);
-          const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
-          const totalCompletion = formatPlaytime(selectedGame.playtime);
-
-          return (
-            <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
-              <View style={styles.modalBackdrop}>
-                <View style={styles.modalContent}>
-                  <View style={styles.modalHeaderRow}>
-                    <Text accessibilityRole="header" style={styles.modalTitle} numberOfLines={1}>
-                      {selectedGame.title}
-                    </Text>
-                    <HoverTouchable
-                      accessibilityLabel="Close"
-                      onPress={() => setSelectedGame(null)}
-                      style={styles.modalCloseBtn}
-                      hoverStyle={styles.modalCloseBtnHover}
-                    >
-                      <Text style={styles.modalCloseText}>✕</Text>
-                    </HoverTouchable>
-                  </View>
-
-                  <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-                    {selectedGame.cover_image_url ? (
-                      <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
-                    ) : null}
-
-                    {modalLoading ? (
-                      <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 8 }} />
-                    ) : null}
-
-                    {/* Community Score & Difficulty Pill Row */}
-                    <View style={styles.modalScoreDiffRow}>
-                      {typeof score === 'number' && score > 0 ? (
-                        <View style={styles.modalRatingRow}>
-                          <Text style={styles.modalRatingText}>
-                            ★ {Number(score).toFixed(1)} / 5
-                          </Text>
-                          <Text style={styles.modalRatingSource}>Community Score</Text>
-                        </View>
-                      ) : null}
-
-                      <View style={[styles.modalDiffPill, { backgroundColor: diffInfo.bg }]}>
-                        <Text style={[styles.modalDiffText, { color: diffInfo.color }]}>
-                          <Decorative>{diffInfo.icon} </Decorative>{diffInfo.label} Difficulty
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Time Commitment Section */}
-                    <Text style={styles.modalSectionLabel}>Time Commitment</Text>
-                    <View style={styles.modalTimeCommitmentRow}>
-                      <View style={styles.modalTimeBox}>
-                        <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
-                        <Text style={styles.modalTimeBoxValue}><Decorative>⏱ </Decorative>~{sessionTime}</Text>
-                        <Text style={styles.modalTimeBoxSub}>Typical play sitting</Text>
-                      </View>
-                      <View style={styles.modalTimeBox}>
-                        <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
-                        <Text style={styles.modalTimeBoxValue}>⌛ {totalCompletion}</Text>
-                        <Text style={styles.modalTimeBoxSub}>Main storyline</Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.modalSectionLabel}>Genres</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.genre || 'Action'}</Text>
-
-                    <Text style={styles.modalSectionLabel}>Platforms</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.platforms || 'Multiplatform'}</Text>
-
-                    {selectedGame.description ? (
-                      <>
-                        <Text style={styles.modalSectionLabel}>Overview</Text>
-                        <Text style={styles.modalBodyText}>{selectedGame.description}</Text>
-                      </>
-                    ) : null}
-
-                    {authToken ? (
-                      <>
-                        <Text style={styles.modalSectionLabel}>Set Library Status</Text>
-                        <View style={styles.statusPillGroup}>
-                          {STATUS_OPTIONS.map((opt) => {
-                            const isSelected = savedStatus === opt.value;
-                            return (
-                              <HoverTouchable
-                                accessibilityRole="radio"
-                                accessibilityState={{ checked: isSelected }}
-                                accessibilityLabel={opt.label}
-                                key={opt.value}
-                                style={[styles.statusPill, isSelected && styles.statusPillSelected]}
-                                hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
-                                onPress={() => handleSaveToLibrary(opt.value)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.statusPillText,
-                                    isSelected && styles.statusPillTextSelected,
-                                  ]}
-                                >
-                                  {isSelected ? `✓ ${opt.label}` : opt.label}
-                                </Text>
-                              </HoverTouchable>
-                            );
-                          })}
-                        </View>
-
-                        {savedStatus && (
-                          <HoverTouchable
-                            accessibilityLabel="Remove from Library"
-                            style={styles.removeBtn}
-                            onPress={handleRemoveFromLibrary}
-                            hoverStyle={styles.removeBtnHover}
-                          >
-                            <Text style={styles.removeBtnText}>🗑 Remove from Library</Text>
-                          </HoverTouchable>
-                        )}
-                      </>
-                    ) : (
-                      <HoverTouchable
-                        accessibilityLabel="Sign in to add to library"
-                        style={styles.guestStatusPrompt}
-                        onPress={() => {
-                          setSelectedGame(null);
-                          onRequireAuth?.();
-                        }}
-                      >
-                        <Text style={styles.guestPromptText}>
-                          🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
-                        </Text>
-                      </HoverTouchable>
-                    )}
-                  </ScrollView>
-                </View>
-              </View>
-            </Modal>
-          );
-        })()}
+        {/* Shared game details popup */}
+        <GameDetailsModal
+          game={selectedGame ? normalizeToGameCard(selectedGame) : null}
+          loading={modalLoading}
+          onClose={() => setSelectedGame(null)}
+        >
+          {authToken ? (
+            <>
+              <DetailsSectionLabel>Library Status</DetailsSectionLabel>
+              <StatusPicker
+                options={LIBRARY_STATUS_OPTIONS}
+                value={savedStatus}
+                onChange={(status) => handleSaveToLibrary(status as LibraryStatus)}
+              />
+              {savedStatus ? (
+                <DetailsActionButton
+                  tone="danger"
+                  label="🗑 Remove from Library"
+                  accessibilityLabel="Remove from Library"
+                  onPress={handleRemoveFromLibrary}
+                />
+              ) : null}
+            </>
+          ) : (
+            <DetailsActionButton
+              tone="neutral"
+              label="🔒 Sign in to add to library"
+              accessibilityLabel="Sign in to add to library"
+              onPress={() => {
+                setSelectedGame(null);
+                onRequireAuth?.();
+              }}
+            />
+          )}
+        </GameDetailsModal>
       </View>
     </SafeAreaView>
   );
@@ -1357,7 +1088,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.surface,
     backgroundColor: colors.sidebarBackground,
   },
-  backButton: { padding: 4 },
+  backButton: { padding: 4, minHeight: TOUCH_TARGET, justifyContent: 'center', minWidth: TOUCH_TARGET },
   backButtonText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
   pageTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: 'bold' },
 
@@ -1404,6 +1135,8 @@ const styles = StyleSheet.create({
   },
   drawerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   drawerDoneBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -1422,13 +1155,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     letterSpacing: 0.8,
   },
-  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4 },
+  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4, minHeight: TOUCH_TARGET, justifyContent: 'center' },
   navItemActive: { backgroundColor: colors.surface },
   navText: { color: colors.textMuted, fontSize: 13, fontWeight: '500' },
   navTextActive: { color: colors.textPrimary, fontWeight: 'bold' },
 
   pillStack: { gap: 4, marginBottom: 6 },
   smallPill: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 6,
@@ -1442,6 +1177,8 @@ const styles = StyleSheet.create({
 
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 8 },
   smallChip: {
+    minHeight: 36,
+    justifyContent: 'center',
     paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: 6,
@@ -1455,6 +1192,8 @@ const styles = StyleSheet.create({
 
   genreListScroll: { gap: 2 },
   genreItem: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 6,
@@ -1466,7 +1205,7 @@ const styles = StyleSheet.create({
   genreItemActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
   genreText: { color: colors.textMuted, fontSize: 12 },
   genreTextActive: { color: colors.badgeText, fontWeight: 'bold' },
-  backBtn: { marginTop: 14, paddingVertical: 8 },
+  backBtn: { marginTop: 14, paddingVertical: 8, minHeight: TOUCH_TARGET, justifyContent: 'center' },
   backBtnText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
 
   mainPane: { flex: 1, padding: 18, height: '100%', overflow: 'hidden' },
@@ -1477,6 +1216,9 @@ const styles = StyleSheet.create({
   searchBarRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
   searchBarRowCompact: { alignItems: 'stretch' },
   hamburgerBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    minWidth: TOUCH_TARGET,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1497,6 +1239,8 @@ const styles = StyleSheet.create({
   hamburgerText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
 
   searchInputWrap: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1514,6 +1258,8 @@ const styles = StyleSheet.create({
   },
   clearSearchIcon: { color: colors.textSubtle, fontSize: 14, padding: 4 },
   searchBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 9,
@@ -1522,6 +1268,8 @@ const styles = StyleSheet.create({
   } as any,
   searchBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
   resetBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -1536,6 +1284,8 @@ const styles = StyleSheet.create({
   filterTogglesScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 10 },
   filterTogglesScrollContent: { flexDirection: 'row', gap: 8 },
   togglePill: {
+    minHeight: 36,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1570,95 +1320,6 @@ const styles = StyleSheet.create({
 
   cardWrapper: { padding: 4 },
 
-  gameCard: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 8,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: '180ms',
-  } as any,
-  gameCardHover: {
-    borderColor: colors.linkText,
-    transform: [{ translateY: -3 }],
-    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
-  } as any,
-
-  // Catalog art is mostly portrait box covers. A 4:3 frame keeps it large, and the
-  // frame scales with the card instead of a fixed 115px height that cropped it.
-  cardCover: {
-    width: '100%',
-    aspectRatio: 4 / 3,
-    borderRadius: 6,
-    backgroundColor: colors.surfaceModal,
-  },
-  placeholderCover: { justifyContent: 'center', alignItems: 'center' },
-  cardTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold', marginTop: 6 },
-  cardMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
-  cardMetaInline: { marginTop: 0, flexShrink: 1 },
-  cardRatingBadge: {
-    backgroundColor: colors.primarySubtle,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  cardRatingText: { color: colors.ratingYellow, fontSize: 10, fontWeight: 'bold' },
-  cardMeta: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
-
-  cardTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6, alignItems: 'center' },
-  cardTag: {
-    backgroundColor: colors.surfaceModal,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  cardTagText: { fontSize: 9, fontWeight: '600', color: colors.textBody },
-
-  cardActionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  cardDetailsBtn: {
-    flex: 1,
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  cardDetailsBtnHover: {
-    backgroundColor: colors.border,
-    borderColor: colors.linkText,
-  } as any,
-  cardDetailsBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
-  cardLibraryBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  cardLibraryBtnUnsaved: { backgroundColor: colors.primary },
-  cardLibraryBtnUnsavedHover: { backgroundColor: colors.primaryHover } as any,
-  cardLibraryBtnSaved: {
-    backgroundColor: colors.dangerBg,
-    borderWidth: 1,
-    borderColor: colors.danger,
-  },
-  cardLibraryBtnSavedHover: { backgroundColor: colors.dangerBgHover } as any,
-  cardLibraryBtnText: { color: colors.white, fontSize: 11, fontWeight: '700' },
-  cardLibraryBtnSavedText: { color: colors.dangerText },
-
   centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 40 },
   loadingText: { color: colors.textMuted, marginTop: 12, fontSize: 13 },
   emptyTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
@@ -1673,6 +1334,8 @@ const styles = StyleSheet.create({
   },
   errorText: { color: colors.danger, marginBottom: 10 },
   retryBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -1693,6 +1356,8 @@ const styles = StyleSheet.create({
   // (FAB_CLEARANCE) keeps the row clear of the floating Vector button.
   paginationRowCompact: { flexWrap: 'wrap', gap: 10 },
   pageBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -1717,134 +1382,6 @@ const styles = StyleSheet.create({
     boxShadow: '0 4px 12px rgba(99, 102, 241, 0.45)',
   } as any,
   retryBtnHover: { backgroundColor: colors.primaryHover } as any,
-  removeBtnHover: { backgroundColor: colors.dangerBgHover } as any,
-  clearSearchBtn: { borderRadius: 10 },
+  clearSearchBtn: { borderRadius: 10, minHeight: 36, justifyContent: 'center', minWidth: 36, alignItems: 'center' },
   clearSearchBtnHover: { backgroundColor: colors.surfaceHover } as any,
-  modalCloseBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] } as any,
-
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlayModal,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    width: '100%',
-    maxWidth: 450,
-    backgroundColor: colors.surfaceModal,
-    borderRadius: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
-
-  modalScoreDiffRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  modalRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  modalRatingText: { color: colors.ratingYellow, fontWeight: 'bold', fontSize: 14 },
-  modalRatingSource: { color: colors.textMuted, fontSize: 12 },
-
-  modalDiffPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalDiffText: { fontSize: 11, fontWeight: '700' },
-
-  modalSectionLabel: {
-    color: colors.linkText,
-    fontSize: 11,
-    fontWeight: 'bold',
-    marginTop: 10,
-    marginBottom: 4,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
-
-  modalTimeCommitmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 6,
-  },
-  modalTimeBox: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    padding: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalTimeBoxLabel: {
-    color: colors.textSubtle,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  modalTimeBoxValue: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: 'bold',
-    marginTop: 2,
-  },
-  modalTimeBoxSub: {
-    color: colors.textMuted,
-    fontSize: 10,
-    marginTop: 2,
-  },
-
-  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  statusPill: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
-  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white },
-  removeBtn: {
-    marginTop: 12,
-    backgroundColor: colors.dangerBg,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  removeBtnText: { color: colors.dangerText, fontWeight: 'bold', fontSize: 12 },
-  guestStatusPrompt: {
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 14,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

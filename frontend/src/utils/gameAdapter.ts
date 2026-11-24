@@ -1,4 +1,5 @@
-import { CatalogGameCardItem } from '../types/schema';
+import { CatalogGameCardItem, GameDifficulty, LibraryStatus } from '../types/schema';
+import type { GameRecommendation } from '../types/chat';
 
 const dedupe = (list: string[]): string[] => {
   const seen = new Set<string>();
@@ -77,5 +78,85 @@ export function normalizeToGameCard(raw: any): CatalogGameCardItem {
     rating: raw.in_library ? userScore : rawgScore,
     rawg_rating: rawgScore,
     user_rating: userScore,
+    session_length: raw.session_length ?? null,
+    rank_position: raw.rank_position ?? null,
+    recommended_at: raw.recommended_at ?? raw.recommendedAt ?? null,
+  };
+}
+
+const splitList = (value?: string | null): string[] =>
+  dedupe((value || '').split(',').map((s) => s.trim()).filter(Boolean));
+
+const positive = (value: unknown): number | null => {
+  const n = Number(value);
+  return value != null && Number.isFinite(n) && n > 0 ? n : null;
+};
+
+const asDifficulty = (value?: string | null): GameDifficulty | null => {
+  const match = (['Easy', 'Medium', 'Hard', 'Variable'] as const).find(
+    (d) => d.toLowerCase() === String(value || '').trim().toLowerCase()
+  );
+  return match ?? null;
+};
+
+/** A row from GET /api/library. `rating` there is the user's own rating, not the community score. */
+export interface LibraryEntryLike {
+  game_id: number;
+  external_api_id: string;
+  api_source?: 'igdb' | 'rawg';
+  title: string;
+  description?: string;
+  cover_image_url?: string;
+  genres?: string;
+  platforms?: string;
+  playtime?: number;
+  difficulty?: string | null;
+  status: LibraryStatus;
+  rating?: number | null;
+  user_rating?: number | null;
+  rawg_rating?: number | null;
+}
+
+export function fromLibraryEntry(g: LibraryEntryLike): CatalogGameCardItem {
+  const userScore = positive(g.rating ?? g.user_rating);
+  return {
+    id: g.game_id,
+    game_id: g.game_id,
+    external_api_id: g.external_api_id,
+    api_source: g.api_source,
+    title: g.title,
+    description: g.description,
+    cover_image_url: g.cover_image_url || null,
+    genres: splitList(g.genres),
+    platforms: splitList(g.platforms),
+    playtime: g.playtime ?? null,
+    difficulty: asDifficulty(g.difficulty),
+    in_library: true,
+    library_status: g.status,
+    rating: userScore,
+    rawg_rating: positive(g.rawg_rating),
+    user_rating: userScore,
+  };
+}
+
+/** A pick from Vector (live chat or a saved conversation). */
+export function fromRecommendation(rec: GameRecommendation): CatalogGameCardItem {
+  return {
+    id: rec.external_api_id || rec.gameId || rec.title,
+    game_id: rec.gameId ?? undefined,
+    external_api_id: rec.external_api_id || undefined,
+    api_source: rec.api_source,
+    title: rec.title,
+    description: rec.description,
+    cover_image_url: rec.coverUrl || null,
+    genres: splitList(rec.genre),
+    platforms: dedupe(rec.platforms || []),
+    playtime: rec.playtime ?? null,
+    difficulty: asDifficulty(rec.difficulty),
+    rating: positive(rec.rating),
+    rawg_rating: positive(rec.rating),
+    match_reason: rec.matchRationale || undefined,
+    session_length: rec.sessionLength,
+    rank_position: rec.rankPosition ?? null,
   };
 }
