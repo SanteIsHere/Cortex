@@ -496,7 +496,7 @@ export default function ChatModal({
           saveable ? (isSaved ? 'Remove from Library' : 'Save to Library') : 'Save unavailable: no RAWG identifier'
         }
         onToggleLibrary={() => handleSaveToggle(rec)}
-        style={[styles.recommendationCard, wideLayout && styles.recommendationCardFullScreen]}
+        style={wideLayout ? styles.recommendationCardFullScreen : undefined}
       />
     );
   };
@@ -1270,8 +1270,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 12,
   },
-  // Glow and layout come from the shared GameCard; cards keep their natural height in the bubble
-  recommendationCard: { flex: 0 },
   recommendationCardFullScreen: { width: '48%', minWidth: 280 },
   filterSection: { borderTopWidth: 1, borderTopColor: colors.surface, paddingVertical: 6, backgroundColor: colors.sidebarBackground },
   filterList: { paddingHorizontal: 12, gap: 6 },

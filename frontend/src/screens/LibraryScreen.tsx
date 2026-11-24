@@ -385,7 +385,6 @@ const handleSaveReview = async () => {
                           icon: c.icon,
                         }))}
                         onMoveStatus={(status) => handleUpdateStatus(game.game_id, status as LibraryStatus)}
-                        style={styles.boardCard}
                       />
                     ))
                   )}
@@ -585,8 +584,6 @@ const styles = StyleSheet.create({
   } as any,
   ratingStar: { fontSize: 30, lineHeight: 34 },
   reviewErrorText: { color: colors.dangerText, fontSize: 12, marginBottom: 4 },
-  // Board cards keep their natural height inside the column's scroll view
-  boardCard: { flex: 0 },
 
   reviewInput: {
     backgroundColor: colors.surface,

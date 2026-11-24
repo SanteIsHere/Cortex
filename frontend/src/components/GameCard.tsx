@@ -409,7 +409,9 @@ export function formatPlaytime(hours?: number | null): string {
 
 const styles = StyleSheet.create({
   card: {
-    flex: 1,
+    // flexGrow (not flex: 1) so the card fills a grid cell or carousel slot but keeps its
+    // natural height in vertical lists; flex: 1 sets a 0% basis that collapses it on web.
+    flexGrow: 1,
     backgroundColor: colors.surface,
     borderRadius: 12,
     borderWidth: 1,
@@ -438,8 +440,8 @@ const styles = StyleSheet.create({
   } as any,
   cover: { width: '100%', backgroundColor: colors.surfaceModal },
   coverPlaceholder: { justifyContent: 'center', alignItems: 'center' },
-  // flex: 1 + the actions row's marginTop: 'auto' keeps buttons aligned across a grid row
-  body: { flex: 1, padding: 10, gap: 6 },
+  // flexGrow + the actions row's marginTop: 'auto' keeps buttons aligned across a grid row
+  body: { flexGrow: 1, padding: 10, gap: 6 },
   title: { color: colors.textPrimary, fontSize: 14, fontWeight: 'bold' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rankBadge: {
