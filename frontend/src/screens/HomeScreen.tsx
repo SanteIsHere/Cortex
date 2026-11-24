@@ -809,8 +809,11 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    rowGap: 12,
+    columnGap: 12,
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 16,
@@ -819,7 +822,14 @@ const styles = StyleSheet.create({
   },
   subGreeting: { color: colors.textMuted, fontSize: 13 },
   greeting: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
-  headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // Wraps below the greeting (and onto extra rows) when the screen is too narrow
+  headerActionGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    flexShrink: 1,
+    alignItems: 'center',
+    gap: 10,
+  },
 
   adminNavPill: {
     backgroundColor: colors.primarySubtle,

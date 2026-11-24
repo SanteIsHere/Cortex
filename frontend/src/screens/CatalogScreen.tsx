@@ -50,6 +50,21 @@ function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: Hove
   );
 }
 
+// Horizontally scrollable on narrow screens so the filter pills take one row.
+function ToggleRow({ compact, children }: { compact: boolean; children: React.ReactNode }) {
+  if (!compact) return <View style={styles.filterTogglesRow}>{children}</View>;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.filterTogglesScroll}
+      contentContainerStyle={styles.filterTogglesScrollContent}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 export type LibraryStatus = 'backlog' | 'playing' | 'completed' | 'dropped';
 
 interface CatalogGame {
@@ -226,6 +241,9 @@ function matchesPlatformFilter(platformStr: string = '', filter: string): boolea
 // small enough to fit 5-6 cards per row on a desktop screen.
 const CATALOG_CARD_TARGET_WIDTH = 280;
 
+// Below this width the filter sidebar becomes a slide-over drawer instead of a column.
+const COMPACT_CATALOG_WIDTH = 768;
+
 export default function CatalogScreen({
   authToken,
   onNavigateBack,
@@ -234,12 +252,15 @@ export default function CatalogScreen({
   onRequireAuth,
 }: CatalogScreenProps) {
   const [games, setGames] = useState<CatalogGame[]>([]);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  // Filters start hidden; the "Filters" button opens them.
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
 
   // Fit as many columns as the screen allows so cards stay close to the Home screen's
   // card size (~220px) instead of stretching across 3-4 fixed columns.
   const { width: windowWidth } = useWindowDimensions();
-  const sidebarWidth = isSidebarOpen ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
+  const isCompact = windowWidth < COMPACT_CATALOG_WIDTH;
+  // On compact screens the sidebar overlays the grid, so it takes no width from it.
+  const sidebarWidth = isSidebarOpen && !isCompact ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
   const gridWidth = windowWidth - sidebarWidth - 32;
   const numColumns = Platform.OS === 'web' ? Math.max(2, Math.floor(gridWidth / CATALOG_CARD_TARGET_WIDTH)) : 2;
 
@@ -596,6 +617,29 @@ export default function CatalogScreen({
     }
   };
 
+  const searchField = (
+    <View style={styles.searchInputWrap}>
+      <TextInput
+        style={styles.searchInput}
+        placeholder="Search games..."
+        placeholderTextColor={colors.textSubtle}
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        onSubmitEditing={handleSearchSubmit}
+        returnKeyType="search"
+      />
+      {searchQuery.length > 0 && (
+        <HoverTouchable
+          onPress={() => setSearchQuery('')}
+          style={styles.clearSearchBtn}
+          hoverStyle={styles.clearSearchBtnHover}
+        >
+          <Text style={styles.clearSearchIcon}>✕</Text>
+        </HoverTouchable>
+      )}
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
@@ -614,10 +658,28 @@ export default function CatalogScreen({
 
         <View style={styles.contentLayout}>
           {/* Constrained 18% Left Sidebar */}
+          {isSidebarOpen && isCompact && (
+            <Pressable
+              style={styles.drawerBackdrop}
+              onPress={() => setIsSidebarOpen(false)}
+              accessibilityLabel="Close filters"
+            />
+          )}
           {isSidebarOpen && (
-            <View style={styles.sidebarContainer}>
+            <View style={[styles.sidebarContainer, isCompact && styles.sidebarDrawer]}>
               <ScrollView style={styles.sidebarScroll} showsVerticalScrollIndicator={false}>
-                <Text style={styles.brandTitle}>The Cortex</Text>
+                <View style={styles.sidebarTitleRow}>
+                  <Text style={styles.brandTitle}>{isCompact ? 'Filters' : 'The Cortex'}</Text>
+                  {isCompact && (
+                    <HoverTouchable
+                      style={styles.drawerDoneBtn}
+                      onPress={() => setIsSidebarOpen(false)}
+                      accessibilityLabel="Close filters"
+                    >
+                      <Text style={styles.drawerDoneText}>Done</Text>
+                    </HoverTouchable>
+                  )}
+                </View>
 
                 <Text style={styles.navHeading}>DISCOVER</Text>
                 <HoverTouchable
@@ -774,9 +836,12 @@ export default function CatalogScreen({
           )}
 
           {/* Main Content Pane */}
-          <View style={styles.mainPane}>
-            <Text style={styles.mainHeading}>Discover Games</Text>
+          <View style={[styles.mainPane, isCompact && styles.mainPaneCompact]}>
+            <Text style={[styles.mainHeading, isCompact && styles.mainHeadingCompact]}>Discover Games</Text>
             <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
+
+            {/* On compact screens the search field gets its own full-width row */}
+            {isCompact && <View style={styles.compactSearchRow}>{searchField}</View>}
 
             {/* Search Bar Row with Hamburger Toggle */}
             <View style={styles.searchBarRow}>
@@ -791,29 +856,10 @@ export default function CatalogScreen({
                 <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
               </HoverTouchable>
 
-              <View style={styles.searchInputWrap}>
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search games..."
-                  placeholderTextColor={colors.textSubtle}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onSubmitEditing={handleSearchSubmit}
-                  returnKeyType="search"
-                />
-                {searchQuery.length > 0 && (
-                  <HoverTouchable
-                    onPress={() => setSearchQuery('')}
-                    style={styles.clearSearchBtn}
-                    hoverStyle={styles.clearSearchBtnHover}
-                  >
-                    <Text style={styles.clearSearchIcon}>✕</Text>
-                  </HoverTouchable>
-                )}
-              </View>
+              {!isCompact && searchField}
 
               <HoverTouchable
-                style={styles.searchBtn}
+                style={[styles.searchBtn, isCompact && styles.searchBtnCompact]}
                 onPress={handleSearchSubmit}
                 hoverStyle={styles.searchBtnHover}
               >
@@ -826,7 +872,7 @@ export default function CatalogScreen({
             </View>
 
             {/* Content Filters (SFW, Official, Playtimes) */}
-            <View style={styles.filterTogglesRow}>
+            <ToggleRow compact={isCompact}>
               <HoverTouchable
                 style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
                 hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
@@ -871,7 +917,7 @@ export default function CatalogScreen({
                   </HoverTouchable>
                 );
               })}
-            </View>
+            </ToggleRow>
 
             {/* Active Header Title */}
             <View style={styles.resultsHeaderRow}>
@@ -1056,7 +1102,7 @@ export default function CatalogScreen({
             )}
 
             {/* Pagination Controls */}
-            <View style={styles.paginationRow}>
+            <View style={[styles.paginationRow, isCompact && styles.paginationRowCompact]}>
               <HoverTouchable
                 style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
                 disabled={!hasPrev || currentPage === 1 || isLoading}
@@ -1247,11 +1293,46 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: colors.surface,
   },
+  // Compact: slide-over drawer above the grid
+  sidebarDrawer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '85%',
+    minWidth: 0,
+    maxWidth: 320,
+    zIndex: 20,
+    elevation: 12,
+  },
+  drawerBackdrop: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    zIndex: 10,
+    elevation: 11,
+  },
+  sidebarTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  drawerDoneBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+  },
+  drawerDoneText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   sidebarScroll: {
     flex: 1,
     padding: 14,
   },
-  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold', marginBottom: 18 },
+  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold' },
   navHeading: {
     color: colors.textSubtle,
     fontSize: 10,
@@ -1307,7 +1388,10 @@ const styles = StyleSheet.create({
   backBtnText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
 
   mainPane: { flex: 1, padding: 18, height: '100%', overflow: 'hidden' },
+  mainPaneCompact: { padding: 14 },
   mainHeading: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
+  mainHeadingCompact: { fontSize: 22 },
+  compactSearchRow: { flexDirection: 'row', marginBottom: 8 },
   mainSub: { color: colors.textMuted, fontSize: 13, marginTop: 2, marginBottom: 14 },
 
   searchBarRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
@@ -1354,6 +1438,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     cursor: 'pointer',
   } as any,
+  searchBtnCompact: { flex: 1, alignItems: 'center' },
   searchBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
   resetBtn: {
     backgroundColor: colors.surface,
@@ -1367,6 +1452,8 @@ const styles = StyleSheet.create({
   resetBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
 
   filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  filterTogglesScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
+  filterTogglesScrollContent: { flexDirection: 'row', gap: 8 },
   togglePill: {
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
@@ -1526,6 +1613,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.surface,
   },
+  // Keeps the buttons clear of the floating Vector chat button
+  paginationRowCompact: { justifyContent: 'flex-start', gap: 10, paddingRight: 72 },
   pageBtn: {
     backgroundColor: colors.surface,
     paddingHorizontal: 14,

@@ -11,6 +11,7 @@ import {
   Modal,
   ScrollView,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
@@ -52,6 +53,9 @@ interface LibraryScreenProps {
   onNavigateBack: () => void;
   initialMockGames?: LibraryGame[];
 }
+
+// Below this width the board shows one column at a time with tabs to switch.
+const COMPACT_BOARD_WIDTH = 768;
 
 const COLUMNS: { key: LibraryStatus; title: string; color: string; icon: string }[] = [
   { key: 'backlog', title: 'Backlog', color: colors.linkText, icon: '📥' },
@@ -308,6 +312,11 @@ const handleSaveReview = async () => {
 };
 
 
+  const { width: windowWidth } = useWindowDimensions();
+  const isCompact = windowWidth < COMPACT_BOARD_WIDTH;
+  const [activeColumn, setActiveColumn] = useState<LibraryStatus>('backlog');
+  const visibleColumns = isCompact ? COLUMNS.filter((c) => c.key === activeColumn) : COLUMNS;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
@@ -334,12 +343,34 @@ const handleSaveReview = async () => {
       {isLoading ? (
         <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
-        <View style={styles.kanbanBoardContainer}>
-          {COLUMNS.map((col) => {
+        <>
+        {isCompact && (
+          <View style={styles.columnTabs}>
+            {COLUMNS.map((col) => {
+              const isActive = col.key === activeColumn;
+              const count = games.filter((g) => g.status === col.key).length;
+              return (
+                <Pressable
+                  key={col.key}
+                  style={[styles.columnTab, isActive && { borderColor: col.color, backgroundColor: col.color + '25' }]}
+                  onPress={() => setActiveColumn(col.key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                  accessibilityLabel={`${col.title}, ${count} games`}
+                >
+                  <Text style={styles.columnTabIcon}>{col.icon}</Text>
+                  <Text style={[styles.columnTabCount, { color: col.color }]}>{count}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+        <View style={[styles.kanbanBoardContainer, isCompact && styles.kanbanBoardCompact]}>
+          {visibleColumns.map((col) => {
             const colGames = games.filter((g) => g.status === col.key);
 
             return (
-              <View key={col.key} style={styles.kanbanColumn}>
+              <View key={col.key} style={[styles.kanbanColumn, isCompact && styles.kanbanColumnCompact]}>
                 <View style={styles.columnHeader}>
                   <View style={styles.columnTitleRow}>
                     <Text style={styles.columnIcon}>{col.icon}</Text>
@@ -514,6 +545,7 @@ const handleSaveReview = async () => {
             );
           })}
         </View>
+        </>
       )}
 
       {selectedGame && (() => {
@@ -760,6 +792,29 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 14,
   },
+  kanbanBoardCompact: { paddingTop: 0 },
+  kanbanColumnCompact: { width: '100%' },
+  columnTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+  },
+  columnTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.sidebarBackground,
+  },
+  columnTabIcon: { fontSize: 16 },
+  columnTabCount: { fontSize: 13, fontWeight: '800' },
   kanbanColumn: {
     flex: 1,
     width: '25%',
