@@ -671,13 +671,18 @@ export default function CatalogScreen({
                 <View style={styles.sidebarTitleRow}>
                   <Text style={styles.brandTitle}>{isCompact ? 'Filters' : 'The Cortex'}</Text>
                   {isCompact && (
-                    <HoverTouchable
-                      style={styles.drawerDoneBtn}
-                      onPress={() => setIsSidebarOpen(false)}
-                      accessibilityLabel="Close filters"
-                    >
-                      <Text style={styles.drawerDoneText}>Done</Text>
-                    </HoverTouchable>
+                    <View style={styles.drawerActions}>
+                      <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+                        <Text style={styles.resetBtnText}>Reset</Text>
+                      </HoverTouchable>
+                      <HoverTouchable
+                        style={styles.drawerDoneBtn}
+                        onPress={() => setIsSidebarOpen(false)}
+                        accessibilityLabel="Close filters"
+                      >
+                        <Text style={styles.drawerDoneText}>Done</Text>
+                      </HoverTouchable>
+                    </View>
                   )}
                 </View>
 
@@ -837,14 +842,16 @@ export default function CatalogScreen({
 
           {/* Main Content Pane */}
           <View style={[styles.mainPane, isCompact && styles.mainPaneCompact]}>
-            <Text style={[styles.mainHeading, isCompact && styles.mainHeadingCompact]}>Discover Games</Text>
-            <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
-
-            {/* On compact screens the search field gets its own full-width row */}
-            {isCompact && <View style={styles.compactSearchRow}>{searchField}</View>}
+            {/* The top bar already says "Discovery Catalog", so phones skip this intro */}
+            {!isCompact && (
+              <>
+                <Text style={styles.mainHeading}>Discover Games</Text>
+                <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
+              </>
+            )}
 
             {/* Search Bar Row with Hamburger Toggle */}
-            <View style={styles.searchBarRow}>
+            <View style={[styles.searchBarRow, isCompact && styles.searchBarRowCompact]}>
               {/* Hamburger Sidebar Toggle */}
               <HoverTouchable
                 style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
@@ -852,23 +859,30 @@ export default function CatalogScreen({
                 onPress={() => setIsSidebarOpen((prev) => !prev)}
                 accessibilityLabel="Toggle sidebar filters"
               >
-                <Text style={styles.hamburgerIcon}>{isSidebarOpen ? '◀' : '☰'}</Text>
-                <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
+                <Text style={[styles.hamburgerIcon, isCompact && styles.hamburgerIconCompact]}>
+                  {isSidebarOpen ? '◀' : '☰'}
+                </Text>
+                {!isCompact && (
+                  <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
+                )}
               </HoverTouchable>
 
-              {!isCompact && searchField}
+              {searchField}
 
               <HoverTouchable
-                style={[styles.searchBtn, isCompact && styles.searchBtnCompact]}
+                style={styles.searchBtn}
                 onPress={handleSearchSubmit}
                 hoverStyle={styles.searchBtnHover}
               >
                 <Text style={styles.searchBtnText}>Search</Text>
               </HoverTouchable>
 
-              <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
-                <Text style={styles.resetBtnText}>Reset</Text>
-              </HoverTouchable>
+              {/* On phones, Reset lives in the filters drawer to keep this to one row */}
+              {!isCompact && (
+                <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+                  <Text style={styles.resetBtnText}>Reset</Text>
+                </HoverTouchable>
+              )}
             </View>
 
             {/* Content Filters (SFW, Official, Playtimes) */}
@@ -1321,6 +1335,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 18,
   },
+  drawerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   drawerDoneBtn: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1390,11 +1405,10 @@ const styles = StyleSheet.create({
   mainPane: { flex: 1, padding: 18, height: '100%', overflow: 'hidden' },
   mainPaneCompact: { padding: 14 },
   mainHeading: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
-  mainHeadingCompact: { fontSize: 22 },
-  compactSearchRow: { flexDirection: 'row', marginBottom: 8 },
   mainSub: { color: colors.textMuted, fontSize: 13, marginTop: 2, marginBottom: 14 },
 
   searchBarRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
+  searchBarRowCompact: { alignItems: 'stretch' },
   hamburgerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1412,6 +1426,7 @@ const styles = StyleSheet.create({
     borderColor: colors.primaryLight,
   },
   hamburgerIcon: { color: colors.textPrimary, fontSize: 12 },
+  hamburgerIconCompact: { fontSize: 15 },
   hamburgerText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
 
   searchInputWrap: {
@@ -1438,7 +1453,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     cursor: 'pointer',
   } as any,
-  searchBtnCompact: { flex: 1, alignItems: 'center' },
   searchBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
   resetBtn: {
     backgroundColor: colors.surface,
@@ -1452,7 +1466,7 @@ const styles = StyleSheet.create({
   resetBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
 
   filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
-  filterTogglesScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
+  filterTogglesScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 10 },
   filterTogglesScrollContent: { flexDirection: 'row', gap: 8 },
   togglePill: {
     backgroundColor: colors.surface,
