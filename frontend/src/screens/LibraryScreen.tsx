@@ -18,7 +18,7 @@ import GameDetailsModal, {
   DetailsSectionLabel,
   StatusPicker,
 } from '../components/GameDetailsModal';
-import { fromLibraryEntry } from '../utils/gameAdapter';
+import { detailsMatchGame, fromLibraryEntry } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
 import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
 import { useToast } from '../components/Toast';
@@ -127,6 +127,8 @@ export default function LibraryScreen({
       if (res.ok) {
         const fullDetails = await res.json();
         if (request !== detailsRequest.current) return;
+        // Wrong-provider lookups return another game; keep the card's own info instead
+        if (!detailsMatchGame(game.title, fullDetails)) return;
         setSelectedGame((prev) => {
           if (!prev) return null;
           return {

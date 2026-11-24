@@ -24,7 +24,7 @@ import GameDetailsModal, {
   LIBRARY_STATUS_OPTIONS,
   StatusPicker,
 } from '../components/GameDetailsModal';
-import { normalizeToGameCard } from '../utils/gameAdapter';
+import { detailsMatchGame, normalizeToGameCard } from '../utils/gameAdapter';
 import { API_BASE_URL } from '../services/apiConfig';
 
 /**
@@ -401,6 +401,8 @@ export default function CatalogScreen({
       if (res.ok) {
         const fullDetails = await res.json();
         if (request !== detailsRequest.current) return;
+        // Wrong-provider lookups return another game; keep the card's own info instead
+        if (!detailsMatchGame(gameSummary.title, fullDetails)) return;
         // prev is null if the user closed the modal while details were loading; keep it closed.
         setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : prev));
       }

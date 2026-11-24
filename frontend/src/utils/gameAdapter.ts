@@ -160,3 +160,37 @@ export function fromRecommendation(rec: GameRecommendation): CatalogGameCardItem
     rank_position: rec.rankPosition ?? null,
   };
 }
+
+// Keep in sync with backend/src/services/gameSourceRepair.ts (titlesMatch).
+const EDITION_WORDS = new Set([
+  'edition', 'goty', 'game', 'remastered', 'remaster', 'definitive', 'deluxe', 'complete',
+  'enhanced', 'director', 'directors', 'hd', 'ultimate', 'gold', 'premium', 'standard', 'special',
+  'collector', 'collectors', 'anniversary', 'legendary',
+]);
+
+const normalizeTitle = (title: string): string =>
+  title.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Same game? Ignores case/punctuation/accents and edition suffixes, but "Portal" is not "Portal 2". */
+export function titlesMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = normalizeTitle(a || '');
+  const y = normalizeTitle(b || '');
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [shorter, longer] = x.length <= y.length ? [x, y] : [y, x];
+  if (!longer.startsWith(`${shorter} `)) return false;
+  return EDITION_WORDS.has(longer.slice(shorter.length + 1).split(' ')[0]);
+}
+
+/**
+ * Safety net for the details popup: a /games/:id response for a different title means the id
+ * was looked up on the wrong provider (an IGDB id stored as RAWG). Use it only when it is the
+ * same game, so the popup never turns into another game.
+ */
+export function detailsMatchGame(cardTitle: string | null | undefined, details: { title?: string | null; name?: string | null } | null | undefined): boolean {
+  const fetchedTitle = details?.title ?? details?.name;
+  if (!fetchedTitle || !cardTitle) return true;
+  if (titlesMatch(cardTitle, fetchedTitle)) return true;
+  console.warn(`[details] Ignoring details for "${fetchedTitle}": the card is "${cardTitle}" (wrong api_source?)`);
+  return false;
+}

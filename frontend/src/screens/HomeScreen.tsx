@@ -18,7 +18,7 @@ import GameDetailsModal, {
 } from '../components/GameDetailsModal';
 import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
-import { normalizeToGameCard } from '../utils/gameAdapter';
+import { detailsMatchGame, normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
 import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
 import { API_BASE_URL } from '../services/apiConfig';
@@ -193,6 +193,8 @@ export default function HomeScreen({
       if (res.ok) {
         const fullDetails = await res.json();
         if (request !== detailsRequest.current) return;
+        // Wrong-provider lookups return another game; keep the card's own info instead
+        if (!detailsMatchGame(cardItem.title, fullDetails)) return;
         // prev is null if the user closed the modal while details were loading; keep it closed.
         setSelectedGame((prev: any) => prev && ({
           ...prev,
