@@ -6,8 +6,9 @@ import { DatabaseError } from '../database/errors';
 import { validate } from '../database/validation';
 import { retryRequestInput } from '../database/chatValidation';
 import type { ChatIdentity } from '../types/chat';
-export function createChatRouter(authenticate: RequestHandler, service: ReturnType<typeof chatService>) {
+export function createChatRouter(authenticate: RequestHandler, service: ReturnType<typeof chatService>, scope?: RequestHandler) {
   const router = Router();
+  if (scope) router.use(scope);
   router.use(authenticate);
   const handle = (operation: (req: AuthenticatedRequest, res: Response, identity: ChatIdentity) => Promise<void>): RequestHandler =>
     async (req: AuthenticatedRequest, res) => {

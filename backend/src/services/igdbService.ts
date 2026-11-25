@@ -1,3 +1,5 @@
+import {createIgdbTransport} from './igdbTransport';
+import {fenceVectorProvider} from './vectorProvider';
 // backend/src/services/igdbService.ts
 import {
   CatalogGame,
@@ -8,83 +10,7 @@ import {
 } from './rawgService';
 import { IGDB_STANDALONE_GAME_FILTER } from './gameTypeFilters';
 
-const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID;
-const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET;
-const IGDB_BASE_URL = 'https://api.igdb.com/v4';
-const IGDB_TIMEOUT_MS = 6000;
-
-let cachedToken: string | null = null;
-let tokenExpiresAt = 0;
-
-/**
- * Obtains or refreshes the Twitch OAuth Bearer token using Client Credentials
- */
-async function getTwitchAppToken(): Promise<string | null> {
-  if (!TWITCH_CLIENT_ID || !TWITCH_CLIENT_SECRET) {
-    return null;
-  }
-
-  // Reuse token if still valid (with 60-second safety buffer)
-  if (cachedToken && Date.now() < tokenExpiresAt - 60000) {
-    return cachedToken;
-  }
-
-  try {
-    const params = new URLSearchParams({
-      client_id: TWITCH_CLIENT_ID,
-      client_secret: TWITCH_CLIENT_SECRET,
-      grant_type: 'client_credentials',
-    });
-
-    const res = await fetch(`https://id.twitch.tv/oauth2/token?${params.toString()}`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
-    });
-
-    if (!res.ok) {
-      console.error('[IGDB Auth Error] Failed to obtain Twitch OAuth token:', res.status);
-      return null;
-    }
-
-    const data = (await res.json()) as { access_token: string; expires_in?: number };
-
-    cachedToken = data.access_token;
-
-    tokenExpiresAt = Date.now() + (data.expires_in || 3600) * 1000;
-
-    return cachedToken;
-  } catch (err) {
-    console.error('[IGDB Auth Exception]:', err);
-    return null;
-  }
-}
-
-/**
- * Executes an Apicalypse query against IGDB
- */
-async function queryIgdb(endpoint: string, queryBody: string): Promise<any[]> {
-  const token = await getTwitchAppToken();
-  if (!token || !TWITCH_CLIENT_ID) {
-    throw new Error('IGDB/Twitch credentials not configured or unreachable');
-  }
-
-  const res = await fetch(`${IGDB_BASE_URL}/${endpoint}`, {
-    method: 'POST',
-    headers: {
-      'Client-ID': TWITCH_CLIENT_ID,
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
-    body: queryBody,
-    signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
-  });
-
-  if (!res.ok) {
-    throw new Error(`IGDB request to /${endpoint} failed with HTTP ${res.status}`);
-  }
-
-  return (await res.json()) as any[];
-}
+const {queryIgdb}=createIgdbTransport({clientId:process.env.TWITCH_CLIENT_ID,clientSecret:process.env.TWITCH_CLIENT_SECRET});
 
 /**
  * Genre mapping from RAWG slugs to IGDB Genre IDs
@@ -129,7 +55,8 @@ async function fetchPlaytimeHours(ids: (string | number)[]): Promise<Map<string,
       if (row.game_id && hours > 0) hoursById.set(String(row.game_id), hours);
     }
   } catch (err) {
-    console.warn('[IGDB] Time-to-beat lookup failed; playtime will be unknown:', err);
+    fenceVectorProvider('igdb');
+    console.warn('[IGDB] Time-to-beat lookup failed; playtime will be unknown.');
   }
   return hoursById;
 }

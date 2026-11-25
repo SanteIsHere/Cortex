@@ -1,3 +1,4 @@
+import {providerJson} from './vectorProvider';
 // backend/src/services/rawgService.ts
 import { getGameDifficulty } from './difficultyService';
 
@@ -184,14 +185,7 @@ const getCatalogPage = async (
     params.set('exclude_additions', 'true');
   }
 
-  const response = await fetch(`${RAWG_BASE_URL}/games?${params}`, {
-    signal: AbortSignal.timeout(RAWG_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new Error(`RAWG API request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as RawgSearchResponse;
+  const data = await providerJson<RawgSearchResponse>('rawg', fetch, `${RAWG_BASE_URL}/games?${params}`, {}, RAWG_TIMEOUT_MS, status=>new Error(`RAWG API request failed with status ${status}`));
   let results = data.results || [];
 
   if (Array.isArray(results)) {
@@ -307,11 +301,7 @@ const browseGamesFromRawg = (
 
 const getGameDetailsFromRawg = async (gameId: string) => {
   const url = `${RAWG_BASE_URL}/games/${encodeURIComponent(gameId)}?key=${RAWG_API_KEY}`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(RAWG_TIMEOUT_MS) });
-  if (!response.ok) {
-    throw new Error(`RAWG API request failed with status ${response.status}`);
-  }
-  const game = (await response.json()) as any;
+  const game = await providerJson<any>('rawg', fetch, url, {}, RAWG_TIMEOUT_MS, status=>new Error(`RAWG API request failed with status ${status}`));
   const communityRating = typeof game.rating === 'number' && game.rating > 0 ? game.rating : null;
 
   return {
