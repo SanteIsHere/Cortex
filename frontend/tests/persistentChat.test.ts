@@ -285,8 +285,8 @@ test('uncertainty after retry preserves ID and never silently creates another re
 test('API rejects malformed, duplicate-role and mismatched-owner-conversation payloads safely', async () => {
   const bad = turn(); bad.messages[1].role = 'user';
   const unsafe = turn(); (unsafe.messages[1].recommendations[0] as any).description = { injected: true };
-  const tooMany = turn(); tooMany.messages[1].recommendations = [card, card, card, card];
-  const badRank = turn(); (badRank.messages[1].recommendations[0] as any).rankPosition = 7;
+  const tooMany = turn(); tooMany.messages[1].recommendations = Array.from({length:11},()=>card);
+  const badRank = turn(); (badRank.messages[1].recommendations[0] as any).rankPosition = 11;
   const legacy = turn(); (legacy.messages[1] as any).recommendation = card; delete (legacy.messages[1] as any).recommendations;
   for (const payload of [bad, unsafe, tooMany, badRank, legacy, turn('completed', id(90), 1, id(2))]) {
     const api = createChatApi('https://mock.invalid/api', async () => 'fake', (async () => new Response(JSON.stringify(payload))) as typeof fetch);
@@ -680,4 +680,51 @@ test('clear history calls DELETE /conversations', async () => {
     (async (url: string, init: RequestInit) => { requests.push({ url, method: init.method }); return new Response(null, { status: 200 }); }) as any);
   await api.removeAll(new AbortController().signal);
   assert.deepEqual(requests, [{ url: 'http://api.test/api/chat/conversations', method: 'DELETE' }]);
+});
+
+
+// V2 reliability: use the actual bounded API where timing matters, keeping upstream controller cases intact.
+import { ChatNetworkError } from '../src/services/vectorRequest';
+test('timed-out parsed send retains original recovery ID/title and cannot publish a late assistant',async()=>{
+ const requestClock=new Clock(),body=deferred<unknown>(),entered=deferred<void>();let original:SendChatInput|undefined;
+ const api=createChatApi('https://mock.invalid/api',async()=>'synthetic',(async(_url,init)=>{original=JSON.parse(String(init?.body));return {ok:true,status:200,json:()=>{entered.resolve();return body.promise;}} as Response;}) as typeof fetch,{clock:requestClock});
+ const f=fixture({send:api.send,turn:async(_id,requestId)=>turn('completed',requestId)});await f.controller.start();const sending=f.controller.send('a relaxing game','Steam Deck');await entered.promise;
+ await requestClock.tick();await sending;const pending=f.controller.getSnapshot().pending;assert.ok(pending);assert.equal(pending.requestId,original?.requestId);assert.match(f.controller.getSnapshot().error!,/status before retrying/);assert.equal(f.controller.getSnapshot().active?.title,'A relaxing game');assert.equal(f.controller.getSnapshot().messages.length,1);
+ body.resolve(turn('completed',pending.requestId));await flush();assert.equal(f.controller.getSnapshot().messages.length,1);assert.equal(f.storage.read('alice').pending[id(1)],pending.requestId);
+ await f.clock.tick();assert.equal(f.controller.getSnapshot().pending,null);assert.equal(f.controller.getSnapshot().messages.length,2);assert.equal(f.calls.filter(call=>call.operation==='send').length,1);assert.equal(requestClock.callbacks.size,0);f.controller.dispose();
+});
+test('network-failed send preserves recovery state without displaying private transport errors',async()=>{
+ const f=fixture({send:async()=>{throw new ChatNetworkError();}});await f.controller.start();await f.controller.send('a puzzle','Puzzle');assert.match(f.controller.getSnapshot().error!,/connection.*status/i);assert.equal(f.controller.getSnapshot().pending?.status,'uncertain');assert.equal(f.calls.filter(call=>call.operation==='send').length,1);f.controller.dispose();
+});
+test('switching while a send ignores abort cannot change the selected chat or its busy state',async()=>{
+ const late=deferred<ChatTurn>();const f=fixture({get:async value=>conversation(value===id(1)?1:2),send:async()=>late.promise});await f.controller.start();const sending=f.controller.send('first conversation',null);await f.controller.open(id(2));const input=f.calls.find(call=>call.operation==='send')!.args[1] as SendChatInput;
+ late.resolve(turn('completed',input.requestId));await sending;assert.equal(f.controller.getSnapshot().active?.conversationId,id(2));assert.deepEqual(f.controller.getSnapshot().messages,[]);assert.equal(f.controller.getSnapshot().busy,false);assert.equal(f.storage.read('alice').pending[id(1)],input.requestId);f.controller.dispose();
+});
+for(const action of ['delete','clear'] as const)test(`${action} fences an in-flight pending poll and prevents history from reappearing`,async()=>{
+ const late=deferred<ChatTurn>(),pending=turn('pending');const f=fixture({get:async()=>conversation(1,1,true),messages:async()=>({messages:pending.messages,nextBeforeTurn:null}),turn:async()=>late.promise});await f.controller.start();await f.clock.tick();
+ if(action==='delete')await f.controller.deleteActive();else await f.controller.clearHistory();late.resolve(turn('completed'));await flush();assert.equal(f.controller.getSnapshot().active,null);assert.deepEqual(f.controller.getSnapshot().messages,[]);assert.deepEqual(f.controller.getSnapshot().conversations,[]);assert.deepEqual(f.storage.read('alice').pending,{});assert.equal(f.clock.callbacks.size,0);f.controller.dispose();
+});
+test('stale non-active deletion cannot erase browser hints written after switching conversations',async()=>{
+ const removed=deferred<void>();const storage=new Storage();storage.write('alice',{activeId:id(1),pending:{[id(2)]:id(77)},creationKey:null});
+ const f=fixture({list:async()=>({conversations:[conversation(1),conversation(2),conversation(3)],nextCursor:null}),get:async value=>conversation(Number(value.slice(-1))),remove:async()=>removed.promise},storage);
+ await f.controller.start();const deleting=f.controller.deleteConversation(id(2));await f.controller.open(id(3));storage.write('alice',{...storage.read('alice'),pending:{[id(2)]:id(88)}});removed.resolve();await deleting;
+ assert.equal(f.controller.getSnapshot().active?.conversationId,id(3));assert.equal(storage.read('alice').pending[id(2)],id(88));assert.equal(f.controller.getSnapshot().busy,false);f.controller.dispose();
+});
+test('late clear-history completion after account disposal cannot erase newer saved state',async()=>{
+ const cleared=deferred<void>(),storage=new Storage(),f=fixture({removeAll:async()=>cleared.promise},storage);await f.controller.start();const clearing=f.controller.clearHistory();f.controller.dispose();
+ storage.write('alice',{activeId:id(3),pending:{[id(3)]:id(88)},creationKey:null});cleared.resolve();await clearing;assert.equal(storage.read('alice').activeId,id(3));assert.deepEqual(f.controller.getSnapshot().messages,[]);assert.equal(f.controller.getSnapshot().active,null);
+});
+
+test('larger restored recommendation lists retain order and nullable identity/difficulty metadata safely',async()=>{
+ for(const n of [1,5,7,10]){const payload=turn();payload.messages[1].recommendations=Array.from({length:n},(_,i)=>({...card,title:'Game '+i,rankPosition:i+1,difficulty:'Medium' as const,external_api_id:i===0?null:String(100+i)}));
+ const api=createChatApi('https://mock.invalid/api',async()=> 'fake',(async()=>new Response(JSON.stringify(payload))) as typeof fetch);
+ const restored=await api.turn(id(1),id(90),new AbortController().signal);const message=persistentMessage(restored.messages[1]);assert.equal(message.recommendations?.length,n);assert.deepEqual(message.recommendations?.map(c=>c.rankPosition),Array.from({length:n},(_,i)=>i+1));assert.equal(canSaveRecommendation(message.recommendations![0]),false);if(n>1)assert.equal(canSaveRecommendation(message.recommendations![1]),true);
+ }
+});
+
+
+test('guest larger lists preserve nullable identity without enabling unsafe Library saves',async()=>{
+ const response={reply:'Ten games',recommendations:Array.from({length:10},(_,i)=>({...card,external_api_id:null,title:'Game '+i,rankPosition:i+1,difficulty:'Medium'}))};
+ const message=await sendGuestChat('https://mock.invalid/api','Give me ten games',null,new AbortController().signal,(async()=>new Response(JSON.stringify(response))) as typeof fetch);
+ assert.equal(message.recommendations?.length,10);assert.ok(message.recommendations?.every(card=>card.gameId===null&&card.rating===null&&card.difficulty==='Medium'&&!canSaveRecommendation(card)));
 });

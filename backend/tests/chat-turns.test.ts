@@ -103,7 +103,7 @@ test('invalid provider result is failed durably; valid ranked recommendations ar
   const complete = await f.service.complete(alice, id, request.requestId, reserved.attemptId, { reply: 'Try Game', recommendations: [snapshot, second] });
   assert.deepEqual(complete.messages[1].recommendations, [snapshot, second]);
   assert.deepEqual((await f.service.messages(alice, id)).messages[1].recommendations, [snapshot, second]);
-  assert.throws(() => validate(providerReply, { reply: 'x', recommendations: [snapshot, snapshot, snapshot, snapshot] }));
+  assert.throws(() => validate(providerReply, { reply: 'x', recommendations: Array.from({length:11},()=>snapshot) }));
 });
 test('turn operations are owner-scoped and never provision missing SQL accounts', async () => {
   const f = fixture(async () => reply), id = await conversation(f), request = input();
@@ -203,7 +203,10 @@ test('HTTP send and retrieval return durable results and pending duplicates retu
   try {
     assert.equal((await post(request)).status, 200);
     const retrieved = await fetch(base + '/requests/' + request.requestId);
-    assert.equal(retrieved.status, 200); assert.equal((await retrieved.json()).status, 'completed');
+    assert.equal(retrieved.status, 200);
+    const retrievedBody: unknown = await retrieved.json();
+    assert.ok(retrievedBody && typeof retrievedBody === 'object' && 'status' in retrievedBody);
+    assert.equal(retrievedBody.status, 'completed');
     const next = input(1); await f.service.reserve(alice, id, next);
     assert.equal((await post(next)).status, 202);
     assert.equal((await post({ ...next, message: 'changed' })).status, 409);

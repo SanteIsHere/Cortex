@@ -26,7 +26,10 @@ export const generationContext = z.object({
   difficultyContext: z.string().max(6000),
   // Optional so frozen v1-v3 contexts from older saved chats still parse.
   library: z.array(vectorLibraryEntry).max(MAX_LIBRARY_ENTRIES).optional(),
-}).strict().refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 14000);
+  // Explicit optional-data availability; absent on legacy frozen contexts and Incognito turns.
+  libraryUnavailable: z.literal(true).optional(),
+}).strict().refine(value => !(value.libraryUnavailable && value.library !== undefined))
+  .refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 14000);
 
 export type GenerationContext = z.output<typeof generationContext>;
 
@@ -48,7 +51,7 @@ const optionalText = (max: number) => z.string().trim().min(1).max(max).nullish(
 // One ranked candidate, matching the RESPONSE FORMAT of the shared ranked prompt.
 
 export const vectorCandidate = z.object({
-  rankPosition: z.number().int().min(1).max(3).optional(),
+  rankPosition: z.number().int().min(1).max(10).optional(),
   gameTitle: z.string().trim().min(1).max(255),
   gameGenre: optionalText(100), matchRationale: optionalText(4000),
   sessionLength: optionalText(100), platforms: names.optional(),
@@ -56,7 +59,7 @@ export const vectorCandidate = z.object({
 
 export const vectorResult = z.object({
   reply: z.string().min(1).max(12000).refine(value => Buffer.byteLength(value, 'utf8') <= 48000),
-  recommendations: z.array(vectorCandidate).max(3).optional().default([]),
+  recommendations: z.array(vectorCandidate).max(10).optional().default([]),
 }).strict();
 
 export type VectorResult = z.output<typeof vectorResult>;

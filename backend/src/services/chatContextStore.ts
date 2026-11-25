@@ -1,5 +1,6 @@
+import {legacySavedChatTransactions,savedChatRows,withSavedChatOperation,type SavedChatOwnedTransactions,type SavedChatReader} from '../database/savedChatStorage';
+import type {SavedChatReadOperations} from './savedChatReads';
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { transaction } from '../database/transaction';
 import { chatPersistence } from '../database/chatPersistence';
 import { DatabaseError } from '../database/errors';
 import { stored, storedJson } from '../database/chatValidation';
@@ -11,9 +12,10 @@ export interface ChatContextStore {
   freezeRequest(input: ChatProviderInput, context: GenerationContext): Promise<GenerationContext>;
   history(input: ChatProviderInput): Promise<unknown[]>;
 }
-export function chatContextStore(pool: Pool): ChatContextStore {
-  async function readRequest(db: Pool | PoolConnection, input: ChatProviderInput, lock = false) {
-    const [rows] = await db.query<RowDataPacket[]>(
+export function chatContextStore(pool: Pool, readOperations?: Pick<SavedChatReadOperations, 'loadRequest' | 'history'>, ownedTransactions?: SavedChatOwnedTransactions): ChatContextStore {
+  const transactions = ownedTransactions ?? legacySavedChatTransactions(pool);
+  async function readRequest(db: Pool | PoolConnection | SavedChatReader, input: ChatProviderInput, lock = false) {
+    const [rows] = await savedChatRows(db,
       `SELECT m.content, m.request_hash AS requestHash, m.request_context AS requestContext
        FROM chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
        JOIN users owner ON owner.user_id = c.owner_user_id AND owner.is_active = TRUE
@@ -32,11 +34,11 @@ export function chatContextStore(pool: Pool): ChatContextStore {
     return context;
   }
   return {
-    loadRequest: input => chatPersistence(() => readRequest(pool, input)),
-    freezeRequest: (input, rawContext) => chatPersistence(() => transaction(pool, async connection => {
+    loadRequest: input => chatPersistence(() => readOperations ? readOperations.loadRequest(input) : readRequest(pool, input)),
+    freezeRequest: (input, rawContext) => chatPersistence(() => withSavedChatOperation(transactions, operation => operation.transaction(async connection => {
       const context = stored(generationContext, rawContext);
       // No external calls occur while this transaction holds the conversation lock.
-      const [owners] = await connection.query<RowDataPacket[]>(
+      const [owners] = await connection.read<[RowDataPacket[], unknown]>(
         `SELECT c.conversation_id FROM chat_conversations c JOIN users owner ON owner.user_id = c.owner_user_id AND owner.is_active = TRUE
          WHERE c.owner_user_id = ? AND c.conversation_id = ? AND c.active_request_id = ?
            AND c.active_attempt_id = ? AND c.last_turn_no = ? AND c.status = 'active'
@@ -45,7 +47,7 @@ export function chatContextStore(pool: Pool): ChatContextStore {
       if (owners.length !== 1) throw new DatabaseError(409, 'STALE_ATTEMPT', 'Attempt no longer owns this turn.');
       const original = await readRequest(connection, input, true);
       if (original.generationContext) return original.generationContext;
-      const [updated] = await connection.execute<ResultSetHeader>(
+      const [updated] = await connection.write<[ResultSetHeader, unknown]>(
         `UPDATE chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
          SET m.request_context = ?, m.model_name = ?, m.prompt_version = ?
          WHERE c.owner_user_id = ? AND c.conversation_id = ? AND m.request_id = ? AND m.turn_no = ?`,
@@ -53,8 +55,9 @@ export function chatContextStore(pool: Pool): ChatContextStore {
           input.ownerUserId, input.conversationId, input.requestId, input.turnNo]);
       if (updated.affectedRows !== 2) throw new DatabaseError(500, 'CHAT_DATA_INVALID', 'Stored chat pair is invalid.');
       return context;
-    })),
+    }))),
     history: input => chatPersistence(async () => {
+      if (readOperations) return readOperations.history(input);
       // At most 30 completed candidate pairs are scanned, allowing malformed pairs to be skipped.
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT c.owner_user_id AS ownerUserId, m.message_id AS messageId, m.conversation_id AS conversationId,

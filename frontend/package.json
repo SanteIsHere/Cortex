@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "typecheck:chat-tests": "tsc --noEmit -p tests/tsconfig.json",
-    "test:chat": "../backend/node_modules/.bin/tsx --test tests/persistentChat.test.ts tests/harnessScaffold.test.ts tests/browserRunner.test.ts",
+    "test:chat": "../backend/node_modules/.bin/tsx --test tests/persistentChat.test.ts tests/harnessScaffold.test.ts tests/browserRunner.test.ts tests/vectorReliability.test.ts",
     "test:browser:fixtures": "sh integration/browser/run.sh"
   },
   "dependencies": {
