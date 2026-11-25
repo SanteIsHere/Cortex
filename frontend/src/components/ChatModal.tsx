@@ -28,6 +28,7 @@ import { usePersistentChat } from '../hooks/usePersistentChat';
 import { chatCanSend } from '../services/persistentChat';
 import { persistentMessage, canSaveRecommendation, libraryPayload, chatDifficultyLabel } from '../services/chatPresentation';
 import { sendGuestChat } from '../services/guestChat';
+import { vectorFailureMessage } from '../services/vectorRequest';
 import { RequestInterrupted, RequestScope } from '../services/boundedRequest';
 import type { GuestSaveIntent } from '../services/guestSaveIntent';
 import { confirmGuestLibrarySave } from '../services/guestLibrarySave';
@@ -384,18 +385,18 @@ export default function ChatModal({
 
     try {
       const baseUrl = API_BASE_URL;
-      const options = authUid ? { token: await freshChatToken(authUid), ignoreUserPreferences: incognitoMode } : {};
+      const options = authUid ? { getToken: () => freshChatToken(authUid), ignoreUserPreferences: incognitoMode } : {};
       if (epoch !== identity.current || abort.signal.aborted) return;
       const aiMessage = await sendGuestChat(baseUrl, query, filterOverride, abort.signal, fetch, options);
       if (epoch !== identity.current || abort.signal.aborted) return;
 
       setMessages((prev) => [...prev, aiMessage]);
-    } catch {
+    } catch (error) {
       if (epoch !== identity.current || abort.signal.aborted) return;
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
-        text: "Vector's encountering some issues, please try again later.",
+        text: vectorFailureMessage(error),
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMessage]);

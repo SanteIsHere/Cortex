@@ -1,15 +1,21 @@
+import {createVectorAuthGate} from '../middleware/vectorAuth';
+import type {AuthenticatedRequest} from '../middleware/auth';
+import {fenceVectorProvider} from '../services/vectorProvider';
+import {createVectorDatabase} from '../database/vectorDatabase';
+import {createSavedChatReadStorage} from '../database/savedChatStorage';
+import {createSavedChatReads} from '../services/savedChatReads';
+import {createVectorHydrationDependencies} from '../services/vectorHydrationDependencies';
+import {createStatelessVectorHandler} from '../services/statelessVector';
+import {vectorRequestScope} from './vectorRequestScope';
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { getGameRecommendation, RecommendedGameCandidate } from '../services/geminiService';
+import { getGameRecommendation } from '../services/geminiService';
 import { browseGames } from '../services/rawgService';
 import { buildDifficultyContext } from '../services/difficultyService';
-import { detectGenreFromMessage } from '../services/genreService';
 import pool from '../config/dbConn';
 import { auth } from '../config/firebase';
 import { recommendationContext } from '../services/recommendationContext';
-import { hydrateRecommendations } from '../services/recommendationHydration';
 import { hydrationDependencies } from '../services/hydrationDependencies';
-import { excludeLibraryGames } from '../services/libraryExclusion';
 import { getOrCreateUser } from './auth';
 import {
   getRecentRecommendations,
@@ -19,7 +25,9 @@ import {
 
 export const recommendationsRouter = Router();
 
-const { getDifficultyContextForGenre, getUserFullPreferences, getLibraryContext } = recommendationContext(pool, browseGames, buildDifficultyContext);
+const vectorDatabase = createVectorDatabase(pool);
+const vectorReads = createSavedChatReads(createSavedChatReadStorage(vectorDatabase), {timeoutMs: 2000, acquireTimeoutMs: 2000, statementTimeoutMs: 2000});
+const { getDifficultyContextForGenre } = recommendationContext(pool, browseGames, buildDifficultyContext);
 
 async function getOptionalUserId(req: Request): Promise<number | null> {
   const authHeader = req.headers.authorization;
@@ -34,93 +42,23 @@ async function getOptionalUserId(req: Request): Promise<number | null> {
   }
 }
 
-const chatRequestSchema = z.object({
-  message: z.string().optional(),
-  prompt: z.string().optional(),
-  filter: z.string().nullable().optional(),
-  ignoreUserPreferences: z.boolean().optional().default(false),
-}).refine((data) => (data.message && data.message.trim().length > 0) || (data.prompt && data.prompt.trim().length > 0), {
-  message: 'A non-empty message or prompt is required',
-});
-
-recommendationsRouter.post('/chat', async (req: Request, res: Response) => {
-  const parseResult = chatRequestSchema.safeParse(req.body);
-  if (!parseResult.success) {
-    res.status(400).json({ error: parseResult.error.flatten() });
-    return;
-  }
-
-  const userQuery = (parseResult.data.message || parseResult.data.prompt)!.trim();
-  const filter = parseResult.data.filter || undefined;
-  const ignoreUserPreferences = parseResult.data.ignoreUserPreferences;
-
-  try {
-    const userId = !ignoreUserPreferences ? await getOptionalUserId(req) : null;
-    const prefs = userId ? await getUserFullPreferences(userId) : null;
-    // US002: the user's library (userId is already null for guests and Incognito). Optional: failures fall back to none.
-    const library = userId ? await getLibraryContext(userId).catch(() => []) : [];
-
-    const preferredDifficulty = prefs?.preferredDifficulty ?? 'Any';
-    const userPlatforms = prefs?.userPlatforms?.length ? prefs.userPlatforms : undefined;
-    const favoriteGenres = prefs?.favoriteGenres?.length ? prefs.favoriteGenres : undefined;
-
-    const effectiveFilter =
-      filter || (prefs?.availableTimeMinutes ? `< ${prefs.availableTimeMinutes} Mins` : undefined);
-
-    const detectedGenre = detectGenreFromMessage(userQuery) || favoriteGenres?.[0] || null;
-    const difficultyContext = await getDifficultyContextForGenre(detectedGenre, preferredDifficulty);
-
-    const geminiResult = await getGameRecommendation({
-      message: userQuery,
-      filter: effectiveFilter,
-      userPlatforms,
-      favoriteGenres,
-      preferredDifficulty,
-      difficultyContext,
-      library,
-    });
-
-    // US002: never return games already completed, dropped or playing, even if Gemini suggests them.
-    const rawRecommendations: RecommendedGameCandidate[] = excludeLibraryGames(geminiResult.recommendations || [], library);
-    const cards = await hydrateRecommendations(
-      rawRecommendations,
-      { userId, preferredDifficulty, effectiveFilter },
-      hydrationDependencies
-    );
-
-    const hydratedRecommendations = cards.map((card, i) => ({
-      recommendationId: card.recommendationId,
-      rankPosition: card.rankPosition,
-      gameId: card.internalGameId || 100 + i,
-      external_api_id: card.rawgExternalId ?? (card.internalGameId ? String(card.internalGameId) : undefined),
-      api_source: card.apiSource ?? 'rawg',
-      title: card.title,
-      description: card.description,
-      genre: card.genre,
-      rating: card.rating,
-      rawg_rating: card.rating,
-      coverUrl: card.coverUrl,
-      playtime: card.playtime,
-      sessionLength: card.sessionLength,
-      platforms: card.platforms,
-      matchRationale: card.matchRationale,
-      difficulty: card.difficulty,
-    }));
-
-    hydratedRecommendations.sort((a, b) => a.rankPosition - b.rankPosition);
-
-    res.json({
-      reply: geminiResult.reply,
-      recommendations: hydratedRecommendations,
-    });
-  } catch (error) {
-    console.error('Recommendations route error:', error);
-    res.status(500).json({
-      reply: "Vector's encountering some issues, please try again later.",
-      error: 'VECTOR_UNREACHABLE',
-    });
-  }
-});
+recommendationsRouter.post('/chat', vectorRequestScope, createVectorAuthGate(token=>auth.verifyIdToken(token),{optional:true}), createStatelessVectorHandler({
+  identify: async request => {
+    fenceVectorProvider('vector');
+    const decoded=(request as AuthenticatedRequest).user;
+    if(!decoded)return null;
+    // Legacy provisioning remains separately deferred; never verify twice or fall back on invalid credentials.
+    const user=await getOrCreateUser(decoded.uid,decoded.email);
+    fenceVectorProvider('vector');
+    return user.user_id;
+  },
+  preferences: vectorReads.preferences,
+  library: vectorReads.library,
+  difficultyContext: getDifficultyContextForGenre,
+  generate: getGameRecommendation,
+  hydration: createVectorHydrationDependencies(vectorDatabase, hydrationDependencies),
+  reportFailure: () => console.error('Vector stateless request failed.'),
+}));
 
 const recentQuerySchema = z.object({
   limit: z.coerce

@@ -150,7 +150,11 @@ test('HTTP contracts: authentication, verified ownership, validation, replay and
     assert.equal((await request('/conversations', 'inactive')).status, 403);
     assert.equal((await request('/conversations', 'alice', 'POST', { creationKey: key, uid: 'bob' })).status, 400);
     const created = await request('/conversations', 'alice', 'POST', { creationKey: key });
-    assert.equal(created.status, 201); const { conversation } = await created.json();
+    assert.equal(created.status, 201);
+    const createdBody: unknown = await created.json();
+    assert.ok(createdBody && typeof createdBody === 'object' && 'conversation' in createdBody);
+    const { conversation } = createdBody;
+    assert.ok(conversation && typeof conversation === 'object' && 'conversationId' in conversation && typeof conversation.conversationId === 'string');
     assert.equal((await request('/conversations', 'alice', 'POST', { creationKey: key })).status, 200);
     assert.equal((await request('/conversations?limit=0')).status, 400);
     assert.equal((await request('/conversations?cursor=e30')).status, 400);

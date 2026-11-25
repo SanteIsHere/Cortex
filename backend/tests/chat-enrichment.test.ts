@@ -139,7 +139,7 @@ test('realistic multi-turn model examples use the same ranked schema as the requ
   };
   const id = await create(h);
   assert.equal((await h.f.service.send(alice, id, request())).status, 'completed');
-  const secondInput = request(1), second = await h.f.service.send(alice, id, secondInput);
+  const secondInput = {...request(1),message:'Suggest Woodle again'}, second = await h.f.service.send(alice, id, secondInput);
   assert.equal(second.status, 'completed'); assert.equal(second.messages[1].content, 'Try another short puzzle game.');
   assert.equal(modelOutputs.length, 1);
   const contents = h.requests[1].contents;

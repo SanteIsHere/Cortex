@@ -1,3 +1,6 @@
+import {fenceVectorProvider,runVectorProvider} from './vectorProvider';
+import {withIndependentVectorExecution,hasVectorExecution} from './vectorExecution';
+import {createVectorStageDeadline} from './vectorDeadline';
 import type { Pool } from 'mysql2/promise';
 import { getRawgGenreSlug } from './genreService';
 import type { browseGames as BrowseGames } from './rawgService';
@@ -21,6 +24,7 @@ export function recommendationContext(pool: Pool, browseGames: typeof BrowseGame
   // "<genre slug>:<difficulty>" → difficulty context. Bounded by the number of known genres × 3
   // difficulties. The promise is cached so concurrent requests share one RAWG call; failed
   // lookups are removed so the next request tries again.
+  const wait = <T>(value: Promise<T>) => hasVectorExecution() ? runVectorProvider('difficulty', () => value, {report:()=>{}}) : value;
   const difficultyCache = new Map<string, { expiresAt: number; value: Promise<string> }>();
 
   async function getDifficultyContextForGenre(
@@ -37,23 +41,28 @@ export function recommendationContext(pool: Pool, browseGames: typeof BrowseGame
     const cached = difficultyCache.get(key);
     if (cached && cached.expiresAt > now()) {
       try {
-        return await cached.value;
+        return await wait(cached.value);
       } catch {
+        if(hasVectorExecution())fenceVectorProvider('difficulty');
         return ''; // the request that started the lookup logs the failure
       }
     }
 
-    const value = browseGames(genreSlug, 1, 40).then((results) =>
-      buildDifficultyContext(
-        results.games.map((game) => ({ title: game.title })),
-        preferredDifficulty
-      )
-    );
+    // Shared promise must not inherit the first caller's disconnect/deadline.
+    const value = withIndependentVectorExecution({processingDeadline:createVectorStageDeadline(20000)}, () =>
+      runVectorProvider('difficulty', async () => {
+        const results = await browseGames(genreSlug, 1, 40);
+        fenceVectorProvider('difficulty');
+        return buildDifficultyContext(results.games.map(game => ({title:game.title})), preferredDifficulty);
+      }, {timeoutMs:20000,report:()=>{}}));
+    // Remove stalled/failed entries even if every subscriber has already cancelled.
+    void value.catch(() => {if(difficultyCache.get(key)?.value===value)difficultyCache.delete(key);});
     difficultyCache.set(key, { expiresAt: now() + difficultyCacheTtlMs, value });
 
     try {
-      return await value;
+      return await wait(value);
     } catch (error) {
+      if(hasVectorExecution())fenceVectorProvider('difficulty');
       if (difficultyCache.get(key)?.value === value) difficultyCache.delete(key);
       warn(error);
       return '';
