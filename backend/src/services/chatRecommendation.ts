@@ -90,7 +90,7 @@ export function snapshotFromHydrated(card: HydratedRecommendation): ChatRecommen
   try {
     return fitRecommendationSnapshot({
       recommendationId: card.recommendationId && card.recommendationId > 0 ? card.recommendationId : null,
-      rankPosition: card.rankPosition >= 1 && card.rankPosition <= 10 ? card.rankPosition : undefined,
+      rankPosition: card.rankPosition >= 1 && card.rankPosition <= 3 ? card.rankPosition : undefined,
       gameId: cachedGameId.safeParse(card.internalGameId).success ? card.internalGameId : null,
       external_api_id: metadata.externalId,
       ...(metadata.externalId && card.apiSource ? { api_source: card.apiSource } : {}),

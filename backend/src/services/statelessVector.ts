@@ -1,6 +1,5 @@
 import {vectorResult} from '../database/vectorValidation';
 import {enrichVectorCards} from './vectorEnrichment';
-import {selectVectorCandidates,recommendationCountNotice} from './recommendationCount';
 import {DatabaseError} from '../database/errors';
 /** Pure Vector stateless orchestration with injected SQL/providers; no production bootstrap. */
 import type {Request,Response,RequestHandler} from 'express';
@@ -73,7 +72,7 @@ return async (req: Request, res: Response) => {
 
     const geminiResult = vectorResult.parse(structuredClone(generated));
     // US002: never return games already completed, dropped or playing, even if Gemini suggests them.
-    const rawRecommendations: RecommendedGameCandidate[] = selectVectorCandidates(excludeLibraryGames(geminiResult.recommendations || [], library),userQuery).map((card,index)=>({...card,rankPosition:index+1,gameGenre:card.gameGenre??undefined,matchRationale:card.matchRationale??undefined,sessionLength:card.sessionLength??undefined}));
+    const rawRecommendations: RecommendedGameCandidate[] = excludeLibraryGames(geminiResult.recommendations || [], library).map((card,index)=>({...card,rankPosition:index+1,gameGenre:card.gameGenre??undefined,matchRationale:card.matchRationale??undefined,sessionLength:card.sessionLength??undefined}));
     const cards = await enrichVectorCards(
       rawRecommendations,
       { userId, preferredDifficulty, effectiveFilter },
@@ -102,7 +101,7 @@ return async (req: Request, res: Response) => {
     hydratedRecommendations.sort((a, b) => a.rankPosition - b.rankPosition);
 
     res.json({
-      reply: recommendationCountNotice(geminiResult.reply,userQuery,hydratedRecommendations.length),
+      reply: geminiResult.reply,
       recommendations: hydratedRecommendations,
     });
   } catch (error) {

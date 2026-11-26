@@ -35,7 +35,7 @@ function message(value: unknown): PersistentMessage {
     ['user', 'assistant'].includes(m.role) && ['pending', 'completed', 'failed'].includes(m.status) &&
     (m.content === null || text(m.content, 12000)) && timestamp(m.createdAt) &&
     (m.completedAt === null || timestamp(m.completedAt)) && (m.errorCode === null || text(m.errorCode, 64)));
-  check(Array.isArray(m.recommendations) && m.recommendations.length <= 10);
+  check(Array.isArray(m.recommendations) && m.recommendations.length <= 3);
   for (const card of m.recommendations) {
     const r = object(card);
     check(text(r.title, 255) && r.title.length > 0 && Array.isArray(r.platforms) && r.platforms.length <= 30 && r.platforms.every((p: unknown) => text(p, 100)) &&
@@ -45,7 +45,7 @@ function message(value: unknown): PersistentMessage {
       (r.description === undefined || text(r.description, 12000)) && (r.genre === undefined || text(r.genre, 500)) &&
       (r.coverUrl === undefined || (text(r.coverUrl, 2048) && /^https?:\/\//i.test(r.coverUrl))) &&
       (r.difficulty == null || ['Easy', 'Medium', 'Hard', 'Variable'].includes(r.difficulty)) &&
-      (r.rankPosition === undefined || (Number.isInteger(r.rankPosition) && r.rankPosition >= 1 && r.rankPosition <= 10)) &&
+      (r.rankPosition === undefined || (Number.isInteger(r.rankPosition) && r.rankPosition >= 1 && r.rankPosition <= 3)) &&
       (r.playtime == null || (Number.isInteger(r.playtime) && r.playtime >= 0)) &&
       (r.api_source === undefined || r.api_source === 'igdb' || r.api_source === 'rawg'));
   }

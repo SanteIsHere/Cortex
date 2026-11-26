@@ -716,7 +716,7 @@ test('late clear-history completion after account disposal cannot erase newer sa
 });
 
 test('larger restored recommendation lists retain order and nullable identity/difficulty metadata safely',async()=>{
- for(const n of [1,5,7,10]){const payload=turn();payload.messages[1].recommendations=Array.from({length:n},(_,i)=>({...card,title:'Game '+i,rankPosition:i+1,difficulty:'Medium' as const,external_api_id:i===0?null:String(100+i)}));
+ for(const n of [1,2,3]){const payload=turn();payload.messages[1].recommendations=Array.from({length:n},(_,i)=>({...card,title:'Game '+i,rankPosition:i+1,difficulty:'Medium' as const,external_api_id:i===0?null:String(100+i)}));
  const api=createChatApi('https://mock.invalid/api',async()=> 'fake',(async()=>new Response(JSON.stringify(payload))) as typeof fetch);
  const restored=await api.turn(id(1),id(90),new AbortController().signal);const message=persistentMessage(restored.messages[1]);assert.equal(message.recommendations?.length,n);assert.deepEqual(message.recommendations?.map(c=>c.rankPosition),Array.from({length:n},(_,i)=>i+1));assert.equal(canSaveRecommendation(message.recommendations![0]),false);if(n>1)assert.equal(canSaveRecommendation(message.recommendations![1]),true);
  }

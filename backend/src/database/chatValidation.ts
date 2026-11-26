@@ -46,8 +46,8 @@ export const sendMessageInput = z.object({
   // Same meaning as on POST /api/recommendations/chat: true = incognito (no profile preferences, no history).
   ignoreUserPreferences: z.boolean().optional().default(false),
 }).strict();
-export const CHAT_MAX_RECOMMENDATIONS = 10;
-/** Per-card maximum; lists retain the existing aggregate byte limit. */
+export const CHAT_MAX_RECOMMENDATIONS = 3;
+/** Per card, so up to three cards fit the stored JSON limit. */
 export const CHAT_RECOMMENDATION_MAX_BYTES = 10240;
 export const CHAT_RECOMMENDATIONS_MAX_BYTES = 32768;
 export const recommendationSnapshot = z.object({

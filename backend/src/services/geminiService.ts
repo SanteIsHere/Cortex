@@ -1,4 +1,3 @@
-import {recommendationCountInstruction} from './recommendationCount';
 import {DatabaseError} from '../database/errors';
 import {createVectorFallback,type VectorAttempt} from './vectorFallback';
 import 'dotenv/config';
@@ -60,7 +59,7 @@ export interface GeminiRecommendationResult {
 export async function getGameRecommendation(
   input: RecommendationPromptInput
 ): Promise<GeminiRecommendationResult> {
-  const systemInstruction = RANKED_RECOMMENDATION_INSTRUCTION + recommendationCountInstruction(input.message);
+  const systemInstruction = RANKED_RECOMMENDATION_INSTRUCTION;
 
   const userContext = [
     `User message: "${input.message}"`,

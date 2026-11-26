@@ -1,6 +1,5 @@
 import {enrichVectorCards,baseVectorCards} from './vectorEnrichment';
 import {retainVectorResponse} from './vectorExecution';
-import {selectVectorCandidates,recommendationCountNotice} from './recommendationCount';
 import {checkVectorProcessingActive, currentVectorOptionalSignal} from './vectorExecution';
 import { stored, providerReply } from '../database/chatValidation';
 import { generationContext, vectorLibraryEntry, vectorPreferences, vectorProviderInput, vectorResult, GenerationContext, VectorLibraryEntry, MAX_LIBRARY_ENTRIES } from '../database/vectorValidation';
@@ -93,9 +92,7 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
     if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
     const result = structuredClone(parsed.data);
     // US002: never return games the user already completed, dropped or is playing, even if Vector suggests them.
-    const previous=history.flatMap(exchange=>exchange.assistant.recommendations.map(card=>card.title));
-    const allowed = selectVectorCandidates(excludeLibraryGames(result.recommendations, context.library ?? []),input.message,previous);
-    result.reply = recommendationCountNotice(result.reply,input.message,allowed.length);
+    const allowed = excludeLibraryGames(result.recommendations, context.library ?? []);
     const candidates = allowed.map((candidate, index) => ({
       rankPosition: candidate.rankPosition ?? index + 1,
       gameTitle: candidate.gameTitle,
