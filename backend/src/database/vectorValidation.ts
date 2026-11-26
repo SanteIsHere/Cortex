@@ -26,7 +26,10 @@ export const generationContext = z.object({
   difficultyContext: z.string().max(6000),
   // Optional so frozen v1-v3 contexts from older saved chats still parse.
   library: z.array(vectorLibraryEntry).max(MAX_LIBRARY_ENTRIES).optional(),
-}).strict().refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 14000);
+  // Explicit optional-data availability; absent on legacy frozen contexts and Incognito turns.
+  libraryUnavailable: z.literal(true).optional(),
+}).strict().refine(value => !(value.libraryUnavailable && value.library !== undefined))
+  .refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 14000);
 
 export type GenerationContext = z.output<typeof generationContext>;
 

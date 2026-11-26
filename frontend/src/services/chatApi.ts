@@ -1,7 +1,6 @@
 import type { ChatTurn, Conversation, ConversationPage, MessagePage, PersistentMessage, SendChatInput } from '../types/chat';
-export class ChatApiError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
-}
+import { ChatApiError, vectorRequest, vectorToken, vectorFetch, vectorJson, type VectorRequestOptions } from './vectorRequest';
+export { ChatApiError } from './vectorRequest';
 export interface ChatApi {
   list(signal: AbortSignal, cursor?: string): Promise<ConversationPage>;
   create(creationKey: string, signal: AbortSignal): Promise<Conversation>;
@@ -66,29 +65,23 @@ function turn(value: unknown): ChatTurn {
     messages.filter((m: PersistentMessage) => m.role === 'assistant' && m.status === t.status).length === 1);
   return { ...t, messages } as ChatTurn;
 }
-export function createChatApi(baseUrl: string, token: (forceRefresh?: boolean) => Promise<string>, fetcher: typeof fetch = fetch): ChatApi {
+export function createChatApi(baseUrl: string, token: (forceRefresh?: boolean) => Promise<string>, fetcher: typeof fetch = fetch, options: VectorRequestOptions = {}): ChatApi {
   async function request(path: string, signal: AbortSignal, method = 'GET', body?: unknown): Promise<any> {
-    const timeout = new AbortController();
-    const abort = () => timeout.abort(); signal.addEventListener('abort', abort);
-    if (signal.aborted) timeout.abort();
-    const timer = setTimeout(abort, 60000);
-    try {
+    return vectorRequest(async (requestSignal, deadline) => {
+      const serialized = body === undefined ? undefined : JSON.stringify(body);
       for (let attempt = 0; attempt < 2; attempt++) {
-        const idToken = await token(attempt === 1);
-        if (signal.aborted) throw new Error('Request cancelled');
-        const response = await fetcher(`${baseUrl.replace(/\/$/, '')}/chat${path}`, {
-          method, signal: timeout.signal, headers: { Authorization: `Bearer ${idToken}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        });
+        const idToken = await vectorToken(token, attempt === 1, requestSignal, deadline);
+        const response = await vectorFetch(fetcher, `${baseUrl.replace(/\/$/, '')}/chat${path}`, {
+          method, headers: { Authorization: `Bearer ${idToken}`, ...(serialized === undefined ? {} : { 'Content-Type': 'application/json' }) },
+          ...(serialized === undefined ? {} : { body: serialized }),
+        }, requestSignal, deadline);
         if (response.status === 401 && attempt === 0) continue;
-        if (response.status === 204) return undefined;
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new ChatApiError(response.status, typeof data.code === 'string' ? data.code : 'CHAT_REQUEST_FAILED',
-          typeof data.error === 'string' ? data.error : 'Chat request failed.');
-        return data;
+        // DELETE methods return void; a successful acknowledgement need not contain JSON.
+        if (response.status === 204 || (method === 'DELETE' && response.ok)) return undefined;
+        return vectorJson(response, requestSignal);
       }
       throw new ChatApiError(401, 'UNAUTHORIZED', 'Please sign in again.');
-    } finally { clearTimeout(timer); signal.removeEventListener('abort', abort); }
+    }, signal, options);
   }
   return {
     async list(signal, cursor) {

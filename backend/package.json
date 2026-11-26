@@ -8,7 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test:chat": "tsx --test tests/chat.test.ts tests/chat-turns.test.ts tests/chat-recovery.test.ts tests/chat-vector.test.ts tests/chat-enrichment.test.ts tests/recommendationHydration.test.ts",
+    "test:chat": "tsx --test tests/chat.test.ts tests/chat-turns.test.ts tests/chat-recovery.test.ts tests/chat-vector.test.ts tests/chat-enrichment.test.ts tests/recommendationHydration.test.ts tests/vectorDatabase.test.ts tests/vectorBudgetAdmission.test.ts tests/vectorInfrastructureCompatibility.test.ts tests/savedChatReads.test.ts tests/vectorHydrationDatabase.test.ts tests/vectorReadIntegration.test.ts tests/savedChatTransactions.test.ts tests/savedChatRecoveryDatabase.test.ts tests/savedChatV2Durable.test.ts tests/vectorFallback.test.ts tests/vectorProvider.test.ts tests/vectorAuth.test.ts tests/vectorEnrichment.test.ts tests/vectorCoordination.test.ts",
     "migrate": "tsx scripts/migrate.ts up",
     "migrate:status": "tsx scripts/migrate.ts status",
     "migrate:baseline": "tsx scripts/migrate.ts baseline",

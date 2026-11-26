@@ -1,10 +1,12 @@
+import {VectorProviderFailure} from './vectorProvider';
+import {checkVectorProcessingActive,withVectorExecution,withVectorFinalization} from './vectorExecution';
+import {legacySavedChatTransactions,savedChatRows,savedChatOwner,withSavedChatOperation,type SavedChatOwnedTransactions,type SavedChatReader,type SavedChatTransaction} from '../database/savedChatStorage';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { chatRequestHash } from '../database/chatRequestHash';
 import { ChatProviderError } from './chatProviderError';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DatabaseError } from '../database/errors';
-import { transaction } from '../database/transaction';
 import { chatRequestContext } from '../database/vectorValidation';
 import { chatPersistence, chatPersistenceUncertain } from '../database/chatPersistence';
 import { validate } from '../database/validation';
@@ -23,15 +25,17 @@ const conversationState = z.object({ lastTurnNo: uint, status: z.enum(['active',
 const detailsSchema = z.object({ requestHash: z.string().regex(/^[a-f0-9]{64}$/), attemptCount: uint,
   requestContext: chatRequestContext });
 type RequestInput = z.output<typeof sendMessageInput>;
-type Db = Pool | PoolConnection;
+type Db = Pool | PoolConnection | SavedChatReader;
 const conflict = (code: string, message: string) => new DatabaseError(409, code, message);
 const uncertain = chatPersistenceUncertain;
 const invalid = () => new DatabaseError(500, 'CHAT_DATA_INVALID', 'Stored chat data is invalid.');
 const hashInput = chatRequestHash;
 
-export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => Promise<number>, provider?: ChatProvider) {
+export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => Promise<number>, provider?: ChatProvider, reservationStorage?: SavedChatOwnedTransactions, durableStorage?: SavedChatOwnedTransactions) {
+  const storage = durableStorage ?? legacySavedChatTransactions(pool);
+  const reservations = reservationStorage ?? storage;
   async function state(db: Db, ownerId: number, id: string, lock = false) {
-    const [rows] = await db.query<RowDataPacket[]>(
+    const [rows] = await savedChatRows(db,
       `SELECT last_turn_no AS lastTurnNo, status, active_request_id AS activeRequestId,
        active_attempt_id AS activeAttemptId, (lease_expires_at IS NOT NULL) AS leasePresent,
        (lease_expires_at IS NOT NULL AND lease_expires_at <= UTC_TIMESTAMP(3)) AS expired
@@ -42,7 +46,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     return result;
   }
   async function request(db: Db, ownerId: number, id: string, requestId: string, lock = false) {
-    const [rows] = await db.query<RowDataPacket[]>(
+    const [rows] = await savedChatRows(db,
       `SELECT m.message_id AS messageId, m.conversation_id AS conversationId, m.turn_no AS turnNo,
        m.role, m.request_id AS requestId, m.status, m.content,
        m.recommendation_snapshot AS recommendations, m.error_code AS errorCode,
@@ -74,21 +78,21 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       status: assistant.message.status, messages: mapped.map(item => item.message) };
     return { turn, original: stored(sendMessageInput, original), hash: user.details.requestHash, attempts: assistant.details.attemptCount };
   }
-  async function retrieveTurn(identity: ChatIdentity, rawId: unknown, rawRequestId: unknown): Promise<TurnDto> {
+  async function retrieveTurn(identity: ChatIdentity, rawId: unknown, rawRequestId: unknown, operation: SavedChatOwnedTransactions): Promise<TurnDto> {
     const id = validate(chatUuid, rawId), requestId = validate(chatUuid, rawRequestId);
-    const ownerId = await owner(identity);
-    return transaction(pool, async connection => {
+    const ownerId = await savedChatOwner(operation, identity, owner);
+    return operation.transaction(async connection => {
       await state(connection, ownerId, id, true);
       const existing = await request(connection, ownerId, id, requestId, true);
       if (!existing) throw new DatabaseError(404, 'CHAT_REQUEST_NOT_FOUND', 'Turn not found.');
       return existing.turn;
     });
   }
-  async function reserve(identity: ChatIdentity, rawId: unknown, rawInput: unknown): Promise<TurnReservation> {
+  async function reserve(identity: ChatIdentity, rawId: unknown, rawInput: unknown, operation: SavedChatOwnedTransactions): Promise<TurnReservation> {
     const id = validate(chatUuid, rawId), input = validate(sendMessageInput, rawInput);
-    const ownerId = await owner(identity), attemptId = randomUUID(), hash = hashInput(input);
+    const ownerId = await savedChatOwner(operation, identity, owner), attemptId = randomUUID(), hash = hashInput(input);
     try {
-      return await transaction(pool, async connection => {
+      return await (durableStorage ? operation : reservations).transaction(async connection => {
         const conversation = await state(connection, ownerId, id, true);
         if (conversation.status !== 'active') throw conflict('CONVERSATION_ARCHIVED', 'Conversation is archived.');
         const existing = await request(connection, ownerId, id, input.requestId, true);
@@ -108,7 +112,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
             // Separate cleanup path below commits the failed state before reporting exhaustion.
             return { turn: existing.turn, attemptId: 'exhausted' };
           }
-          await connection.execute(
+          await connection.write(
             `UPDATE chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
              SET m.status = 'pending', m.error_code = NULL, m.completed_at = NULL, m.attempt_count = m.attempt_count + 1
              WHERE c.owner_user_id = ? AND m.conversation_id = ? AND m.request_id = ? AND m.role = 'assistant'`, [ownerId, id, input.requestId]);
@@ -120,7 +124,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
           const context = JSON.stringify({ filter: input.filter, expectedLastTurnNo: input.expectedLastTurnNo,
             ...(input.ignoreUserPreferences ? { ignoreUserPreferences: true } : {}) });
           for (const role of ['user', 'assistant'] as const) {
-            await connection.execute(
+            await connection.write(
               `INSERT INTO chat_messages (message_id, conversation_id, turn_no, role, request_id, request_hash,
                status, content, request_context, attempt_count, created_at, completed_at)
                SELECT ?, c.conversation_id, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ${role === 'user' ? 'UTC_TIMESTAMP(3)' : 'NULL'}
@@ -128,13 +132,13 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
               [randomUUID(), turnNo, role, input.requestId, hash, role === 'user' ? 'completed' : 'pending',
                 role === 'user' ? input.message : null, context, role === 'user' ? 0 : 1, id, ownerId]);
           }
-          await connection.execute('UPDATE chat_conversations SET last_turn_no = ? WHERE conversation_id = ? AND owner_user_id = ?', [turnNo, id, ownerId]);
-          // Name the chat after its first message, unless it was already given another title.
-          if (turnNo === 1) await connection.execute(
+          await connection.write('UPDATE chat_conversations SET last_turn_no = ? WHERE conversation_id = ? AND owner_user_id = ?', [turnNo, id, ownerId]);
+          // Preserve V2 first-message title atomically with its reserved pair.
+          if (turnNo === 1) await connection.write(
             'UPDATE chat_conversations SET title = ? WHERE title = ? AND conversation_id = ? AND owner_user_id = ?',
             [chatTitleFromMessage(input.message), DEFAULT_CHAT_TITLE, id, ownerId]);
         }
-        await connection.execute(
+        await connection.write(
           `UPDATE chat_conversations SET active_request_id = ?, active_attempt_id = ?,
            lease_expires_at = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(3)), updated_at = UTC_TIMESTAMP(3)
            WHERE conversation_id = ? AND owner_user_id = ?`, [input.requestId, attemptId, LEASE_SECONDS, id, ownerId]);
@@ -143,7 +147,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
         return { turn: saved.turn, attemptId };
       }).then(async result => {
         if (result.attemptId === 'exhausted') {
-          await expireExhausted(identity, id, input.requestId);
+          await expireExhausted(identity, id, input.requestId, operation);
           throw conflict('RETRY_LIMIT_REACHED', 'Turn retry limit reached. Start a new turn.');
         }
         return result;
@@ -151,8 +155,8 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     } catch (error) {
       if (error instanceof DatabaseError) throw error;
       // Do not retry the reservation transaction. Reconcile the durable attempt after uncertain commit.
-      await owner(identity);
-      return transaction(pool, async connection => {
+      await savedChatOwner(operation, identity, owner);
+      return operation.transaction(async connection => {
         const conversation = await state(connection, ownerId, id, true);
         const saved = await request(connection, ownerId, id, input.requestId, true);
         if (!saved) throw uncertain();
@@ -161,9 +165,9 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       });
     }
   }
-  async function expireExhausted(identity: ChatIdentity, id: string, requestId: string) {
-    const ownerId = await owner(identity);
-    await transaction(pool, async connection => {
+  async function expireExhausted(identity: ChatIdentity, id: string, requestId: string, operation: SavedChatOwnedTransactions) {
+    const ownerId = await savedChatOwner(operation, identity, owner);
+    await operation.transaction(async connection => {
       const conversation = await state(connection, ownerId, id, true);
       const saved = await request(connection, ownerId, id, requestId, true);
       if (!saved || saved.attempts < MAX_ATTEMPTS || saved.turn.status === 'completed') return;
@@ -171,24 +175,24 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       await finishRows(connection, ownerId, id, requestId, 'failed', null, [], 'RETRY_LIMIT_REACHED');
     });
   }
-  async function finishRows(connection: PoolConnection, ownerId: number, id: string, requestId: string,
+  async function finishRows(connection: SavedChatTransaction, ownerId: number, id: string, requestId: string,
     status: 'completed' | 'failed', content: string | null, recommendations: unknown[], errorCode: string | null) {
-    await connection.execute(
+    await connection.write(
       `UPDATE chat_messages m JOIN chat_conversations c ON c.conversation_id = m.conversation_id
        SET m.status = ?, m.content = ?, m.recommendation_snapshot = ?, m.error_code = ?, m.completed_at = UTC_TIMESTAMP(3)
        WHERE c.owner_user_id = ? AND m.conversation_id = ? AND m.request_id = ? AND m.role = 'assistant'`,
       [status, content, recommendations.length ? JSON.stringify(recommendations) : null, errorCode, ownerId, id, requestId]);
-    await connection.execute(
+    await connection.write(
       `UPDATE chat_conversations SET active_request_id = NULL, active_attempt_id = NULL,
        lease_expires_at = NULL, updated_at = UTC_TIMESTAMP(3) WHERE conversation_id = ? AND owner_user_id = ?`, [id, ownerId]);
   }
   async function finish(identity: ChatIdentity, rawId: unknown, rawRequestId: unknown, rawAttemptId: unknown,
-    result: unknown, failure: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' | null): Promise<TurnDto> {
+    result: unknown, failure: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' | null, operation: SavedChatOwnedTransactions): Promise<TurnDto> {
     const id = validate(chatUuid, rawId), requestId = validate(chatUuid, rawRequestId), attemptId = validate(chatUuid, rawAttemptId);
-    const ownerId = await owner(identity);
+    const ownerId = await savedChatOwner(operation, identity, owner);
     const reply = failure ? null : stored(providerReply, result);
     try {
-      return await transaction(pool, async connection => {
+      return await operation.transaction(async connection => {
         const conversation = await state(connection, ownerId, id, true);
         const saved = await request(connection, ownerId, id, requestId, true);
         if (!saved) throw new DatabaseError(404, 'CHAT_REQUEST_NOT_FOUND', 'Turn not found.');
@@ -204,7 +208,7 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     } catch (error) {
       if (error instanceof DatabaseError) throw error;
       // A lost COMMIT acknowledgement must not trigger another provider invocation.
-      const saved = await retrieveTurn(identity, id, requestId);
+      const saved = await retrieveTurn(identity, id, requestId, operation);
       if (saved.status === 'completed' || (failure && saved.status === 'failed')) return saved;
       throw uncertain();
     }
@@ -214,39 +218,55 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
     // Keep one validated, detached result in memory. Retry database finalization only;
     // every attempt rechecks ownership, the lease, and active attempt under the lock.
     const reply = failure ? null : stored(providerReply, result);
-    for (let attempt = 0; attempt < MAX_FINALIZATION_ATTEMPTS; attempt++) {
-      try { return await chatPersistence(() => finish(identity, id, requestId, attemptId, reply, failure)); }
-      catch (error) {
-        if (!(error instanceof DatabaseError) || error.code !== 'CHAT_PERSISTENCE_UNCERTAIN' || attempt === MAX_FINALIZATION_ATTEMPTS - 1) throw error;
-        await new Promise<void>(resolve => setTimeout(resolve, 25 * (attempt + 1)));
+    return withVectorFinalization(() => withSavedChatOperation(storage, async operation => {
+      for (let attempt = 0; attempt < MAX_FINALIZATION_ATTEMPTS; attempt++) {
+        operation.checkActive?.();
+        try { return await chatPersistence(() => finish(identity, id, requestId, attemptId, reply, failure, operation)); }
+        catch (error) {
+          if (!(error instanceof DatabaseError) || error.code !== 'CHAT_PERSISTENCE_UNCERTAIN' || attempt === MAX_FINALIZATION_ATTEMPTS - 1) throw error;
+          operation.checkActive?.();
+          await new Promise<void>(resolve => setTimeout(resolve, 25 * (attempt + 1)));
+        }
       }
-    }
-    throw uncertain();
+      throw uncertain();
+    }));
   }
   const complete = (identity: ChatIdentity, id: unknown, requestId: unknown, attemptId: unknown, result: unknown) =>
     finalize(identity, id, requestId, attemptId, result, null);
   const fail = (identity: ChatIdentity, id: unknown, requestId: unknown, attemptId: unknown,
     code: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' = 'PROVIDER_FAILED') => finalize(identity, id, requestId, attemptId, null, code);
-  async function send(identity: ChatIdentity, rawId: unknown, rawInput: unknown): Promise<TurnDto> {
-    // Validate/authorize even when no provider is configured; never reserve a turn in that case.
-    const id = validate(chatUuid, rawId), input = validate(sendMessageInput, rawInput);
-    const ownerId = await owner(identity);
-    const current = await state(pool, ownerId, id);
+  async function prepareSend(identity: ChatIdentity, id: string, input: RequestInput, operation: SavedChatOwnedTransactions) {
+    // Keep the original preflight/owner/reservation ordering, all inside one storage budget.
+    const ownerId = await savedChatOwner(operation, identity, owner);
+    const db = operation.read ? {read: operation.read} : pool;
+    const current = await state(db, ownerId, id);
     if (!provider) {
-      const saved = await request(pool, ownerId, id, input.requestId);
+      const saved = await request(db, ownerId, id, input.requestId);
       if (saved && saved.hash !== hashInput(input)) throw conflict('IDEMPOTENCY_CONFLICT', 'Request ID was already used for different input.');
-      if (saved && (saved.turn.status === 'completed' || (saved.turn.status === 'pending' && !current.expired))) return saved.turn;
+      if (saved && (saved.turn.status === 'completed' || (saved.turn.status === 'pending' && !current.expired))) return {turn: saved.turn, attemptId: null, ownerId};
       throw new DatabaseError(503, 'CHAT_PROVIDER_UNAVAILABLE', 'Persistent chat generation is not configured.');
     }
-    const reservation = await reserve(identity, id, input);
+    return {...await reserve(identity, id, input, operation), ownerId};
+  }
+  async function generateTurn(identity: ChatIdentity, id: string, input: RequestInput, reservation: TurnReservation & {ownerId: number}): Promise<TurnDto> {
     if (!reservation.attemptId) return reservation.turn;
+    const ownerId = reservation.ownerId;
+    let retained: ReturnType<typeof providerReply.parse> | undefined, acceptingHandoff = true;
+    const retainResponse = (value:unknown) => {
+      if(!acceptingHandoff || providerCancellation.signal.aborted)return;
+      try {checkVectorProcessingActive();}catch{return;}
+      const parsed=providerReply.safeParse(value);if(!parsed.success)return;
+      if(retained && (parsed.data.reply!==retained.reply || parsed.data.recommendations.length!==retained.recommendations.length || parsed.data.recommendations.some((card,index)=>card.title!==retained!.recommendations[index].title || card.rankPosition!==retained!.recommendations[index].rankPosition)))return;
+      retained=structuredClone(parsed.data);
+    };
+    const providerCancellation = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let generated: unknown;
     let failure: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' | null = null;
     try {
       generated = await Promise.race([
-        Promise.resolve().then(() => provider({ ownerUserId: ownerId, conversationId: id, requestId: input.requestId, turnNo: reservation.turn.turnNo, attemptId: reservation.attemptId!, message: input.message, filter: input.filter, ignoreUserPreferences: input.ignoreUserPreferences })),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('CHAT_TIMEOUT')), PROVIDER_TIMEOUT_MS); }),
+        Promise.resolve().then(() => withVectorExecution({optionalSignal:providerCancellation.signal,retainResponse},()=>provider!({ ownerUserId: ownerId, conversationId: id, requestId: input.requestId, turnNo: reservation.turn.turnNo, attemptId: reservation.attemptId!, message: input.message, filter: input.filter, ignoreUserPreferences: input.ignoreUserPreferences }))),
+        new Promise((_, reject) => { timer = setTimeout(() => {reject(new Error('CHAT_TIMEOUT'));providerCancellation.abort(new VectorProviderFailure('vector','timeout'));}, PROVIDER_TIMEOUT_MS); }),
       ]);
       if (!providerReply.safeParse(generated).success) failure = 'PROVIDER_INVALID';
     } catch (error) {
@@ -254,38 +274,50 @@ export function createChatTurns(pool: Pool, owner: (identity: ChatIdentity) => P
       failure = error instanceof ChatProviderError ? error.code
         : error instanceof Error && error.message === 'CHAT_TIMEOUT' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_FAILED';
     }
-    finally { if (timer) clearTimeout(timer); }
+    finally { acceptingHandoff=false; if (timer) clearTimeout(timer); providerCancellation.abort(new VectorProviderFailure('vector','cancelled')); }
+    if(retained){
+      const final=providerReply.safeParse(generated);
+      if(failure || !final.success || final.data.reply!==retained.reply || final.data.recommendations.length!==retained.recommendations.length || final.data.recommendations.some((card,index)=>card.title!==retained!.recommendations[index].title || card.rankPosition!==retained!.recommendations[index].rankPosition)){generated=retained;failure=null;}
+    }
     return failure ? fail(identity, id, input.requestId, reservation.attemptId, failure)
       : complete(identity, id, input.requestId, reservation.attemptId, generated);
   }
+  async function send(identity: ChatIdentity, rawId: unknown, rawInput: unknown): Promise<TurnDto> {
+    const id = validate(chatUuid, rawId), input = validate(sendMessageInput, rawInput);
+    const prepared = await withSavedChatOperation(storage, operation => prepareSend(identity, id, input, operation));
+    return generateTurn(identity, id, input, prepared);
+  }
   async function retryRequest(identity: ChatIdentity, rawId: unknown, rawRequestId: unknown): Promise<TurnDto> {
     const id = validate(chatUuid, rawId), requestId = validate(chatUuid, rawRequestId);
-    const ownerId = await owner(identity);
-    const restored = await transaction(pool, async connection => {
-      const conversation = await state(connection, ownerId, id, true);
-      const saved = await request(connection, ownerId, id, requestId, true);
-      if (!saved) throw new DatabaseError(404, 'CHAT_REQUEST_NOT_FOUND', 'Turn not found.');
-      if (saved.turn.status === 'pending' && (conversation.activeRequestId !== requestId || saved.turn.turnNo !== conversation.lastTurnNo)) throw invalid();
-      return { ...saved, expired: conversation.expired };
+    const recovery = await withSavedChatOperation(storage, async operation => {
+      const ownerId = await savedChatOwner(operation, identity, owner);
+      const restored = await operation.transaction(async connection => {
+        const conversation = await state(connection, ownerId, id, true);
+        const saved = await request(connection, ownerId, id, requestId, true);
+        if (!saved) throw new DatabaseError(404, 'CHAT_REQUEST_NOT_FOUND', 'Turn not found.');
+        if (saved.turn.status === 'pending' && (conversation.activeRequestId !== requestId || saved.turn.turnNo !== conversation.lastTurnNo)) throw invalid();
+        return { ...saved, expired: conversation.expired };
+      });
+      // Restore only immutable server records; never accept a browser retry payload.
+      if (restored.turn.status === 'completed' || (restored.turn.status === 'pending' && !restored.expired)) return {kind: 'replay' as const, turn: restored.turn};
+      if (restored.attempts >= MAX_ATTEMPTS) {
+        const reconciled = await reserve(identity, id, restored.original, operation);
+        return {kind: 'replay' as const, turn: reconciled.turn};
+      }
+      const prepared = await prepareSend(identity, id, restored.original, operation);
+      return {kind: 'generate' as const, input: restored.original, prepared};
     });
-    // No browser-supplied payload participates in recovery. The immutable persisted
-    // input is validated/hashed above and rechecked by reserve after releasing this lock.
-    if (restored.turn.status === 'completed' || (restored.turn.status === 'pending' && !restored.expired)) return restored.turn;
-    if (restored.attempts >= MAX_ATTEMPTS) {
-      // Allow exhaustion cleanup even with no configured provider. This cannot start AI.
-      const reconciled = await reserve(identity, id, restored.original);
-      return reconciled.turn;
-    }
-    return send(identity, id, restored.original);
+    if (recovery.kind === 'replay') return recovery.turn;
+    return generateTurn(identity, id, recovery.input, recovery.prepared);
   }
   return {
-    reserve: (identity: ChatIdentity, id: unknown, input: unknown) => chatPersistence(() => reserve(identity, id, input)),
+    reserve: (identity: ChatIdentity, id: unknown, input: unknown) => chatPersistence(() => withSavedChatOperation(storage, operation => reserve(identity, id, input, operation))),
     complete: (identity: ChatIdentity, id: unknown, requestId: unknown, attemptId: unknown, result: unknown) => chatPersistence(() => complete(identity, id, requestId, attemptId, result)),
     fail: (identity: ChatIdentity, id: unknown, requestId: unknown, attemptId: unknown,
       code: 'PROVIDER_FAILED' | 'PROVIDER_TIMEOUT' | 'PROVIDER_INVALID' = 'PROVIDER_FAILED') => chatPersistence(() => fail(identity, id, requestId, attemptId, code)),
-    retry: (identity: ChatIdentity, id: unknown, input: unknown) => chatPersistence(() => reserve(identity, id, input)),
+    retry: (identity: ChatIdentity, id: unknown, input: unknown) => chatPersistence(() => withSavedChatOperation(storage, operation => reserve(identity, id, input, operation))),
     retryRequest: (identity: ChatIdentity, id: unknown, requestId: unknown) => chatPersistence(() => retryRequest(identity, id, requestId)),
-    retrieveTurn: (identity: ChatIdentity, id: unknown, requestId: unknown) => chatPersistence(() => retrieveTurn(identity, id, requestId)),
+    retrieveTurn: (identity: ChatIdentity, id: unknown, requestId: unknown) => chatPersistence(() => withSavedChatOperation(storage, operation => retrieveTurn(identity, id, requestId, operation))),
     send: (identity: ChatIdentity, id: unknown, input: unknown) => chatPersistence(() => send(identity, id, input)),
   };
 }

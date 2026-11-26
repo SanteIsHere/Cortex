@@ -1,3 +1,5 @@
+import {fenceVectorProvider,VectorProviderFailure,reportVectorProvider} from './vectorProvider';
+import {hasVectorExecution} from './vectorExecution';
 // Provider-neutral game metadata routing (IGDB and RAWG).
 //
 // - List lookups (search/browse) try the primary provider first and fall back to the other.
@@ -58,14 +60,19 @@ export function createMetadataRouter<List, Details>(
   async function withFallback<T>(label: string, call: (provider: MetadataProvider<List, Details>) => Promise<T>): Promise<T> {
     let firstError: unknown;
     for (const source of order()) {
+      fenceVectorProvider('metadata');
       try {
         const result = await call(providers[source]);
+        fenceVectorProvider('metadata');
         markHealthy(source);
         return result;
       } catch (error) {
+        fenceVectorProvider('metadata');
+        if(error instanceof VectorProviderFailure && error.outcome==='cancelled')throw error;
         markFailed(source);
         firstError ??= error;
-        warn(`[Metadata] ${source.toUpperCase()} ${label} failed; trying the next provider.`, error);
+        if(hasVectorExecution())reportVectorProvider('metadata',error instanceof VectorProviderFailure?error.outcome:'failed');
+        else warn(`[Metadata] ${source.toUpperCase()} ${label} failed; trying the next provider.`, error);
       }
     }
     throw firstError;
@@ -73,11 +80,15 @@ export function createMetadataRouter<List, Details>(
 
   async function details(id: string, source: MetadataSource): Promise<Details> {
     if (!isMetadataSource(source)) throw new Error(`Unknown metadata source: ${String(source)}`);
+    fenceVectorProvider('metadata');
     try {
       const result = await providers[source].details(id);
+      fenceVectorProvider('metadata');
       markHealthy(source);
       return result;
     } catch (error) {
+      fenceVectorProvider('metadata');
+      if(error instanceof VectorProviderFailure && error.outcome==='cancelled')throw error;
       markFailed(source);
       throw error;
     }

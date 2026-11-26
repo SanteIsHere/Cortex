@@ -337,11 +337,12 @@ export default function GameCard({
           </View>
         ) : null}
 
-        <View style={styles.actionsRow}>
+        {/* Library cards stack Details above the move buttons: four buttons don't fit one row in a kanban column. */}
+        <View style={[styles.actionsRow, showMoveButtons && styles.actionsRowStacked]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`View details for ${game.title}`}
-            style={({ hovered }: any) => [styles.button, styles.detailsBtn, hovered && styles.detailsBtnHover]}
+            style={({ hovered }: any) => [styles.button, styles.detailsBtn, showMoveButtons && styles.detailsBtnStacked, hovered && styles.detailsBtnHover]}
             onPress={(e: any) => {
               e?.stopPropagation?.();
               onPressDetails();
@@ -351,13 +352,13 @@ export default function GameCard({
           </Pressable>
 
           {showMoveButtons ? (
-            <View style={styles.moveGroup}>
+            <View style={[styles.moveGroup, styles.moveGroupStacked]}>
               {moveOptions!.map((opt) => (
                 <Pressable
                   key={opt.value}
                   accessibilityRole="button"
                   accessibilityLabel={`Move ${game.title} to ${opt.label}`}
-                  style={({ hovered }: any) => [styles.moveBtn, hovered && styles.moveBtnHover]}
+                  style={({ hovered }: any) => [styles.moveBtn, styles.moveBtnStacked, hovered && styles.moveBtnHover]}
                   onPress={(e: any) => {
                     e?.stopPropagation?.();
                     onMoveStatus!(opt.value);
@@ -491,6 +492,7 @@ const styles = StyleSheet.create({
   reasonLabel: { color: colors.badgeText, fontSize: 11, fontWeight: '700' },
   reasonText: { color: colors.textBody, fontSize: 12, lineHeight: 16 },
   actionsRow: { flexDirection: 'row', gap: 8, marginTop: 'auto', paddingTop: 4 },
+  actionsRowStacked: { flexDirection: 'column', alignItems: 'stretch' },
   button: {
     flex: 1,
     minHeight: TOUCH_TARGET,
@@ -504,6 +506,7 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.5 },
   detailsBtn: { backgroundColor: colors.surfaceModal, borderWidth: 1, borderColor: colors.border },
   detailsBtnHover: { backgroundColor: colors.border, borderColor: colors.linkText } as any,
+  detailsBtnStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } as any,
   detailsBtnText: { color: colors.textPrimary, fontSize: 12.5, fontWeight: '600' },
   addBtn: { backgroundColor: colors.primary },
   addBtnHover: { backgroundColor: colors.primaryHover } as any,
@@ -512,6 +515,7 @@ const styles = StyleSheet.create({
   addBtnText: { color: colors.white, fontSize: 12.5, fontWeight: '700' },
   removeBtnText: { color: colors.dangerText },
   moveGroup: { flexDirection: 'row', gap: 6 },
+  moveGroupStacked: { alignSelf: 'stretch' },
   moveBtn: {
     width: TOUCH_TARGET,
     height: TOUCH_TARGET,
@@ -524,5 +528,6 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   } as any,
   moveBtnHover: { borderColor: colors.linkText, backgroundColor: colors.surfaceHover } as any,
+  moveBtnStacked: { flex: 1, width: 'auto', minWidth: 0 } as any,
   moveIcon: { fontSize: 16 },
 });

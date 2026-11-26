@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CHAT_RECOMMENDATION_MAX_BYTES, recommendationSnapshot } from '../database/chatValidation';
+import { CHAT_RECOMMENDATION_MAX_BYTES, CHAT_RECOMMENDATIONS_MAX_BYTES, recommendationSnapshot } from '../database/chatValidation';
 import { ChatProviderError } from './chatProviderError';
 import type { ChatRecommendationSnapshot } from '../types/chat';
 import type { HydratedRecommendation } from './recommendationHydration';
@@ -47,13 +47,13 @@ export function sanitizeRawgMetadata(raw: unknown): RawgMetadata | null {
 }
 
 /** Preserve identifiers/title and valid image/platforms while fitting optional content. */
-export function fitRecommendationSnapshot(input: ChatRecommendationSnapshot): ChatRecommendationSnapshot {
+export function fitRecommendationSnapshot(input: ChatRecommendationSnapshot, maxBytes = CHAT_RECOMMENDATION_MAX_BYTES): ChatRecommendationSnapshot {
   const card = { ...input, platforms: [...input.platforms] };
   const size = () => Buffer.byteLength(JSON.stringify(card), 'utf8');
   // Trim optional text before sacrificing image or platforms. The assistant reply is separate.
   for (const field of ['description', 'matchRationale', 'genre', 'sessionLength'] as const) {
     const original = card[field];
-    if (size() <= CHAT_RECOMMENDATION_MAX_BYTES || typeof original !== 'string') continue;
+    if (size() <= maxBytes || typeof original !== 'string') continue;
     let low = 0, high = original.length;
     const assign = (units: number) => {
       const prefix = boundedMetadataText(original, units, 48000);
@@ -63,12 +63,12 @@ export function fitRecommendationSnapshot(input: ChatRecommendationSnapshot): Ch
     };
     while (low < high) {
       const mid = Math.ceil((low + high) / 2); assign(mid);
-      if (size() <= CHAT_RECOMMENDATION_MAX_BYTES) low = mid; else high = mid - 1;
+      if (size() <= maxBytes) low = mid; else high = mid - 1;
     }
     assign(low);
   }
-  while (size() > CHAT_RECOMMENDATION_MAX_BYTES && card.platforms.length) card.platforms.pop();
-  if (size() > CHAT_RECOMMENDATION_MAX_BYTES) delete card.coverUrl;
+  while (size() > maxBytes && card.platforms.length) card.platforms.pop();
+  if (size() > maxBytes) delete card.coverUrl;
   const parsed = recommendationSnapshot.safeParse(card);
   if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
   return parsed.data;
@@ -106,4 +106,25 @@ export function snapshotFromHydrated(card: HydratedRecommendation): ChatRecommen
   } catch {
     return null;
   }
+}
+
+/** Fit all cards rather than drop later games when a larger list reaches the existing 32 KiB bound. */
+export function fitRecommendationList(cards: ChatRecommendationSnapshot[]): ChatRecommendationSnapshot[] {
+ const result=structuredClone(cards);
+ const size=()=>Buffer.byteLength(JSON.stringify(result),'utf8');
+ if(size()<=CHAT_RECOMMENDATIONS_MAX_BYTES)return result;
+ // Sacrifice optional provider text before any valid generated rationale, image or identity.
+ for(const field of ['description','genre'] as const){
+  for(const card of [...result].sort((a,b)=>(b[field]?.length??0)-(a[field]?.length??0))){
+   if(size()<=CHAT_RECOMMENDATIONS_MAX_BYTES)return result;
+   const text=card[field];if(!text)continue;
+   let low=0,high=text.length;
+   const assign=(units:number)=>{const value=boundedMetadataText(text,units,48000);if(value)card[field]=value;else delete card[field];};
+   while(low<high){const mid=Math.ceil((low+high)/2);assign(mid);if(size()<=CHAT_RECOMMENDATIONS_MAX_BYTES)low=mid;else high=mid-1;}
+   assign(low);
+  }
+ }
+ if(size()<=CHAT_RECOMMENDATIONS_MAX_BYTES)return result;
+ const budget=Math.min(CHAT_RECOMMENDATION_MAX_BYTES,Math.floor((CHAT_RECOMMENDATIONS_MAX_BYTES-2-Math.max(0,cards.length-1))/Math.max(1,cards.length)));
+ return result.map(card=>fitRecommendationSnapshot(card,budget));
 }

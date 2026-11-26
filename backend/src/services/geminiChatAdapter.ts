@@ -1,3 +1,6 @@
+import {enrichVectorCards,baseVectorCards} from './vectorEnrichment';
+import {retainVectorResponse} from './vectorExecution';
+import {checkVectorProcessingActive, currentVectorOptionalSignal} from './vectorExecution';
 import { stored, providerReply } from '../database/chatValidation';
 import { generationContext, vectorLibraryEntry, vectorPreferences, vectorProviderInput, vectorResult, GenerationContext, VectorLibraryEntry, MAX_LIBRARY_ENTRIES } from '../database/vectorValidation';
 import { VECTOR_MODEL, VECTOR_PROMPT_VERSION, VectorGenerate } from './vectorPrompt';
@@ -6,7 +9,7 @@ import type { ChatContextStore } from './chatContextStore';
 import { detectGenreFromMessage } from './genreService';
 import { ChatProviderError } from './chatProviderError';
 import { hydrateRecommendations, HydrationDependencies } from './recommendationHydration';
-import { snapshotFromHydrated } from './chatRecommendation';
+import { snapshotFromHydrated,fitRecommendationList } from './chatRecommendation';
 import { excludeLibraryGames } from './libraryExclusion';
 import type { ChatProvider, ChatRecommendationSnapshot } from '../types/chat';
 
@@ -45,15 +48,20 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
 
       // US002: the user's library, skipped in Incognito mode. Optional: a failure or timeout recommends without it.
       let library: VectorLibraryEntry[] = [];
+      let libraryAvailable = false;
       if (!input.ignoreUserPreferences) {
         try {
           const rows = await deadline(() => deps.library(input.ownerUserId), DATABASE_TIMEOUT_MS);
           // Keep only well-formed entries so one bad row cannot drop the whole library.
+          libraryAvailable = Array.isArray(rows);
           if (Array.isArray(rows)) library = rows.flatMap(row => {
             const entry = vectorLibraryEntry.safeParse(row);
             return entry.success ? [entry.data] : [];
           }).slice(0, MAX_LIBRARY_ENTRIES);
-        } catch { /* Library context is optional; recommend without it. */ }
+        } catch (error) {
+          if (currentVectorOptionalSignal()?.aborted) throw error;
+          // Optional failure is represented explicitly; it is not a known-empty library.
+        }
       }
 
       // Build the context without the library first, then add as much of the library as fits the size cap.
@@ -62,9 +70,10 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
       while (library.length && !generationContext.safeParse({ ...base, library }).success) {
         library = library.slice(0, -1);   // entries are ordered by priority, so drop from the end
       }
-      context = stored(generationContext, library.length ? { ...base, library } : base);
+      context = stored(generationContext, input.ignoreUserPreferences ? base : libraryAvailable ? { ...base, library } : { ...base, libraryUnavailable: true });
     }
     // Freeze server-resolved context for subsequent retries, and fence stale workers before generation.
+    checkVectorProcessingActive(); // Fence a new database transaction; do not alter its statements or cancellation domain.
     context = await deps.store.freezeRequest(input, context);
     const history = completedExchanges(await deps.store.history(input), input);
     const request = buildVectorRequest(input, context, history);
@@ -81,31 +90,30 @@ export function geminiChatAdapter(deps: GeminiChatDependencies): ChatProvider {
     }
     const parsed = vectorResult.safeParse(rawResult);
     if (!parsed.success) throw new ChatProviderError('PROVIDER_INVALID');
-    const result = parsed.data;
+    const result = structuredClone(parsed.data);
     // US002: never return games the user already completed, dropped or is playing, even if Vector suggests them.
     const allowed = excludeLibraryGames(result.recommendations, context.library ?? []);
-    const cards = await hydrateRecommendations(allowed.map((candidate, index) => ({
+    const candidates = allowed.map((candidate, index) => ({
       rankPosition: candidate.rankPosition ?? index + 1,
       gameTitle: candidate.gameTitle,
       gameGenre: candidate.gameGenre ?? null,
       matchRationale: candidate.matchRationale ?? undefined,
       sessionLength: candidate.sessionLength ?? undefined,
       platforms: candidate.platforms,
-    })), {
-      // Incognito requests are not recorded in the Recent Recommendations history, matching the stateless endpoint.
-      userId: input.ignoreUserPreferences ? null : input.ownerUserId,
-      preferredDifficulty: context.preferences.preferredDifficulty,
-      effectiveFilter: context.effectiveFilter,
-      lookupTimeoutMs: RAWG_LOOKUP_TIMEOUT_MS,
-      databaseTimeoutMs: DATABASE_TIMEOUT_MS,
-      parallelLookups: true,
-    }, { ...deps.hydration, warn: () => { /* Never log provider/RAWG errors that may echo user text. */ } });
+    }));
+    const handoff = (cards: ReturnType<typeof baseVectorCards>) => {
+      const snapshots=cards.flatMap(card=>{const value=snapshotFromHydrated(card);return value?[value]:[];});
+      retainVectorResponse({reply:result.reply,recommendations:fitRecommendationList(snapshots)});
+    };
+    const options={userId:input.ignoreUserPreferences?null:input.ownerUserId,preferredDifficulty:context.preferences.preferredDifficulty,effectiveFilter:context.effectiveFilter};
+    handoff(baseVectorCards(candidates,options,deps.hydration));
+    const cards = await enrichVectorCards(candidates,options,deps.hydration,{onProgress:handoff});
     const recommendations: ChatRecommendationSnapshot[] = [];
     for (const card of cards.sort((x, y) => x.rankPosition - y.rankPosition)) {
       const snapshot = snapshotFromHydrated(card);
       if (snapshot) recommendations.push(snapshot);
     }
-    const response = providerReply.safeParse({ reply: result.reply, recommendations });
+    const response = providerReply.safeParse({ reply: result.reply, recommendations:fitRecommendationList(recommendations) });
     if (!response.success) throw new ChatProviderError('PROVIDER_INVALID');
     return response.data;
   };

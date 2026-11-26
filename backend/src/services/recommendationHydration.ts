@@ -8,6 +8,8 @@ import { resolveRecommendedGame, RawgLookup } from './recommendationEnrichment';
 export type PreferredDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Any';
 
 export interface CacheGameInput {
+  /** Vector already performed this metadata lookup; do not repeat it from the optional cache. */
+  metadataResolved?: boolean;
   id: string;
   /** Provider `id` belongs to; the cache stores (api_source, external_api_id) pairs. */
   api_source?: 'igdb' | 'rawg';
@@ -25,9 +27,9 @@ export interface CacheGameInput {
 export interface HydrationDependencies {
   rawg: RawgLookup;
   /** Upserts the RAWG game into the local cache and returns its internal game_id. */
-  cacheGame: (game: CacheGameInput) => Promise<number | null>;
+  cacheGame: (game: CacheGameInput, signal?: AbortSignal) => Promise<number | null>;
   /** Inserts a recommendations row (history) and returns its id. */
-  recordRecommendation: (userId: number, gameId: number, rankPosition: number, reason: string) => Promise<number | null>;
+  recordRecommendation: (userId: number, gameId: number, rankPosition: number, reason: string, signal?: AbortSignal) => Promise<number | null>;
   difficultyLabel: (title: string) => 'Easy' | 'Medium' | 'Hard' | null;
   warn?: (message: string, error: unknown) => void;
 }
@@ -60,7 +62,7 @@ export interface HydratedRecommendation {
   sessionLength: string;
   platforms: string[];
   matchRationale: string;
-  difficulty: 'Easy' | 'Medium' | 'Hard';
+  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Variable';
 }
 
 const DEFAULT_REASON = 'Recommended based on your preferences.';
@@ -73,12 +75,12 @@ function names(value: unknown): string[] {
 }
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
-function withTimeout<T>(operation: () => Promise<T>, milliseconds?: number): Promise<T> {
+function withTimeout<T>(operation: () => Promise<T>, milliseconds?: number, cancel?: () => void): Promise<T> {
   if (!milliseconds) return operation();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.resolve().then(operation),
-    new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error('Lookup timed out')), milliseconds); }),
+    new Promise<T>((_, reject) => { timer = setTimeout(() => { reject(new Error('Lookup timed out')); cancel?.(); }, milliseconds); }),
   ]).finally(() => { if (timer) clearTimeout(timer); });
 }
 
@@ -110,6 +112,7 @@ export async function hydrateRecommendations(
     let internalGameId: number | null = null;
 
     if (gameData) {
+      const cancellation = new AbortController();
       try {
         internalGameId = await withTimeout(() => deps.cacheGame({
           id: gameData.external_api_id,
@@ -123,7 +126,7 @@ export async function hydrateRecommendations(
           rawg_rating: gameData.rating,
           genres: names(gameData.genre).map((name) => ({ name })),
           platforms: names(gameData.platforms).map((name) => ({ platform: { name } })),
-        }), options.databaseTimeoutMs);
+        }, cancellation.signal), options.databaseTimeoutMs, () => cancellation.abort());
       } catch (error) {
         warn(`RAWG lookup fallback for ${rec.gameTitle}:`, error);
       }
@@ -131,9 +134,10 @@ export async function hydrateRecommendations(
 
     let recommendationId: number | null = null;
     if (options.userId && internalGameId) {
+      const cancellation = new AbortController();
       try {
         recommendationId = await withTimeout(() => deps.recordRecommendation(
-          options.userId!, internalGameId!, rankPosition, rec.matchRationale || DEFAULT_REASON), options.databaseTimeoutMs);
+          options.userId!, internalGameId!, rankPosition, rec.matchRationale || DEFAULT_REASON, cancellation.signal), options.databaseTimeoutMs, () => cancellation.abort());
       } catch (error) {
         warn('Failed to persist recommendation into MySQL:', error);
       }

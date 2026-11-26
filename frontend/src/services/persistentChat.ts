@@ -1,5 +1,6 @@
 import type { ChatApi } from './chatApi';
 import { ChatApiError } from './chatApi';
+import { vectorFailureMessage } from './vectorRequest';
 import { browserChatStorage, ChatStorage, newChatRequestId } from './chatStorage';
 import type { ChatTurn, Conversation, PersistentMessage, SendChatInput } from '../types/chat';
 import { chatTitleFromMessage, DEFAULT_CHAT_TITLE } from './chatPresentation';
@@ -58,9 +59,9 @@ export class PersistentChatController {
     const text = fatal ? (error instanceof ChatApiError && error.status === 403
       ? 'Your account cannot access saved chat. Sign in again or contact your team.' : 'Your session expired. Sign in again to access saved chat.')
       : loading ? 'Saved chats could not be loaded right now.'
-      : error instanceof ChatApiError && error.status === 409 ? error.message
+      : error instanceof ChatApiError && error.status === 409 ? vectorFailureMessage(error, true)
       : error instanceof ChatApiError && error.status === 503 ? 'Chat could not confirm this request. Check its status or retry the same request.'
-      : 'Chat is unavailable. Check your connection and try again.';
+      : vectorFailureMessage(error, true);
     this.patch({ error: text, fatal, ...(fatal ? { accountVerified: false } : {}), busy: false, loading: false });
   }
   async start() {
@@ -257,7 +258,7 @@ export class PersistentChatController {
     const epoch = this.epoch; this.patch({ busy: true, error: null });
     try {
       await this.api.remove(id, this.abort.signal);
-      this.forgetConversation(id); if (!this.valid(epoch)) return;
+      if (!this.valid(epoch)) return; this.forgetConversation(id);
       this.patch({ conversations: this.state.conversations.filter(c => c.conversationId !== id) });
     } catch (error) {
       // Already gone (e.g. deleted in another tab): drop it from the list instead of showing an error.

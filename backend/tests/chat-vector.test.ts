@@ -129,9 +129,9 @@ test('no RAWG match keeps identifiers null and uses the same card defaults as /a
   h.deps.generate = async request => { h.requests.push(request); return { text: JSON.stringify({ reply: 'Try Woodle', recommendations: [{ gameTitle: 'Woodle' }] }) }; };
   const result: any = await geminiChatAdapter(h.deps)(h.current), card = result.recommendations[0];
   assert.equal(card.gameId, null); assert.equal(card.external_api_id, null); assert.equal(card.rating, null); assert.equal(card.playtime, null);
-  // Main's defaults: preferred difficulty, effective filter as session length, 'PC', generic rationale.
+  // Preserve difficulty/time/rationale defaults; unresolved platforms remain unknown.
   assert.equal(card.difficulty, 'Easy'); assert.equal(card.sessionLength, '< 30 Mins');
-  assert.deepEqual(card.platforms, ['PC']); assert.equal(card.matchRationale, 'Recommended based on your preferences.');
+  assert.deepEqual(card.platforms, []); assert.equal(card.matchRationale, 'Recommended based on your preferences.');
   assert.deepEqual(h.cached, []); assert.deepEqual(h.recorded, []);
 });
 test('RAWG failures degrade metadata without losing a valid reply', async () => {
@@ -141,7 +141,7 @@ test('RAWG failures degrade metadata without losing a valid reply', async () => 
 });
 test('malformed JSON, missing/oversized text and invalid model snapshots are safe provider-invalid failures', async () => {
   for (const text of ['```json {} ```', '{broken', '{}', JSON.stringify({ reply: 'x', recommendations: [{ ...candidate, platforms: 'PC' }] }),
-    JSON.stringify({ reply: 'x', recommendations: [candidate, candidate, candidate, candidate] }),
+    JSON.stringify({ reply: 'x', recommendations: Array.from({length:11},()=>candidate) }),
     JSON.stringify({ ...llm, gameTitle: 'Legacy flat field' }), 'x'.repeat(65537)]) {
     const h = harness(); h.deps.generate = async () => ({ text });
     await assert.rejects(geminiChatAdapter(h.deps)(h.current), code('PROVIDER_INVALID'));
