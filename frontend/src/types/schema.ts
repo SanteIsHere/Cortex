@@ -129,6 +129,12 @@ export interface CatalogGameCardItem {
   rating?: number | null;
   rawg_rating?: number | null;
   user_rating?: number | null;
+  /** Session length Vector gave (e.g. "30 - 45 mins"); overrides the estimate from playtime. */
+  session_length?: string | null;
+  /** Vector's rank for this pick (1 = best match). */
+  rank_position?: number | null;
+  /** When Vector recommended it (ISO string), shown on the Home screen. */
+  recommended_at?: string | null;
 }
 
 export interface UserLibraryItemResponse extends UserGameLibrary {

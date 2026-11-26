@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../themes/colors';
 import { API_BASE_URL } from '../services/apiConfig';
 
@@ -90,18 +90,18 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
-          <TouchableOpacity onPress={onNavigateBack} style={styles.backBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to App" onPress={onNavigateBack} style={styles.backBtn}>
             <Text style={styles.backBtnText}>‹ Back to App</Text>
           </TouchableOpacity>
 
           <View style={styles.headerRow}>
-            <Text style={styles.title}>System Diagnostics</Text>
+            <Text accessibilityRole="header" style={styles.title}>System Diagnostics</Text>
             <Text style={styles.badge}>ADMIN</Text>
           </View>
           <Text style={styles.subTitle}>Live infrastructure telemetry & connection checks</Text>
 
           {loading ? (
-            <ActivityIndicator color={colors.primary} size="large" style={{ marginVertical: 30 }} />
+            <ActivityIndicator accessibilityLabel="Loading" color={colors.primary} size="large" style={{ marginVertical: 30 }} />
           ) : (
             <View style={styles.statusGrid}>
               <View style={styles.row}>
@@ -112,7 +112,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
               </View>
 
               <View style={styles.row}>
-                <Text style={styles.label}>Cloud SQL (MySQL 8.0)</Text>
+                <Text style={styles.label}>Database (TiDB Cloud)</Text>
                 <Text
                   style={[
                     styles.val,
@@ -145,7 +145,7 @@ export default function AdminStatusScreen({ onNavigateBack, authToken }: AdminSt
             </View>
           )}
 
-          <TouchableOpacity style={styles.refreshBtn} onPress={checkDiagnostics} disabled={loading}>
+          <TouchableOpacity accessibilityRole="button" style={styles.refreshBtn} onPress={checkDiagnostics} disabled={loading}>
             <Text style={styles.refreshBtnText}>Re-run Connectivity Tests</Text>
           </TouchableOpacity>
         </View>
@@ -168,8 +168,9 @@ const styles = StyleSheet.create({
   },
   backBtn: { marginBottom: 12 },
   backBtnText: { color: colors.linkText, fontSize: 14, fontWeight: '600' },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary },
+  // Wraps so the ADMIN badge drops below the title on phones instead of overflowing the card
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
+  title: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary, flexShrink: 1 },
   badge: {
     backgroundColor: colors.primarySubtleHover,
     color: colors.badgeText,
@@ -185,12 +186,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  label: { color: colors.textBody, fontSize: 14, fontWeight: '500' },
-  val: { fontWeight: '700', fontSize: 14 },
+  label: { color: colors.textBody, fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  val: { fontWeight: '700', fontSize: 14, flexShrink: 0 },
   green: { color: colors.success },
   red: { color: colors.danger },
   amber: { color: colors.warning },

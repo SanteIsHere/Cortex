@@ -8,11 +8,13 @@ import {
   ActivityIndicator,
   StyleSheet,
   Pressable,
+  Platform,
 } from 'react-native';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithCredential,
   GoogleAuthProvider,
   updateProfile,
 } from 'firebase/auth';
@@ -21,6 +23,7 @@ import { colors } from '../themes/colors';
 import { RequestInterrupted, RequestScope, type RequestAttempt } from '../services/boundedRequest';
 import { synchronizeLogin } from '../services/chatLogin';
 import { API_BASE_URL } from '../services/apiConfig';
+import { useNativeGoogleSignIn } from '../services/nativeGoogleSignIn';
 
 interface AuthModalProps {
   visible: boolean;
@@ -51,6 +54,7 @@ export default function AuthModal({
   const lastNameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
+  const promptNativeGoogle = useNativeGoogleSignIn();
 
   const beginAttempt = () => {
     const attempt = requests.current.begin();
@@ -169,8 +173,27 @@ export default function AuthModal({
     setErrorMessage(null);
 
     try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
+      let result;
+      if (Platform.OS === 'web') {
+        result = await signInWithPopup(auth, new GoogleAuthProvider());
+      } else {
+        // signInWithPopup is web-only; on native, get an ID token from Google first.
+        if (!promptNativeGoogle) {
+          setErrorMessage('Google Sign-In is not available on this device yet. Use email and password instead.');
+          return;
+        }
+        const google = await promptNativeGoogle();
+        if (!requests.current.current(attempt)) return;
+        if (google.type === 'cancel') {
+          setErrorMessage('Google Sign-In was cancelled.');
+          return;
+        }
+        if (google.type === 'error') {
+          setErrorMessage(google.message);
+          return;
+        }
+        result = await signInWithCredential(auth, GoogleAuthProvider.credential(google.idToken));
+      }
       if (!requests.current.current(attempt)) return;
       const token = await result.user.getIdToken();
       if (!requests.current.current(attempt)) return;
@@ -196,11 +219,13 @@ export default function AuthModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={cancelAndClose}>
-      <Pressable style={styles.backdrop} onPress={cancelAndClose}>
-        <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+      <Pressable accessible={false} focusable={false} style={styles.backdrop} onPress={cancelAndClose}>
+        <Pressable accessible={false} focusable={false} style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
           <View style={styles.headerRow}>
-            <Text style={styles.brandTitle}>{isRegister ? 'Create Account' : 'Welcome Back'}</Text>
+            <Text accessibilityRole="header" style={styles.brandTitle}>{isRegister ? 'Create Account' : 'Welcome Back'}</Text>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close"
               style={({ hovered }: any) => [
                 styles.modalCloseBtn,
                 hovered && styles.modalCloseBtnHover,
@@ -217,13 +242,14 @@ export default function AuthModal({
               : 'Sign in to access your personal library and saved recommendations.'}
           </Text>
 
-          {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+          {errorMessage && <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text>}
 
           {isRegister && (
             <View style={styles.nameRow}>
               <View style={styles.nameField}>
                 <Text style={styles.label}>First Name</Text>
                 <TextInput
+                  accessibilityLabel="First Name"
                   style={styles.input}
                   placeholder="John"
                   placeholderTextColor={colors.textSubtle}
@@ -236,6 +262,7 @@ export default function AuthModal({
               <View style={styles.nameField}>
                 <Text style={styles.label}>Last Name</Text>
                 <TextInput
+                  accessibilityLabel="Last Name"
                   ref={lastNameRef}
                   style={styles.input}
                   placeholder="Doe"
@@ -251,6 +278,7 @@ export default function AuthModal({
 
           <Text style={styles.label}>Email</Text>
           <TextInput
+            accessibilityLabel="Email"
             ref={emailRef}
             style={styles.input}
             placeholder="user@example.com"
@@ -271,6 +299,7 @@ export default function AuthModal({
 
           <Text style={styles.label}>Password</Text>
           <TextInput
+            accessibilityLabel="Password"
             ref={passwordRef}
             style={styles.input}
             placeholder="••••••••••••"
@@ -284,6 +313,7 @@ export default function AuthModal({
           />
 
           <Pressable
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.primaryBtn,
               hovered && styles.primaryBtnHover,
@@ -292,7 +322,7 @@ export default function AuthModal({
             disabled={loading || googleLoading}
           >
             {loading ? (
-              <ActivityIndicator color={colors.white} />
+              <ActivityIndicator accessibilityLabel="Loading" color={colors.white} />
             ) : (
               <Text style={styles.primaryBtnText}>{isRegister ? 'Sign Up' : 'Sign In'}</Text>
             )}
@@ -305,15 +335,17 @@ export default function AuthModal({
           </View>
 
           <Pressable
+            accessibilityRole="button"
             style={({ hovered }: any) => [
               styles.googleBtn,
               hovered && styles.googleBtnHover,
             ]}
+            accessibilityLabel="Continue with Google"
             onPress={handleGoogleSignIn}
             disabled={loading || googleLoading}
           >
             {googleLoading ? (
-              <ActivityIndicator color={colors.textPrimary} size="small" />
+              <ActivityIndicator accessibilityLabel="Loading" color={colors.textPrimary} size="small" />
             ) : (
               <View style={styles.googleBtnInner}>
                 <Text style={styles.googleIconText}>G</Text>
@@ -324,6 +356,7 @@ export default function AuthModal({
 
           <View style={styles.footerRow}>
             <TouchableOpacity
+              accessibilityRole="button"
               onPress={() => {
                 setIsRegister(!isRegister);
                 setErrorMessage(null);

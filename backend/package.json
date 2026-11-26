@@ -4,7 +4,7 @@
   "description": "Video Game Recommender API",
   "main": "src/server.ts",
   "scripts": {
-    "test": "tsx --test tests/gameMetadata.test.ts tests/recommendationHistory.test.ts tests/reviewValidation.test.ts tests/libraryExclusion.test.ts tests/gameTypeFilters.test.ts",
+    "test": "tsx --test tests/gameMetadata.test.ts tests/recommendationHistory.test.ts tests/reviewValidation.test.ts tests/libraryExclusion.test.ts tests/gameTypeFilters.test.ts tests/gameSourceRepair.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
@@ -12,6 +12,7 @@
     "migrate": "tsx scripts/migrate.ts up",
     "migrate:status": "tsx scripts/migrate.ts status",
     "migrate:baseline": "tsx scripts/migrate.ts baseline",
+    "repair:game-sources": "tsx scripts/fixGameSources.ts",
     "test:migrations": "tsx --test tests/migrations.test.ts tests/migrationRunner.test.ts"
   },
   "dependencies": {

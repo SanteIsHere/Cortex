@@ -20,6 +20,8 @@ export function useToast() {
 
   const toastElement = toast ? (
     <Animated.View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
       pointerEvents="none"
       style={[
         styles.container,

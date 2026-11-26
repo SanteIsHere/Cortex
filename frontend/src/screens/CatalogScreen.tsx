@@ -5,18 +5,26 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Platform,
-  Modal,
   Pressable,
   useWindowDimensions,
+  type AccessibilityRole,
+  type AccessibilityState,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import { colors } from '../themes/colors';
-import CoverArt from '../components/CoverArt';
-import { formatPlaytime, getDifficultyBadge, getEstimatedSessionTime} from '../components/GameCard';
+import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
+import GameCard from '../components/GameCard';
+import GameDetailsModal, {
+  DetailsActionButton,
+  DetailsSectionLabel,
+  LIBRARY_STATUS_OPTIONS,
+  StatusPicker,
+} from '../components/GameDetailsModal';
+import { detailsMatchGame, normalizeToGameCard } from '../utils/gameAdapter';
 import { API_BASE_URL } from '../services/apiConfig';
 
 /**
@@ -30,12 +38,15 @@ interface HoverTouchableProps {
   disabled?: boolean;
   onPress?: (e: any) => void;
   accessibilityLabel?: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
   children?: React.ReactNode;
 }
 
 function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: HoverTouchableProps) {
   return (
     <Pressable
+      accessibilityRole="button"
       {...rest}
       disabled={disabled}
       style={({ hovered, pressed }: any) => [
@@ -47,6 +58,21 @@ function HoverTouchable({ style, hoverStyle, disabled, children, ...rest }: Hove
     >
       {children}
     </Pressable>
+  );
+}
+
+// Horizontally scrollable on narrow screens so the filter pills take one row.
+function ToggleRow({ compact, children }: { compact: boolean; children: React.ReactNode }) {
+  if (!compact) return <View style={styles.filterTogglesRow}>{children}</View>;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.filterTogglesScroll}
+      contentContainerStyle={styles.filterTogglesScrollContent}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -138,59 +164,10 @@ const PLAYTIME_FILTERS = [
   { label: '⏱ Long (30h+)', value: '30,100' },
 ];
 
-const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Playing', value: 'playing' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Dropped', value: 'dropped' },
-];
-
 function sanitizeNumericId(val: string | number): string {
   const str = String(val).replace(/^[^\d]+/, '').trim();
   const match = str.match(/\d+/);
   return match ? match[0] : '101';
-}
-
-function parsePlatforms(platforms: any): { label: string; icon: string }[] {
-  let list: string[] = [];
-  if (Array.isArray(platforms)) {
-    list = platforms.map((p) => (typeof p === 'string' ? p : p?.platform?.name || p?.name || ''));
-  } else if (typeof platforms === 'string') {
-    list = platforms.split(',').map((s) => s.trim());
-  }
-
-  const seen = new Set<string>();
-  const badges: { label: string; icon: string }[] = [];
-
-  for (const raw of list) {
-    if (!raw) continue;
-    const lower = raw.toLowerCase();
-    let badge: { label: string; icon: string } | null = null;
-    if (lower.includes('pc') || lower.includes('windows') || lower.includes('linux')) {
-      badge = { label: 'PC', icon: '💻' };
-    } else if (lower.includes('playstation 5') || lower === 'ps5') {
-      badge = { label: 'PS5', icon: '🎮' };
-    } else if (lower.includes('playstation 4') || lower === 'ps4') {
-      badge = { label: 'PS4', icon: '🎮' };
-    } else if (lower.includes('playstation') || lower.includes('ps')) {
-      badge = { label: 'PlayStation', icon: '🎮' };
-    } else if (lower.includes('series') || lower.includes('xbox one') || lower.includes('xbox')) {
-      badge = { label: 'Xbox', icon: '🎮' };
-    } else if (lower.includes('switch') || lower.includes('nintendo') || lower.includes('3ds') || lower.includes('ds')) {
-      badge = { label: 'Nintendo', icon: '🕹️' };
-    } else if (lower.includes('ios') || lower.includes('iphone') || lower.includes('ipad')) {
-      badge = { label: 'iOS', icon: '📱' };
-    } else if (lower.includes('android')) {
-      badge = { label: 'Android', icon: '📱' };
-    }
-
-    if (badge && !seen.has(badge.label)) {
-      seen.add(badge.label);
-      badges.push(badge);
-    }
-  }
-
-  return badges.slice(0, 3);
 }
 
 function matchesPlatformFilter(platformStr: string = '', filter: string): boolean {
@@ -226,6 +203,9 @@ function matchesPlatformFilter(platformStr: string = '', filter: string): boolea
 // small enough to fit 5-6 cards per row on a desktop screen.
 const CATALOG_CARD_TARGET_WIDTH = 280;
 
+// Below this width the filter sidebar becomes a slide-over drawer instead of a column.
+const COMPACT_CATALOG_WIDTH = 768;
+
 export default function CatalogScreen({
   authToken,
   onNavigateBack,
@@ -234,12 +214,17 @@ export default function CatalogScreen({
   onRequireAuth,
 }: CatalogScreenProps) {
   const [games, setGames] = useState<CatalogGame[]>([]);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  // Filters start hidden; the "Filters" button opens them.
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
 
   // Fit as many columns as the screen allows so cards stay close to the Home screen's
   // card size (~220px) instead of stretching across 3-4 fixed columns.
-  const { width: windowWidth } = useWindowDimensions();
-  const sidebarWidth = isSidebarOpen ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isCompact = windowWidth < COMPACT_CATALOG_WIDTH;
+  // Phones in landscape are wide enough to skip the compact layout but too short for the intro
+  const isShortScreen = windowHeight < 500;
+  // On compact screens the sidebar overlays the grid, so it takes no width from it.
+  const sidebarWidth = isSidebarOpen && !isCompact ? Math.min(240, Math.max(190, windowWidth * 0.18)) : 0;
   const gridWidth = windowWidth - sidebarWidth - 32;
   const numColumns = Platform.OS === 'web' ? Math.max(2, Math.floor(gridWidth / CATALOG_CARD_TARGET_WIDTH)) : 2;
 
@@ -406,10 +391,7 @@ export default function CatalogScreen({
 
   const handleOpenDetails = async (gameSummary: CatalogGame) => {
     const request = ++detailsRequest.current;
-    setSelectedGame({
-      ...gameSummary,
-      description: 'Loading detailed game information...',
-    });
+    setSelectedGame({ ...gameSummary });
     setSavedStatus(savedExternalIds.has(String(gameSummary.external_api_id)) ? 'backlog' : null);
     setModalLoading(true);
 
@@ -419,6 +401,8 @@ export default function CatalogScreen({
       if (res.ok) {
         const fullDetails = await res.json();
         if (request !== detailsRequest.current) return;
+        // Wrong-provider lookups return another game; keep the card's own info instead
+        if (!detailsMatchGame(gameSummary.title, fullDetails)) return;
         // prev is null if the user closed the modal while details were loading; keep it closed.
         setSelectedGame((prev) => (prev ? { ...prev, ...fullDetails } : prev));
       }
@@ -596,30 +580,262 @@ export default function CatalogScreen({
     }
   };
 
+  const searchField = (
+    <View style={styles.searchInputWrap}>
+      <TextInput
+        accessibilityLabel="Search games"
+        style={styles.searchInput}
+        placeholder="Search games..."
+        placeholderTextColor={colors.textSubtle}
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        onSubmitEditing={handleSearchSubmit}
+        returnKeyType="search"
+      />
+      {searchQuery.length > 0 && (
+        <HoverTouchable
+          accessibilityLabel="Clear search"
+          onPress={() => setSearchQuery('')}
+          style={styles.clearSearchBtn}
+          hoverStyle={styles.clearSearchBtnHover}
+        >
+          <Text style={styles.clearSearchIcon}>✕</Text>
+        </HoverTouchable>
+      )}
+    </View>
+  );
+
+  // The intro, search row and filter pills scroll away with the grid instead of
+  // pinning it to a short box (which left no room for cards on landscape phones).
+  const listHeader = (
+    <>
+      {/* The top bar already says "Discovery Catalog", so phones (and landscape phones) skip this intro */}
+      {!isCompact && !isShortScreen && (
+        <>
+          <Text accessibilityRole="header" style={styles.mainHeading}>Discover Games</Text>
+          <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
+        </>
+      )}
+
+      {/* Search Bar Row with Hamburger Toggle */}
+      <View style={[styles.searchBarRow, isCompact && styles.searchBarRowCompact]}>
+        {/* Hamburger Sidebar Toggle */}
+        <HoverTouchable
+          style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
+          hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => setIsSidebarOpen((prev) => !prev)}
+          accessibilityLabel={isSidebarOpen ? 'Hide filters' : 'Show filters'}
+          accessibilityState={{ expanded: isSidebarOpen }}
+        >
+          <Text style={[styles.hamburgerIcon, isCompact && styles.hamburgerIconCompact]}>
+            {isSidebarOpen ? '◀' : '☰'}
+          </Text>
+          {!isCompact && (
+            <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
+          )}
+        </HoverTouchable>
+
+        {searchField}
+
+        <HoverTouchable
+          style={styles.searchBtn}
+          onPress={handleSearchSubmit}
+          hoverStyle={styles.searchBtnHover}
+        >
+          <Text style={styles.searchBtnText}>Search</Text>
+        </HoverTouchable>
+
+        {/* On phones, Reset lives in the filters drawer to keep this to one row */}
+        {!isCompact && (
+          <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+            <Text style={styles.resetBtnText}>Reset</Text>
+          </HoverTouchable>
+        )}
+      </View>
+
+      {/* Content Filters (SFW, Official, Playtimes) */}
+      <ToggleRow compact={isCompact}>
+        <HoverTouchable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: excludeAdult }}
+          accessibilityLabel="Safe for work only"
+          style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
+          hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => {
+            setExcludeAdult(!excludeAdult);
+            setCurrentPage(1);
+          }}
+        >
+          <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
+            {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
+          </Text>
+        </HoverTouchable>
+
+        <HoverTouchable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: officialOnly }}
+          accessibilityLabel="Official releases only"
+          style={[styles.togglePill, officialOnly && styles.togglePillActive]}
+          hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
+          onPress={() => {
+            setOfficialOnly(!officialOnly);
+            setCurrentPage(1);
+          }}
+        >
+          <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
+            {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
+          </Text>
+        </HoverTouchable>
+
+        {PLAYTIME_FILTERS.map((pt) => {
+          const isSelected = playtimeFilter === pt.value;
+          return (
+            <HoverTouchable
+              key={pt.label}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isSelected }}
+              accessibilityLabel={pt.label.replace(/^[^\w]+/, '')}
+              style={[styles.togglePill, isSelected && styles.togglePillActive]}
+              hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
+              onPress={() => {
+                setPlaytimeFilter(pt.value);
+                setCurrentPage(1);
+              }}
+            >
+              <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
+                {pt.label}
+              </Text>
+            </HoverTouchable>
+          );
+        })}
+      </ToggleRow>
+
+      {/* Active Header Title */}
+      <View style={styles.resultsHeaderRow}>
+        <Text accessibilityRole="header" style={styles.genreHeading}>
+          {activeSearch
+            ? `Search Results for "${activeSearch}"`
+            : selectedGenre === 'All Genres'
+            ? 'All Games'
+            : `${selectedGenre} Games`}
+        </Text>
+        <View style={styles.activeFiltersGroup}>
+          {selectedPlatform !== 'All' && (
+            <Text style={styles.activeFilterNote}>🎮 {selectedPlatform}</Text>
+          )}
+          {selectedDifficulty !== 'All' && (
+            <Text style={styles.activeFilterNote}>⚡ {selectedDifficulty}</Text>
+          )}
+          {selectedRating !== 'All' && (
+            <Text style={styles.activeFilterNote}>★ {selectedRating}+</Text>
+          )}
+        </View>
+      </View>
+    </>
+  );
+
+  // Loading, error and empty states render inside the list so the header (search, filters)
+  // stays put and the whole pane scrolls as one page.
+  const listStatus = isLoading ? (
+    <View style={styles.centerBox}>
+      <ActivityIndicator accessibilityLabel="Loading" size="large" color={colors.primary} />
+      <Text style={styles.loadingText}>Fetching more games...</Text>
+    </View>
+  ) : errorMsg ? (
+    <View style={styles.errorBox}>
+      <Text accessibilityRole="alert" style={styles.errorText}>{errorMsg}</Text>
+      <HoverTouchable
+        style={styles.retryBtn}
+        onPress={fetchCatalogGames}
+        hoverStyle={styles.retryBtnHover}
+      >
+        <Text style={styles.retryText}>Try Again</Text>
+      </HoverTouchable>
+    </View>
+  ) : (
+    <View style={styles.centerBox}>
+      <Text accessibilityRole="header" style={styles.emptyTitle}>No Games Found</Text>
+      <Text style={styles.emptySub}>
+        Try adjusting your search terms, difficulty, or relaxing the rating filter.
+      </Text>
+    </View>
+  );
+
+  // Pagination comes after the last card, so it can always scroll clear of the Vector button.
+  const listFooter = isLoading || errorMsg ? null : (
+    <View style={[styles.paginationRow, isCompact && styles.paginationRowCompact]}>
+      <HoverTouchable
+        accessibilityLabel="Previous page"
+        style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
+        disabled={!hasPrev || currentPage === 1 || isLoading}
+        onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+      >
+        <Text style={styles.pageBtnText}>‹ Previous</Text>
+      </HoverTouchable>
+
+      <Text style={styles.pageIndicator}>Page {currentPage}</Text>
+
+      <HoverTouchable
+        accessibilityLabel="Next page"
+        style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
+        disabled={!hasMore || isLoading}
+        onPress={() => setCurrentPage((p) => p + 1)}
+      >
+        <Text style={styles.pageBtnText}>Next ›</Text>
+      </HoverTouchable>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
         {/* Top Header */}
         <View style={styles.topHeader}>
           <HoverTouchable
+            accessibilityLabel="Back"
             onPress={onNavigateBack}
             style={styles.backButton}
             hoverStyle={styles.backHover}
           >
             <Text style={styles.backButtonText}>‹ Back</Text>
           </HoverTouchable>
-          <Text style={styles.pageTitle}>Discovery Catalog</Text>
+          <Text accessibilityRole="header" style={styles.pageTitle}>Discovery Catalog</Text>
           <View style={{ width: 48 }} />
         </View>
 
         <View style={styles.contentLayout}>
           {/* Constrained 18% Left Sidebar */}
+          {isSidebarOpen && isCompact && (
+            // Tap-outside-to-close for pointer users; screen reader users get the Done button
+            <Pressable
+              style={styles.drawerBackdrop}
+              onPress={() => setIsSidebarOpen(false)}
+              accessible={false}
+              focusable={false}
+            />
+          )}
           {isSidebarOpen && (
-            <View style={styles.sidebarContainer}>
+            <View style={[styles.sidebarContainer, isCompact && styles.sidebarDrawer]}>
               <ScrollView style={styles.sidebarScroll} showsVerticalScrollIndicator={false}>
-                <Text style={styles.brandTitle}>The Cortex</Text>
+                <View style={styles.sidebarTitleRow}>
+                  <Text accessibilityRole="header" style={styles.brandTitle}>{isCompact ? 'Filters' : 'The Cortex'}</Text>
+                  {isCompact && (
+                    <View style={styles.drawerActions}>
+                      <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
+                        <Text style={styles.resetBtnText}>Reset</Text>
+                      </HoverTouchable>
+                      <HoverTouchable
+                        style={styles.drawerDoneBtn}
+                        onPress={() => setIsSidebarOpen(false)}
+                        accessibilityLabel="Close filters"
+                      >
+                        <Text style={styles.drawerDoneText}>Done</Text>
+                      </HoverTouchable>
+                    </View>
+                  )}
+                </View>
 
-                <Text style={styles.navHeading}>DISCOVER</Text>
+                <Text accessibilityRole="header" style={styles.navHeading}>DISCOVER</Text>
                 <HoverTouchable
                   style={[styles.navItem, styles.navItemActive]}
                   hoverStyle={styles.navItemHover}
@@ -641,6 +857,7 @@ export default function CatalogScreen({
                   style={styles.navItem}
                   onPress={handleLibraryClick}
                   hoverStyle={styles.navItemHover}
+                  accessibilityLabel={authToken ? 'My Library' : 'My Library (sign in required)'}
                 >
                   <Text style={styles.navText}>
                     {authToken ? 'My Library' : 'My Library 🔒'}
@@ -648,12 +865,15 @@ export default function CatalogScreen({
                 </HoverTouchable>
 
                 {/* Minimum Rating Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>MINIMUM RATING</Text>
                 <View style={styles.pillStack}>
                   {RATING_FILTERS.map((rf) => {
                     const isSelected = selectedRating === rf.value;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={rf.label}
                         key={rf.value}
                         style={[styles.smallPill, isSelected && styles.smallPillActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -676,12 +896,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Platform Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>PLATFORMS</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>PLATFORMS</Text>
                 <View style={styles.chipsWrap}>
                   {PLATFORM_FILTERS.map((plat) => {
                     const isSelected = selectedPlatform === plat;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={plat}
                         key={plat}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -704,12 +927,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Difficulty Filters */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>DIFFICULTY</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>DIFFICULTY</Text>
                 <View style={styles.chipsWrap}>
                   {DIFFICULTY_FILTERS.map((diff) => {
                     const isSelected = selectedDifficulty === diff;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={diff}
                         key={diff}
                         style={[styles.smallChip, isSelected && styles.smallChipActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -732,12 +958,15 @@ export default function CatalogScreen({
                 </View>
 
                 {/* Genre Selection */}
-                <Text style={[styles.navHeading, { marginTop: 18 }]}>GENRES</Text>
+                <Text accessibilityRole="header" style={[styles.navHeading, { marginTop: 18 }]}>GENRES</Text>
                 <View style={styles.genreListScroll}>
                   {GENRE_LIST.map((genre) => {
                     const isSelected = selectedGenre === genre;
                     return (
                       <HoverTouchable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={genre}
                         key={genre}
                         style={[styles.genreItem, isSelected && styles.genreItemActive]}
                         hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
@@ -762,6 +991,7 @@ export default function CatalogScreen({
                 </View>
 
                 <HoverTouchable
+                  accessibilityLabel="Back"
                   onPress={onNavigateBack}
                   style={styles.backBtn}
                   hoverStyle={styles.backHover}
@@ -774,444 +1004,74 @@ export default function CatalogScreen({
           )}
 
           {/* Main Content Pane */}
-          <View style={styles.mainPane}>
-            <Text style={styles.mainHeading}>Discover Games</Text>
-            <Text style={styles.mainSub}>Search and explore games across the catalog.</Text>
-
-            {/* Search Bar Row with Hamburger Toggle */}
-            <View style={styles.searchBarRow}>
-              {/* Hamburger Sidebar Toggle */}
-              <HoverTouchable
-                style={[styles.hamburgerBtn, isSidebarOpen && styles.hamburgerBtnActive]}
-                hoverStyle={isSidebarOpen ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => setIsSidebarOpen((prev) => !prev)}
-                accessibilityLabel="Toggle sidebar filters"
-              >
-                <Text style={styles.hamburgerIcon}>{isSidebarOpen ? '◀' : '☰'}</Text>
-                <Text style={styles.hamburgerText}>{isSidebarOpen ? 'Hide' : 'Filters'}</Text>
-              </HoverTouchable>
-
-              <View style={styles.searchInputWrap}>
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search games..."
-                  placeholderTextColor={colors.textSubtle}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onSubmitEditing={handleSearchSubmit}
-                  returnKeyType="search"
-                />
-                {searchQuery.length > 0 && (
-                  <HoverTouchable
-                    onPress={() => setSearchQuery('')}
-                    style={styles.clearSearchBtn}
-                    hoverStyle={styles.clearSearchBtnHover}
-                  >
-                    <Text style={styles.clearSearchIcon}>✕</Text>
-                  </HoverTouchable>
-                )}
-              </View>
-
-              <HoverTouchable
-                style={styles.searchBtn}
-                onPress={handleSearchSubmit}
-                hoverStyle={styles.searchBtnHover}
-              >
-                <Text style={styles.searchBtnText}>Search</Text>
-              </HoverTouchable>
-
-              <HoverTouchable style={styles.resetBtn} onPress={handleResetFilters}>
-                <Text style={styles.resetBtnText}>Reset</Text>
-              </HoverTouchable>
-            </View>
-
-            {/* Content Filters (SFW, Official, Playtimes) */}
-            <View style={styles.filterTogglesRow}>
-              <HoverTouchable
-                style={[styles.togglePill, excludeAdult && styles.togglePillActive]}
-                hoverStyle={excludeAdult ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => {
-                  setExcludeAdult(!excludeAdult);
-                  setCurrentPage(1);
-                }}
-              >
-                <Text style={[styles.toggleText, excludeAdult && styles.toggleTextActive]}>
-                  {excludeAdult ? '🛡️ SFW Only' : '⚠️ NSFW Visible'}
-                </Text>
-              </HoverTouchable>
-
-              <HoverTouchable
-                style={[styles.togglePill, officialOnly && styles.togglePillActive]}
-                hoverStyle={officialOnly ? styles.hoverActive : styles.hoverDefault}
-                onPress={() => {
-                  setOfficialOnly(!officialOnly);
-                  setCurrentPage(1);
-                }}
-              >
-                <Text style={[styles.toggleText, officialOnly && styles.toggleTextActive]}>
-                  {officialOnly ? '🏆 Official Releases' : '👾 Fan Games Included'}
-                </Text>
-              </HoverTouchable>
-
-              {PLAYTIME_FILTERS.map((pt) => {
-                const isSelected = playtimeFilter === pt.value;
+          <View style={[styles.mainPane, isCompact && styles.mainPaneCompact]}>
+            {/* Games Grid: one scrolling page (header, cards, pagination) */}
+            <FlatList
+              key={`catalog-grid-${numColumns}`}
+              data={isLoading || errorMsg ? [] : games}
+              numColumns={numColumns}
+              keyExtractor={(item) => String(item.external_api_id)}
+              ListHeaderComponent={listHeader}
+              ListEmptyComponent={listStatus}
+              ListFooterComponent={listFooter}
+              contentContainerStyle={[styles.gridContent, { paddingBottom: FAB_CLEARANCE }]}
+              style={styles.flatList}
+              keyboardShouldPersistTaps="handled"
+              renderItem={({ item }) => {
+                const extId = String(item.external_api_id);
+                const isSaved = savedExternalIds.has(extId);
                 return (
-                  <HoverTouchable
-                    key={pt.label}
-                    style={[styles.togglePill, isSelected && styles.togglePillActive]}
-                    hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
-                    onPress={() => {
-                      setPlaytimeFilter(pt.value);
-                      setCurrentPage(1);
-                    }}
-                  >
-                    <Text style={[styles.toggleText, isSelected && styles.toggleTextActive]}>
-                      {pt.label}
-                    </Text>
-                  </HoverTouchable>
+                  <View style={[styles.cardWrapper, { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` }]}>
+                    <GameCard
+                      game={normalizeToGameCard(item)}
+                      coverAspectRatio={4 / 3}
+                      isSaved={isSaved}
+                      isSaving={togglingIds.has(extId)}
+                      onPressDetails={() => handleOpenDetails(item)}
+                      onToggleLibrary={() => handleToggleLibrary(item)}
+                    />
+                  </View>
                 );
-              })}
-            </View>
-
-            {/* Active Header Title */}
-            <View style={styles.resultsHeaderRow}>
-              <Text style={styles.genreHeading}>
-                {activeSearch
-                  ? `Search Results for "${activeSearch}"`
-                  : selectedGenre === 'All Genres'
-                  ? 'All Games'
-                  : `${selectedGenre} Games`}
-              </Text>
-              <View style={styles.activeFiltersGroup}>
-                {selectedPlatform !== 'All' && (
-                  <Text style={styles.activeFilterNote}>🎮 {selectedPlatform}</Text>
-                )}
-                {selectedDifficulty !== 'All' && (
-                  <Text style={styles.activeFilterNote}>⚡ {selectedDifficulty}</Text>
-                )}
-                {selectedRating !== 'All' && (
-                  <Text style={styles.activeFilterNote}>★ {selectedRating}+</Text>
-                )}
-              </View>
-            </View>
-
-            {/* Games Grid (3 cols when open, 4 cols when maximized) */}
-            {isLoading ? (
-              <View style={styles.centerBox}>
-                <ActivityIndicator size="large" color={colors.primary} />
-                <Text style={styles.loadingText}>Fetching more games...</Text>
-              </View>
-            ) : errorMsg ? (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{errorMsg}</Text>
-                <HoverTouchable
-                  style={styles.retryBtn}
-                  onPress={fetchCatalogGames}
-                  hoverStyle={styles.retryBtnHover}
-                >
-                  <Text style={styles.retryText}>Try Again</Text>
-                </HoverTouchable>
-              </View>
-            ) : games.length === 0 ? (
-              <View style={styles.centerBox}>
-                <Text style={styles.emptyTitle}>No Games Found</Text>
-                <Text style={styles.emptySub}>
-                  Try adjusting your search terms, difficulty, or relaxing the rating filter.
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                key={`catalog-grid-${numColumns}`}
-                data={games}
-                numColumns={numColumns}
-                keyExtractor={(item) => String(item.external_api_id)}
-                contentContainerStyle={styles.gridContent}
-                style={styles.flatList}
-                renderItem={({ item }) => {
-                  const score = item.rawg_rating ?? item.rating;
-                  const diffInfo = getDifficultyBadge(item.difficulty);
-                  const platformsList = parsePlatforms(item.platforms);
-                  const sessionTime = getEstimatedSessionTime(item.playtime, item.genre);
-                  const totalCompletion = formatPlaytime(item.playtime);
-                  const isSaved = savedExternalIds.has(String(item.external_api_id));
-                  const isToggling = togglingIds.has(String(item.external_api_id));
-
-                  return (
-                    <View
-                      style={[
-                        styles.cardWrapper,
-                        { flex: 1 / numColumns, maxWidth: `${100 / numColumns}%` },
-                      ]}
-                    >
-                      <Pressable
-                        style={({ hovered }: any) => [
-                          styles.gameCard,
-                          hovered && styles.gameCardHover,
-                        ]}
-                        onPress={() => handleOpenDetails(item)}
-                      >
-                        {item.cover_image_url ? (
-                          <CoverArt uri={item.cover_image_url} style={styles.cardCover} />
-                        ) : (
-                          <View style={[styles.cardCover, styles.placeholderCover]}>
-                            <Text style={{ fontSize: 24 }}>🎮</Text>
-                          </View>
-                        )}
-
-                        <View style={styles.cardHeaderRow}>
-                          <Text style={styles.cardTitle} numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          {typeof score === 'number' && score > 0 ? (
-                            <View style={styles.cardRatingBadge}>
-                              <Text style={styles.cardRatingText}>★ {Number(score).toFixed(1)}</Text>
-                            </View>
-                          ) : null}
-                        </View>
-
-                        <Text style={styles.cardMeta} numberOfLines={1}>
-                          {item.genre || 'Action'}
-                        </Text>
-
-                        {/* Tags Row */}
-                        <View style={styles.cardTagsRow}>
-                          <View style={[styles.cardTag, { backgroundColor: diffInfo.bg }]}>
-                            <Text style={[styles.cardTagText, { color: diffInfo.color }]}>
-                              {diffInfo.icon} {diffInfo.label}
-                            </Text>
-                          </View>
-
-                          <View style={styles.cardTag}>
-                            <Text style={[styles.cardTagText, { color: colors.accentSky }]}>
-                              ⏱ ~{sessionTime} session
-                            </Text>
-                          </View>
-
-                          <View style={styles.cardTag}>
-                            <Text style={[styles.cardTagText, { color: colors.warning }]}>
-                              ⌛ {totalCompletion}
-                            </Text>
-                          </View>
-
-                          {platformsList.map((p) => (
-                            <View key={p.label} style={styles.cardTag}>
-                              <Text style={styles.cardTagText}>
-                                {p.icon} {p.label}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-
-                        {/* Details + Library Actions */}
-                        <View style={styles.cardActionsRow}>
-                          <Pressable
-                            style={({ hovered }: any) => [
-                              styles.cardDetailsBtn,
-                              hovered && styles.cardDetailsBtnHover,
-                            ]}
-                            onPress={(e: any) => {
-                              e?.stopPropagation?.();
-                              handleOpenDetails(item);
-                            }}
-                          >
-                            <Text style={styles.cardDetailsBtnText}>Details</Text>
-                          </Pressable>
-
-                          <Pressable
-                            style={({ hovered }: any) => [
-                              styles.cardLibraryBtn,
-                              isSaved
-                                ? styles.cardLibraryBtnSaved
-                                : styles.cardLibraryBtnUnsaved,
-                              hovered &&
-                                (isSaved
-                                  ? styles.cardLibraryBtnSavedHover
-                                  : styles.cardLibraryBtnUnsavedHover),
-                            ]}
-                            disabled={isToggling}
-                            onPress={(e: any) => {
-                              e?.stopPropagation?.();
-                              handleToggleLibrary(item);
-                            }}
-                          >
-                            {isToggling ? (
-                              <ActivityIndicator size="small" color={colors.white} />
-                            ) : (
-                              <Text
-                                style={[
-                                  styles.cardLibraryBtnText,
-                                  isSaved && styles.cardLibraryBtnSavedText,
-                                ]}
-                              >
-                                {isSaved ? 'Remove' : '+ Library'}
-                              </Text>
-                            )}
-                          </Pressable>
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                }}
-              />
-            )}
-
-            {/* Pagination Controls */}
-            <View style={styles.paginationRow}>
-              <HoverTouchable
-                style={[styles.pageBtn, (!hasPrev || currentPage === 1) && styles.pageBtnDisabled]}
-                disabled={!hasPrev || currentPage === 1 || isLoading}
-                onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                <Text style={styles.pageBtnText}>‹ Previous</Text>
-              </HoverTouchable>
-
-              <Text style={styles.pageIndicator}>Page {currentPage}</Text>
-
-              <HoverTouchable
-                style={[styles.pageBtn, !hasMore && styles.pageBtnDisabled]}
-                disabled={!hasMore || isLoading}
-                onPress={() => setCurrentPage((p) => p + 1)}
-              >
-                <Text style={styles.pageBtnText}>Next ›</Text>
-              </HoverTouchable>
-            </View>
+              }}
+            />
           </View>
         </View>
 
-        {/* Details Modal */}
-        {selectedGame && (() => {
-          const score = selectedGame.rawg_rating ?? selectedGame.rating;
-          const diffInfo = getDifficultyBadge(selectedGame.difficulty);
-          const sessionTime = getEstimatedSessionTime(selectedGame.playtime, selectedGame.genre);
-          const totalCompletion = formatPlaytime(selectedGame.playtime);
-
-          return (
-            <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
-              <View style={styles.modalBackdrop}>
-                <View style={styles.modalContent}>
-                  <View style={styles.modalHeaderRow}>
-                    <Text style={styles.modalTitle} numberOfLines={1}>
-                      {selectedGame.title}
-                    </Text>
-                    <HoverTouchable
-                      onPress={() => setSelectedGame(null)}
-                      style={styles.modalCloseBtn}
-                      hoverStyle={styles.modalCloseBtnHover}
-                    >
-                      <Text style={styles.modalCloseText}>✕</Text>
-                    </HoverTouchable>
-                  </View>
-
-                  <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-                    {selectedGame.cover_image_url ? (
-                      <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
-                    ) : null}
-
-                    {modalLoading ? (
-                      <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
-                    ) : null}
-
-                    {/* Community Score & Difficulty Pill Row */}
-                    <View style={styles.modalScoreDiffRow}>
-                      {typeof score === 'number' && score > 0 ? (
-                        <View style={styles.modalRatingRow}>
-                          <Text style={styles.modalRatingText}>
-                            ★ {Number(score).toFixed(1)} / 5
-                          </Text>
-                          <Text style={styles.modalRatingSource}>Community Score</Text>
-                        </View>
-                      ) : null}
-
-                      <View style={[styles.modalDiffPill, { backgroundColor: diffInfo.bg }]}>
-                        <Text style={[styles.modalDiffText, { color: diffInfo.color }]}>
-                          {diffInfo.icon} {diffInfo.label} Difficulty
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Time Commitment Section */}
-                    <Text style={styles.modalSectionLabel}>Time Commitment</Text>
-                    <View style={styles.modalTimeCommitmentRow}>
-                      <View style={styles.modalTimeBox}>
-                        <Text style={styles.modalTimeBoxLabel}>ESTIMATED SESSION</Text>
-                        <Text style={styles.modalTimeBoxValue}>⏱ ~{sessionTime}</Text>
-                        <Text style={styles.modalTimeBoxSub}>Typical play sitting</Text>
-                      </View>
-                      <View style={styles.modalTimeBox}>
-                        <Text style={styles.modalTimeBoxLabel}>TOTAL COMPLETION</Text>
-                        <Text style={styles.modalTimeBoxValue}>⌛ {totalCompletion}</Text>
-                        <Text style={styles.modalTimeBoxSub}>Main storyline</Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.modalSectionLabel}>Genres</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.genre || 'Action'}</Text>
-
-                    <Text style={styles.modalSectionLabel}>Platforms</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.platforms || 'Multiplatform'}</Text>
-
-                    {selectedGame.description ? (
-                      <>
-                        <Text style={styles.modalSectionLabel}>Overview</Text>
-                        <Text style={styles.modalBodyText}>{selectedGame.description}</Text>
-                      </>
-                    ) : null}
-
-                    {authToken ? (
-                      <>
-                        <Text style={styles.modalSectionLabel}>Set Library Status</Text>
-                        <View style={styles.statusPillGroup}>
-                          {STATUS_OPTIONS.map((opt) => {
-                            const isSelected = savedStatus === opt.value;
-                            return (
-                              <HoverTouchable
-                                key={opt.value}
-                                style={[styles.statusPill, isSelected && styles.statusPillSelected]}
-                                hoverStyle={isSelected ? styles.hoverActive : styles.hoverDefault}
-                                onPress={() => handleSaveToLibrary(opt.value)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.statusPillText,
-                                    isSelected && styles.statusPillTextSelected,
-                                  ]}
-                                >
-                                  {isSelected ? `✓ ${opt.label}` : opt.label}
-                                </Text>
-                              </HoverTouchable>
-                            );
-                          })}
-                        </View>
-
-                        {savedStatus && (
-                          <HoverTouchable
-                            style={styles.removeBtn}
-                            onPress={handleRemoveFromLibrary}
-                            hoverStyle={styles.removeBtnHover}
-                          >
-                            <Text style={styles.removeBtnText}>🗑 Remove from Library</Text>
-                          </HoverTouchable>
-                        )}
-                      </>
-                    ) : (
-                      <HoverTouchable
-                        style={styles.guestStatusPrompt}
-                        onPress={() => {
-                          setSelectedGame(null);
-                          onRequireAuth?.();
-                        }}
-                      >
-                        <Text style={styles.guestPromptText}>
-                          🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
-                        </Text>
-                      </HoverTouchable>
-                    )}
-                  </ScrollView>
-                </View>
-              </View>
-            </Modal>
-          );
-        })()}
+        {/* Shared game details popup */}
+        <GameDetailsModal
+          game={selectedGame ? normalizeToGameCard(selectedGame) : null}
+          loading={modalLoading}
+          onClose={() => setSelectedGame(null)}
+        >
+          {authToken ? (
+            <>
+              <DetailsSectionLabel>Library Status</DetailsSectionLabel>
+              <StatusPicker
+                options={LIBRARY_STATUS_OPTIONS}
+                value={savedStatus}
+                onChange={(status) => handleSaveToLibrary(status as LibraryStatus)}
+              />
+              {savedStatus ? (
+                <DetailsActionButton
+                  tone="danger"
+                  label="🗑 Remove from Library"
+                  accessibilityLabel="Remove from Library"
+                  onPress={handleRemoveFromLibrary}
+                />
+              ) : null}
+            </>
+          ) : (
+            <DetailsActionButton
+              tone="neutral"
+              label="🔒 Sign in to add to library"
+              accessibilityLabel="Sign in to add to library"
+              onPress={() => {
+                setSelectedGame(null);
+                onRequireAuth?.();
+              }}
+            />
+          )}
+        </GameDetailsModal>
       </View>
     </SafeAreaView>
   );
@@ -1230,7 +1090,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.surface,
     backgroundColor: colors.sidebarBackground,
   },
-  backButton: { padding: 4 },
+  backButton: { padding: 4, minHeight: TOUCH_TARGET, justifyContent: 'center', minWidth: TOUCH_TARGET },
   backButtonText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
   pageTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: 'bold' },
 
@@ -1247,11 +1107,49 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: colors.surface,
   },
+  // Compact: slide-over drawer above the grid
+  sidebarDrawer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '85%',
+    minWidth: 0,
+    maxWidth: 320,
+    zIndex: 20,
+    elevation: 12,
+  },
+  drawerBackdrop: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    zIndex: 10,
+    elevation: 11,
+  },
+  sidebarTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  drawerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  drawerDoneBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+  },
+  drawerDoneText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   sidebarScroll: {
     flex: 1,
     padding: 14,
   },
-  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold', marginBottom: 18 },
+  brandTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: 'bold' },
   navHeading: {
     color: colors.textSubtle,
     fontSize: 10,
@@ -1259,13 +1157,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     letterSpacing: 0.8,
   },
-  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4 },
+  navItem: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 4, minHeight: TOUCH_TARGET, justifyContent: 'center' },
   navItemActive: { backgroundColor: colors.surface },
   navText: { color: colors.textMuted, fontSize: 13, fontWeight: '500' },
   navTextActive: { color: colors.textPrimary, fontWeight: 'bold' },
 
   pillStack: { gap: 4, marginBottom: 6 },
   smallPill: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 6,
@@ -1279,6 +1179,8 @@ const styles = StyleSheet.create({
 
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 8 },
   smallChip: {
+    minHeight: 36,
+    justifyContent: 'center',
     paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: 6,
@@ -1292,6 +1194,8 @@ const styles = StyleSheet.create({
 
   genreListScroll: { gap: 2 },
   genreItem: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 6,
@@ -1303,15 +1207,20 @@ const styles = StyleSheet.create({
   genreItemActive: { backgroundColor: colors.primarySubtle, borderColor: colors.primaryLight },
   genreText: { color: colors.textMuted, fontSize: 12 },
   genreTextActive: { color: colors.badgeText, fontWeight: 'bold' },
-  backBtn: { marginTop: 14, paddingVertical: 8 },
+  backBtn: { marginTop: 14, paddingVertical: 8, minHeight: TOUCH_TARGET, justifyContent: 'center' },
   backBtnText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
 
   mainPane: { flex: 1, padding: 18, height: '100%', overflow: 'hidden' },
+  mainPaneCompact: { padding: 14 },
   mainHeading: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
   mainSub: { color: colors.textMuted, fontSize: 13, marginTop: 2, marginBottom: 14 },
 
   searchBarRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
+  searchBarRowCompact: { alignItems: 'stretch' },
   hamburgerBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    minWidth: TOUCH_TARGET,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1328,9 +1237,12 @@ const styles = StyleSheet.create({
     borderColor: colors.primaryLight,
   },
   hamburgerIcon: { color: colors.textPrimary, fontSize: 12 },
+  hamburgerIconCompact: { fontSize: 15 },
   hamburgerText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
 
   searchInputWrap: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1348,6 +1260,8 @@ const styles = StyleSheet.create({
   },
   clearSearchIcon: { color: colors.textSubtle, fontSize: 14, padding: 4 },
   searchBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 9,
@@ -1356,6 +1270,8 @@ const styles = StyleSheet.create({
   } as any,
   searchBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
   resetBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -1367,7 +1283,11 @@ const styles = StyleSheet.create({
   resetBtnText: { color: colors.textBody, fontSize: 12, fontWeight: '600' },
 
   filterTogglesRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  filterTogglesScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 10 },
+  filterTogglesScrollContent: { flexDirection: 'row', gap: 8 },
   togglePill: {
+    minHeight: 36,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1398,103 +1318,9 @@ const styles = StyleSheet.create({
   },
 
   flatList: { flex: 1 },
-  gridContent: { paddingBottom: 16 },
+  gridContent: { flexGrow: 1 },
 
   cardWrapper: { padding: 4 },
-
-  gameCard: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 8,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: '180ms',
-  } as any,
-  gameCardHover: {
-    borderColor: colors.linkText,
-    transform: [{ translateY: -3 }],
-    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
-  } as any,
-
-  // Catalog art is mostly portrait box covers. A 4:3 frame keeps it large, and the
-  // frame scales with the card instead of a fixed 115px height that cropped it.
-  cardCover: {
-    width: '100%',
-    aspectRatio: 4 / 3,
-    borderRadius: 6,
-    backgroundColor: colors.surfaceModal,
-  },
-  placeholderCover: { justifyContent: 'center', alignItems: 'center' },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 6,
-    gap: 4,
-  },
-  cardTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: 'bold', flex: 1 },
-  cardRatingBadge: {
-    backgroundColor: colors.primarySubtle,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  cardRatingText: { color: colors.ratingYellow, fontSize: 10, fontWeight: 'bold' },
-  cardMeta: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
-
-  cardTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6, alignItems: 'center' },
-  cardTag: {
-    backgroundColor: colors.surfaceModal,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  cardTagText: { fontSize: 9, fontWeight: '600', color: colors.textBody },
-
-  cardActionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  cardDetailsBtn: {
-    flex: 1,
-    backgroundColor: colors.surfaceModal,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  cardDetailsBtnHover: {
-    backgroundColor: colors.border,
-    borderColor: colors.linkText,
-  } as any,
-  cardDetailsBtnText: { color: colors.textPrimary, fontSize: 11, fontWeight: '600' },
-  cardLibraryBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  cardLibraryBtnUnsaved: { backgroundColor: colors.primary },
-  cardLibraryBtnUnsavedHover: { backgroundColor: colors.primaryHover } as any,
-  cardLibraryBtnSaved: {
-    backgroundColor: colors.dangerBg,
-    borderWidth: 1,
-    borderColor: colors.danger,
-  },
-  cardLibraryBtnSavedHover: { backgroundColor: colors.dangerBgHover } as any,
-  cardLibraryBtnText: { color: colors.white, fontSize: 11, fontWeight: '700' },
-  cardLibraryBtnSavedText: { color: colors.dangerText },
 
   centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 40 },
   loadingText: { color: colors.textMuted, marginTop: 12, fontSize: 13 },
@@ -1510,6 +1336,8 @@ const styles = StyleSheet.create({
   },
   errorText: { color: colors.danger, marginBottom: 10 },
   retryBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -1526,7 +1354,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.surface,
   },
+  // Wraps instead of squeezing "Page 1" at large text sizes. The list's bottom padding
+  // (FAB_CLEARANCE) keeps the row clear of the floating Vector button.
+  paginationRowCompact: { flexWrap: 'wrap', gap: 10 },
   pageBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -1551,134 +1384,6 @@ const styles = StyleSheet.create({
     boxShadow: '0 4px 12px rgba(99, 102, 241, 0.45)',
   } as any,
   retryBtnHover: { backgroundColor: colors.primaryHover } as any,
-  removeBtnHover: { backgroundColor: colors.dangerBgHover } as any,
-  clearSearchBtn: { borderRadius: 10 },
+  clearSearchBtn: { borderRadius: 10, minHeight: 36, justifyContent: 'center', minWidth: 36, alignItems: 'center' },
   clearSearchBtnHover: { backgroundColor: colors.surfaceHover } as any,
-  modalCloseBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCloseBtnHover: { backgroundColor: colors.danger, transform: [{ scale: 1.15 }] } as any,
-
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlayModal,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    width: '100%',
-    maxWidth: 450,
-    backgroundColor: colors.surfaceModal,
-    borderRadius: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseText: { color: colors.textPrimary, fontSize: 13, fontWeight: 'bold' },
-  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
-
-  modalScoreDiffRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  modalRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  modalRatingText: { color: colors.ratingYellow, fontWeight: 'bold', fontSize: 14 },
-  modalRatingSource: { color: colors.textMuted, fontSize: 12 },
-
-  modalDiffPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalDiffText: { fontSize: 11, fontWeight: '700' },
-
-  modalSectionLabel: {
-    color: colors.linkText,
-    fontSize: 11,
-    fontWeight: 'bold',
-    marginTop: 10,
-    marginBottom: 4,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
-
-  modalTimeCommitmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 6,
-  },
-  modalTimeBox: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    padding: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalTimeBoxLabel: {
-    color: colors.textSubtle,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  modalTimeBoxValue: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: 'bold',
-    marginTop: 2,
-  },
-  modalTimeBoxSub: {
-    color: colors.textMuted,
-    fontSize: 10,
-    marginTop: 2,
-  },
-
-  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  statusPill: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.linkText },
-  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white },
-  removeBtn: {
-    marginTop: 12,
-    backgroundColor: colors.dangerBg,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  removeBtnText: { color: colors.dangerText, fontWeight: 'bold', fontSize: 12 },
-  guestStatusPrompt: {
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 14,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });

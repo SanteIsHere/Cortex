@@ -2,10 +2,20 @@
   "expo": {
     "name": "The Cortex",
     "slug": "frontend",
+    "scheme": [
+      "cortex",
+      "com.santeishere.cortex"
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "android": {
+      "package": "com.santeishere.cortex"
+    },
+    "ios": {
+      "bundleIdentifier": "com.santeishere.cortex"
+    },
     "web": {
       "bundler": "metro",
       "name": "The Cortex"

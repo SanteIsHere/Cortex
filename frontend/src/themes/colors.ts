@@ -32,7 +32,7 @@ export const colors = {
   textPrimary: '#F8FAFC',
   textBody: '#CBD5E1',
   textMuted: '#94A3B8',
-  textSubtle: '#64748B',
+  textSubtle: '#8492A6', // 4.6:1 on surface; was #64748B (3.1:1, below WCAG AA)
 
   // Status & Feedback - Green
   success: '#10B981',

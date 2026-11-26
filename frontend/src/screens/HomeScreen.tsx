@@ -3,19 +3,24 @@ import {
   View,
   Text,
   ScrollView,
-  SafeAreaView,
   StyleSheet,
   ActivityIndicator,
-  Modal,
   Pressable,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { gameDetailsUrl, gameSource } from '../utils/gameSource';
 import GameCard from '../components/GameCard';
+import GameDetailsModal, {
+  DetailsActionButton,
+  DetailsSectionLabel,
+  LIBRARY_STATUS_OPTIONS,
+  StatusPicker,
+} from '../components/GameDetailsModal';
 import Carousel from '../components/Carousel';
 import { CatalogGameCardItem, LibraryStatus } from '../types/schema';
-import { normalizeToGameCard } from '../utils/gameAdapter';
+import { detailsMatchGame, normalizeToGameCard } from '../utils/gameAdapter';
 import { colors } from '../themes/colors';
-import CoverArt from '../components/CoverArt';
+import { FAB_CLEARANCE, TOUCH_TARGET } from '../themes/layout';
 import { API_BASE_URL } from '../services/apiConfig';
 
 interface HomeScreenProps {
@@ -39,17 +44,6 @@ type RecentRecommendationCard = CatalogGameCardItem & {
   recommendedAt: string | null;
 };
 
-const formatRecommendedAt = (value: string | null): string => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days < 7) return `${days} days ago`;
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-};
-
 const GENRE_SECTIONS = [
   { label: '🔥 Top Action Games', slug: 'action' },
   { label: '⚔️ Top RPG Games', slug: 'role-playing-games-rpg' },
@@ -57,13 +51,6 @@ const GENRE_SECTIONS = [
   { label: '🎯 Top Shooter Games', slug: 'shooter' },
   { label: '🧠 Top Strategy Games', slug: 'strategy' },
   { label: '✨ Top Indie Games', slug: 'indie' },
-];
-
-const STATUS_OPTIONS: { label: string; value: LibraryStatus }[] = [
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Playing', value: 'playing' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Dropped', value: 'dropped' },
 ];
 
 export default function HomeScreen({
@@ -166,6 +153,7 @@ export default function HomeScreen({
           ...normalizeToGameCard(row),
           recommendationId: row.recommendation_id,
           recommendedAt: row.created_at ?? null,
+          recommended_at: row.created_at ?? null,
         }));
         setRecentRecommendations(cards);
       })
@@ -188,10 +176,7 @@ export default function HomeScreen({
 
   const handleOpenDetails = async (cardItem: CatalogGameCardItem) => {
     const request = ++detailsRequest.current;
-    setSelectedGame({
-      ...cardItem,
-      description: 'Loading detailed game information...',
-    });
+    setSelectedGame({ ...cardItem });
     setSavedStatus(cardItem.library_status || null);
     setStatusError(null);
     setModalLoading(true);
@@ -208,6 +193,8 @@ export default function HomeScreen({
       if (res.ok) {
         const fullDetails = await res.json();
         if (request !== detailsRequest.current) return;
+        // Wrong-provider lookups return another game; keep the card's own info instead
+        if (!detailsMatchGame(cardItem.title, fullDetails)) return;
         // prev is null if the user closed the modal while details were loading; keep it closed.
         setSelectedGame((prev: any) => prev && ({
           ...prev,
@@ -401,7 +388,10 @@ export default function HomeScreen({
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}
+      >
         <View style={styles.header}>
           <View>
             <Text style={styles.subGreeting}>
@@ -413,6 +403,8 @@ export default function HomeScreen({
           <View style={styles.headerActionGroup}>
             {isAdmin && onNavigateToAdmin && (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Diagnostics"
                 style={({ hovered }: any) => [
                   styles.adminNavPill,
                   hovered && styles.adminNavPillHover,
@@ -424,6 +416,8 @@ export default function HomeScreen({
             )}
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Browse Catalog"
               style={({ hovered }: any) => [
                 styles.catalogNavPill,
                 hovered && styles.catalogNavPillHover,
@@ -437,6 +431,8 @@ export default function HomeScreen({
               <>
                 {onNavigateToProfile && (
                   <Pressable
+                    accessibilityLabel="Profile"
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [
                       styles.profileBtn,
                       hovered && styles.profileBtnHover,
@@ -453,6 +449,7 @@ export default function HomeScreen({
                 )}
 
                 <Pressable
+                  accessibilityRole="button"
                   style={({ hovered }: any) => [
                     styles.logoutBtn,
                     hovered && styles.logoutBtnHover,
@@ -464,6 +461,7 @@ export default function HomeScreen({
               </>
             ) : (
               <Pressable
+                accessibilityRole="button"
                 style={({ hovered }: any) => [
                   styles.loginBtn,
                   hovered && styles.loginBtnHover,
@@ -479,10 +477,12 @@ export default function HomeScreen({
         {/* 1. User Library Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>My Library</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>My Library</Text>
             {authToken && (
               <Pressable
-                style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                accessibilityRole="button"
+                accessibilityLabel="View all library games"
+                style={({ hovered }: any) => [styles.seeAllBtn, hovered && styles.seeAllHover]}
                 onPress={onNavigateToLibrary}
               >
                 <Text style={styles.seeAllText}>View all ›</Text>
@@ -494,7 +494,7 @@ export default function HomeScreen({
             // Spinner only on the first load: a refresh (e.g. after closing Vector) keeps the current cards
             // on screen and swaps in the new data, so the row doesn't flash or jump.
             loadingLibrary && userLibraryGames.length === 0 ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : userLibraryGames.length > 0 ? (
               <Carousel
                 data={userLibraryGames}
@@ -503,17 +503,18 @@ export default function HomeScreen({
                 renderItem={({ item }) => (
                   <View style={{ width: 220, marginRight: 12 }}>
                     <GameCard
+                      variant="library"
                       game={item}
-                      initialIsSaved={true}
-                      onPressDetails={handleOpenDetails}
-                      onToggleLibrary={handleToggleLibrary}
+                      isSaved
+                      onPressDetails={() => handleOpenDetails(item)}
+                      onToggleLibrary={() => handleToggleLibrary(item.id, false, item)}
                     />
                   </View>
                 )}
               />
             ) : (
               <View style={styles.emptyLibraryBox}>
-                <Text style={styles.emptyLibraryTitle}>Your library is currently empty</Text>
+                <Text accessibilityRole="header" style={styles.emptyLibraryTitle}>Your library is currently empty</Text>
                 <Text style={styles.emptyLibrarySub}>
                   Explore the catalog below or open Vector to track titles in your backlog.
                 </Text>
@@ -532,12 +533,13 @@ export default function HomeScreen({
               </View>
 
               <View style={styles.guestGateOverlay}>
-                <Text style={styles.gateIcon}>🔒</Text>
-                <Text style={styles.gateTitle}>Sign in to access your game library</Text>
+                <Text aria-hidden style={styles.gateIcon}>🔒</Text>
+                <Text accessibilityRole="header" style={styles.gateTitle}>Sign in to access your game library</Text>
                 <Text style={styles.gateSub}>
                   Save titles, organize your backlog, and track ratings across all your devices.
                 </Text>
                 <Pressable
+                  accessibilityRole="button"
                   style={({ hovered }: any) => [
                     styles.gateSignInBtn,
                     hovered && styles.gateSignInBtnHover,
@@ -555,10 +557,12 @@ export default function HomeScreen({
         {authToken && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Recent Recommendations</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Recent Recommendations</Text>
               {onOpenVector && recentRecommendations.length > 0 && (
                 <Pressable
-                  style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ask Vector"
+                  style={({ hovered }: any) => [styles.seeAllBtn, hovered && styles.seeAllHover]}
                   onPress={onOpenVector}
                 >
                   <Text style={styles.seeAllText}>Ask Vector ›</Text>
@@ -568,7 +572,7 @@ export default function HomeScreen({
 
             {/* Same as My Library: spinner/error only when there are no cards to keep showing. */}
             {loadingRecommendations && recentRecommendations.length === 0 ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+              <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
             ) : recommendationsError && recentRecommendations.length === 0 ? (
               <Text style={styles.emptyText}>Couldn't load your recent recommendations. Try again later.</Text>
             ) : recentRecommendations.length > 0 ? (
@@ -582,38 +586,29 @@ export default function HomeScreen({
                       String(libGame.external_api_id || libGame.id) ===
                       String(item.external_api_id || item.id)
                   );
-                  const when = formatRecommendedAt(item.recommendedAt);
-
                   return (
                     <View style={{ width: 220, marginRight: 12 }}>
                       <GameCard
+                        variant="recommendation"
                         game={item}
-                        initialIsSaved={isSaved}
-                        onPressDetails={handleOpenDetails}
-                        onToggleLibrary={handleToggleLibrary}
+                        reasonLines={3}
+                        isSaved={isSaved}
+                        onPressDetails={() => handleOpenDetails(item)}
+                        onToggleLibrary={() => handleToggleLibrary(item.id, !isSaved, item)}
                       />
-                      {(item.match_reason || when) && (
-                        <View style={styles.recReasonBox}>
-                          {when ? <Text style={styles.recReasonWhen}>Vector · {when}</Text> : null}
-                          {item.match_reason ? (
-                            <Text style={styles.recReasonText} numberOfLines={3}>
-                              {item.match_reason}
-                            </Text>
-                          ) : null}
-                        </View>
-                      )}
                     </View>
                   );
                 }}
               />
             ) : (
               <View style={styles.emptyLibraryBox}>
-                <Text style={styles.emptyLibraryTitle}>No recommendations yet</Text>
+                <Text accessibilityRole="header" style={styles.emptyLibraryTitle}>No recommendations yet</Text>
                 <Text style={styles.emptyLibrarySub}>
                   Ask Vector for a game, and your recommendations will show up here.
                 </Text>
                 {onOpenVector && (
                   <Pressable
+                    accessibilityRole="button"
                     style={({ hovered }: any) => [styles.recAskBtn, hovered && styles.recAskBtnHover]}
                     onPress={onOpenVector}
                   >
@@ -633,9 +628,11 @@ export default function HomeScreen({
           return (
             <View key={section.slug} style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>{section.label}</Text>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>{section.label}</Text>
                 <Pressable
-                  style={({ hovered }: any) => [hovered && styles.seeAllHover]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Browse all ${section.label}`}
+                  style={({ hovered }: any) => [styles.seeAllBtn, hovered && styles.seeAllHover]}
                   onPress={onNavigateToCatalog}
                 >
                   <Text style={styles.seeAllText}>Browse all ›</Text>
@@ -643,7 +640,7 @@ export default function HomeScreen({
               </View>
 
               {isLoading ? (
-                <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 24 }} />
+                <ActivityIndicator accessibilityLabel="Loading" size="small" color={colors.primary} style={{ marginVertical: 24 }} />
               ) : (
                 <Carousel
                   data={games}
@@ -660,9 +657,9 @@ export default function HomeScreen({
                       <View style={{ width: 220, marginRight: 12 }}>
                         <GameCard
                           game={item}
-                          initialIsSaved={isSaved}
-                          onPressDetails={handleOpenDetails}
-                          onToggleLibrary={handleToggleLibrary}
+                          isSaved={isSaved}
+                          onPressDetails={() => handleOpenDetails(item)}
+                          onToggleLibrary={() => handleToggleLibrary(item.id, !isSaved, item)}
                         />
                       </View>
                     );
@@ -677,130 +674,35 @@ export default function HomeScreen({
         })}
       </ScrollView>
 
-      {/* Unified Game Details Modal */}
-      {selectedGame && (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setSelectedGame(null)}>
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeaderRow}>
-                <Text style={styles.modalTitle} numberOfLines={1}>
-                  {selectedGame.title}
-                </Text>
-                <Pressable
-                  style={({ hovered }: any) => [
-                    styles.modalCloseBtn,
-                    hovered && styles.modalCloseBtnHover,
-                  ]}
-                  onPress={() => setSelectedGame(null)}
-                >
-                  <Text style={styles.modalCloseText}>✕</Text>
-                </Pressable>
-              </View>
-
-              <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-                {selectedGame.cover_image_url && (
-                  <CoverArt uri={selectedGame.cover_image_url} style={styles.modalCover} />
-                )}
-
-                {modalLoading ? (
-                  <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 8 }} />
-                ) : null}
-
-                {typeof selectedGame.rating === 'number' && selectedGame.rating > 0 && (
-                  <View style={styles.modalRatingRow}>
-                    <Text style={styles.modalRatingText}>
-                      ★ {Number(selectedGame.rating).toFixed(1)} / 5
-                    </Text>
-                    <Text style={styles.modalRatingSource}>Community Rating</Text>
-                  </View>
-                )}
-
-                <Text style={styles.modalSectionLabel}>Genres</Text>
-                <Text style={styles.modalBodyText}>
-                  {Array.isArray(selectedGame.genres)
-                    ? [...new Set(selectedGame.genres)].join(', ')
-                    : selectedGame.genre || 'Action'}
-                </Text>
-
-                <Text style={styles.modalSectionLabel}>Platforms</Text>
-                <Text style={styles.modalBodyText}>
-                  {Array.isArray(selectedGame.platforms)
-                    ? selectedGame.platforms.join(', ')
-                    : selectedGame.platforms || 'Multiplatform'}
-                </Text>
-
-                {selectedGame.playtime ? (
-                  <>
-                    <Text style={styles.modalSectionLabel}>Estimated Playtime</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.playtime} hours</Text>
-                  </>
-                ) : null}
-
-                {selectedGame.match_reason ? (
-                  <View style={styles.modalReasonBox}>
-                    <Text style={styles.modalReasonLabel}>
-                      Why Vector recommended this
-                      {selectedGame.recommendedAt ? ` · ${formatRecommendedAt(selectedGame.recommendedAt)}` : ''}
-                    </Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.match_reason}</Text>
-                  </View>
-                ) : null}
-
-                {selectedGame.description && (
-                  <>
-                    <Text style={styles.modalSectionLabel}>Overview</Text>
-                    <Text style={styles.modalBodyText}>{selectedGame.description}</Text>
-                  </>
-                )}
-
-                {authToken ? (
-                  <>
-                    <Text style={styles.modalSectionLabel}>Set Library Status</Text>
-                    <View style={styles.statusPillGroup}>
-                      {STATUS_OPTIONS.map((opt) => {
-                        const isSelected = savedStatus === opt.value;
-                        return (
-                          <Pressable
-                            key={opt.value}
-                            style={({ hovered }: any) => [
-                              styles.statusPill,
-                              isSelected && styles.statusPillSelected,
-                              hovered && !isSelected && styles.statusPillHover,
-                            ]}
-                            onPress={() => handleSaveToLibrary(opt.value)}
-                          >
-                            <Text
-                              style={[styles.statusPillText, isSelected && styles.statusPillTextSelected]}
-                            >
-                              {isSelected ? `✓ ${opt.label}` : opt.label}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                    {statusError ? <Text style={styles.statusErrorText}>{statusError}</Text> : null}
-                  </>
-                ) : (
-                  <Pressable
-                    style={({ hovered }: any) => [
-                      styles.guestStatusPrompt,
-                      hovered && styles.guestStatusPromptHover,
-                    ]}
-                    onPress={() => {
-                      setSelectedGame(null);
-                      onNavigateToLogin();
-                    }}
-                  >
-                    <Text style={styles.guestPromptText}>
-                      🔒 <Text style={{ color: colors.linkText, fontWeight: 'bold' }}>Sign in</Text> to add to library
-                    </Text>
-                  </Pressable>
-                )}
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
-      )}
+      {/* Shared game details popup */}
+      <GameDetailsModal
+        game={selectedGame}
+        loading={modalLoading}
+        showUserRating={Boolean(savedStatus)}
+        onClose={() => setSelectedGame(null)}
+      >
+        {authToken ? (
+          <>
+            <DetailsSectionLabel>Library Status</DetailsSectionLabel>
+            <StatusPicker
+              options={LIBRARY_STATUS_OPTIONS}
+              value={savedStatus}
+              onChange={(status) => handleSaveToLibrary(status)}
+            />
+            {statusError ? <Text accessibilityRole="alert" style={styles.statusErrorText}>{statusError}</Text> : null}
+          </>
+        ) : (
+          <DetailsActionButton
+            tone="neutral"
+            label="🔒 Sign in to add to library"
+            accessibilityLabel="Sign in to add to library"
+            onPress={() => {
+              setSelectedGame(null);
+              onNavigateToLogin();
+            }}
+          />
+        )}
+      </GameDetailsModal>
     </SafeAreaView>
   );
 }
@@ -809,8 +711,11 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    rowGap: 12,
+    columnGap: 12,
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 16,
@@ -819,9 +724,18 @@ const styles = StyleSheet.create({
   },
   subGreeting: { color: colors.textMuted, fontSize: 13 },
   greeting: { color: colors.textPrimary, fontSize: 24, fontWeight: 'bold' },
-  headerActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // Wraps below the greeting (and onto extra rows) when the screen is too narrow
+  headerActionGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    flexShrink: 1,
+    alignItems: 'center',
+    gap: 10,
+  },
 
   adminNavPill: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primarySubtle,
     paddingHorizontal: 12,
     paddingVertical: 7,
@@ -839,6 +753,8 @@ const styles = StyleSheet.create({
   adminNavPillText: { color: colors.badgeText, fontWeight: '700', fontSize: 12 },
 
   catalogNavPill: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -856,6 +772,8 @@ const styles = StyleSheet.create({
   catalogNavPillText: { color: colors.accentSky, fontWeight: '600', fontSize: 12 },
 
   profileBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -893,6 +811,8 @@ const styles = StyleSheet.create({
   },
 
   loginBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -908,6 +828,8 @@ const styles = StyleSheet.create({
   loginBtnText: { color: colors.white, fontWeight: 'bold', fontSize: 13 },
 
   logoutBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.border,
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -931,6 +853,8 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
   seeAllText: { color: colors.linkText, fontSize: 13, fontWeight: '600' },
+  // "View all" / "Browse all" links were 15px tall
+  seeAllBtn: { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, justifyContent: 'center', paddingHorizontal: 8 },
   seeAllHover: {
     transform: [{ translateX: 2 }],
     opacity: 0.85,
@@ -1000,6 +924,8 @@ const styles = StyleSheet.create({
   gateTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: 'bold', marginBottom: 4, textAlign: 'center' },
   gateSub: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 14, maxWidth: 360 },
   gateSignInBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 9,
@@ -1026,13 +952,9 @@ const styles = StyleSheet.create({
   emptyLibraryTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
   emptyLibrarySub: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
 
-  recReasonBox: {
-    marginTop: 8,
-    paddingHorizontal: 4,
-  },
-  recReasonWhen: { color: colors.linkText, fontSize: 11, fontWeight: '600', marginBottom: 2 },
-  recReasonText: { color: colors.textMuted, fontSize: 12, lineHeight: 16 },
   recAskBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
     marginTop: 12,
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
@@ -1045,108 +967,5 @@ const styles = StyleSheet.create({
   } as any,
   recAskBtnText: { color: colors.white, fontSize: 13, fontWeight: '600' },
 
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlayModal,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    width: '100%',
-    maxWidth: 440,
-    backgroundColor: colors.surfaceModal,
-    borderRadius: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitle: { color: colors.white, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  modalCloseBtnHover: {
-    backgroundColor: colors.danger,
-    transform: [{ scale: 1.15 }],
-  } as any,
-  modalCloseText: { color: colors.textPrimary, fontSize: 15, fontWeight: 'bold' },
-  // 16:9 matches RAWG's banner art, so the whole image shows at any modal width.
-  modalCover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8, marginBottom: 12 },
-  modalReasonBox: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: colors.primarySubtle,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.linkText,
-  },
-  modalReasonLabel: { color: colors.badgeText, fontSize: 12, fontWeight: '700', marginBottom: 4 },
-  modalRatingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  modalRatingText: {
-    color: colors.ratingYellow,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  modalRatingSource: {
-    color: colors.textMuted,
-    fontSize: 12,
-  },
-  modalSectionLabel: { color: colors.linkText, fontSize: 12, fontWeight: 'bold', marginTop: 10, marginBottom: 4 },
-  modalBodyText: { color: colors.textBody, fontSize: 13, lineHeight: 18 },
   statusErrorText: { color: colors.dangerText, fontSize: 12, marginTop: 8 },
-  statusPillGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  statusPill: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  statusPillHover: {
-    borderColor: colors.linkText,
-    backgroundColor: colors.surfaceHover,
-    transform: [{ translateY: -1 }],
-  } as any,
-  statusPillSelected: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
-  statusPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  statusPillTextSelected: { color: colors.white, fontWeight: '700' },
-
-  guestStatusPrompt: {
-    marginTop: 14,
-    backgroundColor: colors.surface,
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    cursor: 'pointer',
-    transitionDuration: '150ms',
-  } as any,
-  guestStatusPromptHover: {
-    backgroundColor: colors.surfaceHover,
-    borderColor: colors.linkText,
-  } as any,
-  guestPromptText: { color: colors.textMuted, fontSize: 12 },
 });
