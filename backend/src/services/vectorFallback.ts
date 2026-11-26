@@ -18,11 +18,23 @@ export function isEligibleVectorFallback(error:unknown):boolean {
 class AttemptFailure extends ChatProviderError {
  constructor(readonly eligible:boolean,readonly outcome:'timeout'|'failed'){super(outcome==='timeout'?'PROVIDER_TIMEOUT':'PROVIDER_FAILED');}
 }
-export function createVectorFallback(transport:(request:GenerateContentParameters)=>Promise<GenerateContentResponse>,attempts:readonly VectorAttempt[],options:{now?:()=>number;report?:(record:Readonly<{attempt:number;outcome:'ok'|'failed'|'timeout'|'cancelled';elapsedMs:number}>)=>void}={}) {
+/** Per-attempt log record: model name, timing and token counts only, never prompt or reply text. */
+export interface VectorAttemptReport {
+ attempt:number;model:string;outcome:'ok'|'failed'|'timeout'|'cancelled';elapsedMs:number;
+ promptTokens?:number;thoughtTokens?:number;outputTokens?:number;
+}
+/** Token counts from a successful response, for benchmarking; fields Gemini omits are left out. */
+function usageCounts(response?:GenerateContentResponse):Pick<VectorAttemptReport,'promptTokens'|'thoughtTokens'|'outputTokens'> {
+ const usage=response?.usageMetadata;if(!usage)return {};
+ const count=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?value:undefined;
+ const counts={promptTokens:count(usage.promptTokenCount),thoughtTokens:count(usage.thoughtsTokenCount),outputTokens:count(usage.candidatesTokenCount)};
+ return Object.fromEntries(Object.entries(counts).filter(([,value])=>value!==undefined));
+}
+export function createVectorFallback(transport:(request:GenerateContentParameters)=>Promise<GenerateContentResponse>,attempts:readonly VectorAttempt[],options:{now?:()=>number;report?:(record:Readonly<VectorAttemptReport>)=>void}={}) {
  const now=options.now??(()=>performance.now());
  return (request:Omit<GenerateContentParameters,'model'>):Promise<GenerateContentResponse> => {
   const cutoff=now()+VECTOR_GENERATION_BUDGET_MS;
-  const report=(attempt:number,outcome:'ok'|'failed'|'timeout'|'cancelled',start:number)=>{try{options.report?.(Object.freeze({attempt,outcome,elapsedMs:Math.max(0,Math.round(now()-start))}));}catch{/* Diagnostics cannot change results. */}};
+  const report=(attempt:number,outcome:VectorAttemptReport['outcome'],start:number,response?:GenerateContentResponse)=>{try{options.report?.(Object.freeze({attempt,model:attempts[attempt-1].model,outcome,elapsedMs:Math.max(0,Math.round(now()-start)),...usageCounts(response)}));}catch{/* Diagnostics cannot change results. */}};
   return withVectorExecution({optionalSignal:request.config?.abortSignal},()=>runVectorProvider('gemini',async()=>{
    let lastError:unknown=new VectorProviderFailure('gemini','timeout');
    for(let index=0;index<attempts.length;index++){
@@ -40,7 +52,7 @@ export function createVectorFallback(transport:(request:GenerateContentParameter
        const timeout=error instanceof Error && (['TimeoutError','AbortError','RequestTimeoutError'].includes(error.name)||('status' in error&&error.status===504));
        throw new AttemptFailure(isEligibleVectorFallback(error),timeout?'timeout':'failed');}
      },{timeoutMs,now,report:()=>{}});
-     report(index+1,'ok',start);return response;
+     report(index+1,'ok',start,response);return response;
     }catch(error){
      report(index+1,error instanceof VectorProviderFailure?error.outcome:error instanceof AttemptFailure?error.outcome:'failed',start);
      // A model's timer may allow fallback. Parent interruption never does.

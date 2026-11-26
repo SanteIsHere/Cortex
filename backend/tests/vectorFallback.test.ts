@@ -68,7 +68,15 @@ test('database uncertainty remains the original error, not an eligible provider 
 });
 test('sanitized generation diagnostics have fixed keys and cannot break generation',async()=>{
  const reports:unknown[]=[];const send=createVectorFallback(async()=>response(),attempts,{report:record=>{reports.push(record);throw Error('private collector');}});
- await send(request);assert.deepEqual(Object.keys(reports[0] as object),['attempt','outcome','elapsedMs']);assert.equal(JSON.stringify(reports).includes('Fixture'),false);
+ await send(request);assert.deepEqual(Object.keys(reports[0] as object),['attempt','model','outcome','elapsedMs']);assert.equal(JSON.stringify(reports).includes('Fixture'),false);
+});
+test('successful attempts report the answering model and token counts for benchmarking',async()=>{
+ const reports:any[]=[];
+ const withUsage=()=>Object.assign(new GenerateContentResponse(),{usageMetadata:{promptTokenCount:2140,thoughtsTokenCount:0,candidatesTokenCount:412}});
+ let calls=0;const send=createVectorFallback(async()=>{if(calls++===0)throw failed(503);return withUsage();},attempts,{report:record=>{reports.push(record);}});
+ await send(request);
+ assert.deepEqual(reports[0],{attempt:1,model:'fixture-primary',outcome:'failed',elapsedMs:reports[0].elapsedMs});
+ assert.deepEqual(reports[1],{attempt:2,model:'fixture-secondary',outcome:'ok',elapsedMs:reports[1].elapsedMs,promptTokens:2140,thoughtTokens:0,outputTokens:412});
 });
 test('installed SDK types and node transport expose the documented cancellation interface',()=>{
  const root=resolve(__dirname,'../node_modules/@google/genai');const meta=JSON.parse(readFileSync(root+'/package.json','utf8'));assert.match(meta.version,/^2\./);
