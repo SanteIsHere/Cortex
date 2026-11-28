@@ -3,6 +3,7 @@ import { authenticateUser, AuthenticatedRequest } from '../middleware/auth';
 import pool from '../config/dbConn';
 import { users } from '../services/users';
 import { databaseFailure } from '../database/http';
+import { auth } from '../config/firebase';
 
 export type { UserRecord } from '../services/userService';
 export const authRouter = Router();
@@ -58,23 +59,42 @@ authRouter.post('/sync', authenticateUser, async (req: AuthenticatedRequest, res
   }
 });
 
-// DELETE /api/auth/me - Deletes the authenticated user's record (cascades in MySQL)
+// DELETE /api/auth/me - Deletes the authenticated user's MySQL record (related rows cascade)
+// and their Firebase account, so both are removed in one request.
 authRouter.delete('/me', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const user = await users.find(req.user!.uid);
-    if (!user) {
-      res.status(404).json({ error: 'User record not found in database' });
-      return;
-    }
+  const uid = req.user!.uid;
+  let deletedUserId: number | null = null;
 
-    await pool.execute('DELETE FROM users WHERE user_id = ?', [user.user_id]);
-    res.json({
-      status: 'success',
-      message: 'User account and all associated library data successfully deleted',
-      deleted_user_id: user.user_id,
-    });
+  try {
+    const user = await users.find(uid);
+    // No row is fine (already deleted); still go on and remove the Firebase account.
+    if (user) {
+      await pool.execute('DELETE FROM users WHERE user_id = ?', [user.user_id]);
+      deletedUserId = user.user_id;
+    }
   } catch (error) {
+    // Stop before touching Firebase so the user can retry with their login intact.
     console.error('[Auth Delete Error]:', error);
     databaseFailure(res, error);
+    return;
   }
+
+  // The Admin SDK has no recent-login requirement, unlike the client-side deleteUser().
+  try {
+    await auth.deleteUser(uid);
+  } catch (error: any) {
+    if (error?.code !== 'auth/user-not-found') {
+      console.error('[Auth Delete Error] Firebase user deletion failed:', error);
+      res.status(500).json({
+        error: 'Your data was deleted, but your login could not be removed. Please try again.',
+      });
+      return;
+    }
+  }
+
+  res.json({
+    status: 'success',
+    message: 'User account and all associated data successfully deleted',
+    deleted_user_id: deletedUserId,
+  });
 });

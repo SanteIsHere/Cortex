@@ -13,7 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   updatePassword,
   updateProfile,
-  deleteUser,
   verifyBeforeUpdateEmail,
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
@@ -299,29 +298,32 @@ export default function ProfileScreen({
     const baseUrl = API_BASE_URL;
 
     try {
-      if (authToken) {
-        await fetch(`${baseUrl}/auth/me`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
+      const uid = auth?.currentUser?.uid;
+      const token = auth?.currentUser ? await auth.currentUser.getIdToken() : authToken;
+      if (!token) {
+        throw new Error('You need to be signed in to delete your account.');
       }
 
-      if (auth?.currentUser) {
-        await deleteUser(auth.currentUser);
+      // The backend deletes both the MySQL data and the Firebase account.
+      const res = await fetch(`${baseUrl}/auth/me`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || 'Could not delete your account. Please try again.');
       }
 
+      // Clear this browser's saved chat session for the deleted account.
+      if (uid) {
+        try { globalThis.localStorage?.removeItem(`cortex-chat-session:${uid}`); } catch { /* storage unavailable */ }
+      }
 
       showToast('✓ Account deleted.');
-
-
       if (onLogout) onLogout();
     } catch (err: any) {
-      if (err.code === 'auth/requires-recent-login') {
-        showToast("⚠️ Re-authentication Required. For security, please log out and log back in before deleting your account.", 'error');
-      } else {
-        setUserDelVisible(false);
-        showToast(`⚠️ ${err.message || 'Failed to delete account.'}`, 'error');
-      }
+      setUserDelVisible(false);
+      showToast(`⚠️ ${err.message || 'Failed to delete account.'}`, 'error');
     } finally {
       setDeletingAccount(false);
     }
