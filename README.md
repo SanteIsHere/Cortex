@@ -4,6 +4,10 @@
 
 Built with React Native (Expo), Node.js (Express), the Google Gemini API and MySQL (hosted on TiDB Cloud).
 
+**Live app:** https://cortex-frontend-expo.onrender.com/
+
+> The backend runs on Render's free tier and sleeps after 15 minutes without traffic, so the first load may take about a minute.
+
 > CSC 400 Computer Science Project Seminar · Southern Connecticut State University · Fall 2026
 
 ---
@@ -13,19 +17,36 @@ Built with React Native (Expo), Node.js (Express), the Google Gemini API and MyS
 - **Vector recommendations:** up to three ranked games with a match rationale, difficulty, session length and platforms. It can use your saved preferences, with a toggle to turn that off.
 - **Game catalog:** search, plus filters for genre, playtime, rating, platform and difficulty. IGDB is the primary data source, with RAWG as an automatic fallback (set `GAME_METADATA_PRIMARY=rawg` to swap them).
 - **Difficulty data:** community difficulty ratings for about 3,000 games.
-- **Library:** a Kanban-style board (Backlog, Playing, Completed, Dropped) with 1–5 star ratings and reviews that can be public or private.
+- **Library:** a Kanban-style board (Backlog, Playing, Completed, Dropped) with 1–5 star ratings and personal written reviews, which Vector uses to refine its recommendations.
 - **Accounts:** email/password or Google sign-in (Firebase), persistent sessions, a profile and preferences screen, and account deletion.
+- **Saved conversations:** signed-in users can reopen, continue and delete past Vector chats.
+- **Recent recommendations:** shown on the Home screen for signed-in users.
 - **Admin diagnostics:** API, database and authentication health, visible only to admin accounts.
+
+---
+
+## Technologies Used
+
+| Area | Technology |
+|---|---|
+| Frontend | TypeScript, React Native 0.76, Expo SDK 52, React 18, react-native-web |
+| Backend | TypeScript, Node.js 20+, Express 4, Zod |
+| Database | MySQL 8.0-compatible (TiDB Cloud), mysql2 |
+| Authentication | Firebase Authentication (email/password and Google) |
+| AI | Google Gemini API (`@google/genai`) |
+| Game data | IGDB API (primary), RAWG API (fallback) |
+| Testing | Node.js test runner with tsx, Postman |
+| Hosting | Render (static site and web service) |
 
 ---
 
 ## Team
 
-| Name | Role |
+| Name | Contributions |
 |---|---|
-| Asante Frye | Full-stack development (frontend and backend) |
-| Joseph Ofei | Database and backend development |
-| Matteo Franchi | Lead backend and systems development |
+| Asante Frye | Frontend screens (Home, Library, Catalog, Vector Chat, Preferences, Admin Status), wireframes and mockups, initial Gemini integration, Vector optimization, deployment and hosting (Render, TiDB Cloud), Firebase setup, repository management, documentation. Assisted with Express routes and database development. |
+| Joseph Ofei | Database design, RAWG catalog integration in the frontend, persistent Vector chat history, Vector performance, reliability and error handling. |
+| Matteo Franchi | Backend API development: Firebase authentication middleware, RAWG search and game details endpoints, difficulty dataset integration, ratings and reviews API. Assisted with the reviews UI, frontend TypeScript fixes and Gemini timeout handling. |
 
 Project documentation (SRS, progress reports) is maintained separately in the team's shared course folder.
 
@@ -78,9 +99,9 @@ When filling in `.env`, provide your MySQL credentials, GEMINI_API_KEY, and Fire
 
 Obtain the CA from your database provider's authenticated connection instructions or your database administrator through a trusted channel. For a publicly trusted server, use the provider-recommended system CA bundle; for a local/private-CA server, use your administrator's CA and configure the server for TLS. `DATABASE_HOST` must match the server certificate's DNS name or IP SAN. Do not use a private key, an unverified certificate copied from a failing connection, or disable certificate/hostname verification.
 
-`DATABASE_CA_PATH` is now mandatory for **every backend environment**, including existing teammate and deployment configurations. Missing, unreadable or empty CA files stop startup; untrusted certificates and hostname mismatches reject connections. Provision the CA file on each machine/deployment before starting this version; a developer's local path is not portable. Keep `.env`, passwords, service-account keys and local certificate files out of Git. This setup does not change or initialize any database; select only your approved target and restricted account. Backend test runs use mocks and do not require a live database.
+`DATABASE_CA_PATH` is mandatory for **every backend environment**, local and deployed. Missing, unreadable or empty CA files stop startup; untrusted certificates and hostname mismatches reject connections. Provision the CA file on each machine/deployment before starting the backend; a developer's local path is not portable. Keep `.env`, passwords, service-account keys and local certificate files out of Git. This setup does not change or initialize any database; select only your approved target and restricted account. Backend test runs use mocks and do not require a live database.
 
-Run chat regressions from `backend` with `npm run test:chat`. Frontend test scripts also use the existing backend `tsx` development dependency, so install both projects' dependencies before running frontend tests.
+See [Running the Tests](#running-the-tests) for the test commands.
 
 #### Database migrations
 
@@ -107,7 +128,7 @@ cp .env.example .env     # set EXPO_PUBLIC_API_URL and the Firebase web config
 npx expo start
 ```
 
-Press **w** to open the web client in your browser, or scan the QR code with Expo Go to run it on a phone.
+Keep `EXPO_PUBLIC_API_URL` set to `http://localhost:5000/api` for local development. Press **w** to open the web client in your browser.
 
 ---
 
@@ -117,6 +138,12 @@ Press **w** to open the web client in your browser, or scan the QR code with Exp
    `{"status":"ok","message":"Backend server is running and reachable"}`
 2. **Database:** sign in through the app; the backend console should show no connection errors. Admin accounts can also check database health on the **Admin Status** screen.
 3. **End to end:** in the web app, register or sign in, open **Vector** from the chat button, and ask for a recommendation. You should get up to three ranked game cards.
+
+### Using the app
+
+- **Guests** can browse the catalog and chat with Vector.
+- **Signed-in users** can also save games, rate and review them, set preferences on the Profile screen, and reopen past Vector chats.
+- To get a recommendation, open Vector from the chat button and describe what you want, such as "a cozy game for 30 minutes on Switch".
 
 ### Making an admin account
 
@@ -128,19 +155,89 @@ UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
 
 ---
 
+## Running the Tests
+
+The tests use mocks, so they don't need a live database. Install both projects' dependencies first, because the frontend tests use the backend's `tsx`.
+
+```shell
+# From backend/
+npm test                  # game metadata, reviews, library and filters
+npm run test:chat         # Vector and saved chats
+npm run test:migrations   # database migrations
+
+# From frontend/
+npm run test:chat         # chat and Vector reliability
+```
+
+---
+
+## Deployment
+
+The app runs on [Render](https://render.com/) as two services built from this repository. Both redeploy automatically when changes are merged into `main`.
+
+| Service | URL |
+|---|---|
+| Frontend | https://cortex-frontend-expo.onrender.com/ |
+| Backend API | https://cortex-ag81.onrender.com/ |
+
+To deploy your own copy:
+
+### 1. Database
+
+Run the migrations from your own machine against the production database before the first deploy:
+
+```shell
+cd backend
+npm run migrate
+```
+
+### 2. Backend (Render Web Service)
+
+| Setting | Value |
+|---|---|
+| Root directory | `backend` |
+| Build command | `npm install && npm run build` |
+| Start command | `npm start` |
+| Environment | Every variable in `backend/.env.example` except `PORT`, which Render sets |
+
+Upload the database CA certificate as a Render **Secret File** and set `DATABASE_CA_PATH` to `/etc/secrets/<filename>`.
+
+### 3. Frontend (Render Static Site)
+
+| Setting | Value |
+|---|---|
+| Root directory | `frontend` |
+| Build command | `npm install && npx expo export --platform web` |
+| Publish directory | `dist` |
+| Environment | `EXPO_PUBLIC_API_URL` and the `EXPO_PUBLIC_FIREBASE_*` variables |
+
+Set `EXPO_PUBLIC_API_URL` to the backend URL **including `/api`**, for example `https://cortex-ag81.onrender.com/api`. These variables are read at build time, so redeploy after changing one.
+
+### 4. Firebase
+
+Add the frontend's domain under **Authentication → Settings → Authorized domains**, or Google sign-in will fail.
+
+### 5. Check it
+
+Open `<backend URL>/api/health`, then sign in on the frontend and ask Vector for a recommendation.
+
+---
+
 ## API Overview
 
-Auth, preferences, library and review routes require a Firebase ID token (`Authorization: Bearer <token>`). The health and catalog routes are public. Recommendations work for guests and are personalized when a token is sent. `GET /` returns the endpoint list.
+Auth, preferences, library, saved chat and review-editing routes require a Firebase ID token (`Authorization: Bearer <token>`). The health and catalog routes are public. Recommendations work for guests and are personalized when a token is sent. `GET /` returns a list of the main endpoints.
 
 | Area | Endpoints |
 |---|---|
 | System | `GET /api/health` |
 | Auth | `POST /api/auth/sync`, `GET /api/auth/role`, `DELETE /api/auth/me` |
 | Preferences | `GET /api/preferences`, `PUT /api/preferences` |
-| Catalog | `GET /api/games`, `GET /api/games/search`, `GET /api/games/:id` |
+| Catalog | `GET /api/games`, `GET /api/games/browse`, `GET /api/games/search`, `GET /api/games/:id` |
 | Library | `GET /api/library`, `POST /api/library`, `DELETE /api/library/:gameId` |
 | Reviews | `PUT /api/reviews/:gameId`, `GET /api/reviews/:gameId`, `DELETE /api/reviews/:gameId` |
-| Recommendations | `POST /api/recommendations/chat` |
+| Recommendations | `POST /api/recommendations/chat`, `GET /api/recommendations/recent` (sign-in required) |
+| Saved chats | `/api/chat/conversations` (create, list, open, message and delete) |
+| Metadata | `GET /api/metadata/platforms`, `GET /api/metadata/genres` |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how these fit together.
 
@@ -148,13 +245,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how these fit together.
 
 ## Project Status
 
-Phase 4 (Polish & Refinement) runs through December 8, 2026. Remaining work:
+Version 1 is complete: all Must Have user stories are finished, and the app has been live since November 22, 2026.
 
-- **Vector uses the user's library and ratings:** US002.
-- **Time budget on the Profile screen:** US008.
-- **Recent recommendations on the Home screen:** US015.
-- **Performance:** Vector response-time improvements and prompt caching.
-- **Testing and deployment:** automated test suite and public deployment.
+Planned future work:
+
+- Public ratings and reviews
+- Integrations with Steam, PlayStation, Xbox and Nintendo accounts
+- Direct messaging and groups
+- Native iOS and Android apps
+- Further Vector speed and stability improvements
 
 ---
 
@@ -169,7 +268,6 @@ Phase 4 (Polish & Refinement) runs through December 8, 2026. Remaining work:
 ---
 
 ## AI Assistance
-
 
 Team members used AI tools during this project, as encouraged by the course, including IDE-integrated coding assistants and AI chat assistants (such as Claude and Gemini), for code suggestions, debugging, and documentation drafting. All AI-assisted code and content was reviewed and tested by the team.
 
