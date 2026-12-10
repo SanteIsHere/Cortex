@@ -25,6 +25,22 @@ Built with React Native (Expo), Node.js (Express), the Google Gemini API and MyS
 
 ---
 
+## Screenshots
+
+**Vector chat:** ranked recommendations with an explanation for each game.
+
+![Vector chat showing recommended games](docs/screenshots/vector-chat.png)
+
+**Home screen:** saved games, recent recommendations and popular games by genre.
+
+![Home screen](docs/screenshots/home.png)
+
+**Game catalog:** search and filter games.
+
+![Game catalog with filters](docs/screenshots/catalog.png)
+
+---
+
 ## Technologies Used
 
 | Area | Technology |
